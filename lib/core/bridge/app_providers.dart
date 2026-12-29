@@ -74,24 +74,52 @@ final likedIdsProvider = Provider<Set<String>>((ref) {
 class RecentTracksNotifier extends AsyncNotifier<List<Track>> {
   String? _lastTrackKey;
 
+  String? _currentTrackKey(QueueSnapshot? snapshot) {
+    if (snapshot == null) {
+      return null;
+    }
+    final idx = snapshot.currentIndex?.toInt();
+    if (idx == null || idx < 0 || idx >= snapshot.items.length) {
+      return null;
+    }
+    return trackIdKey(snapshot.items[idx].id);
+  }
+
+  Future<void> _refreshSafely() async {
+    if (!ref.mounted) {
+      return;
+    }
+    final session = ref.read(bridgeSessionProvider);
+    if (session.isDisposed) {
+      return;
+    }
+    try {
+      await refresh();
+    } on Object {
+      // Queue-driven background refreshes are best-effort; swallow teardown
+      // (StateError) and transient backend errors so they cannot escape as
+      // unhandled async zone exceptions.
+    }
+  }
+
   @override
   Future<List<Track>> build() {
+    _lastTrackKey = _currentTrackKey(ref.read(queueSnapshotProvider).value);
     ref.listen<AsyncValue<QueueSnapshot>>(queueSnapshotProvider, (prev, next) {
       final snapshot = next.value;
       if (snapshot == null) {
         return;
       }
-      final idx = snapshot.currentIndex?.toInt();
-      if (idx == null || idx < 0 || idx >= snapshot.items.length) {
+      final key = _currentTrackKey(snapshot);
+      if (key == null) {
         _lastTrackKey = null;
         return;
       }
-      final key = trackIdKey(snapshot.items[idx].id);
       if (key != _lastTrackKey) {
         final hadPrevious = _lastTrackKey != null;
         _lastTrackKey = key;
         if (hadPrevious || prev?.hasValue == true) {
-          unawaited(refresh());
+          unawaited(_refreshSafely());
         }
       }
     });

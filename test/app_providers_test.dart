@@ -29,6 +29,7 @@ class _FakeBridgeApi implements RustLibApi {
   final List<Track> liked = [];
   List<Track> recent = [];
   int listRecentCalls = 0;
+  Object? listRecentError;
   AppPreferences prefs = const AppPreferences(
     themeMode: 'system',
     locale: 'zh',
@@ -151,6 +152,10 @@ class _FakeBridgeApi implements RustLibApi {
   @override
   Future<List<Track>> crateApiListRecent({required BigInt limit}) async {
     listRecentCalls++;
+    final err = listRecentError;
+    if (err != null) {
+      throw err;
+    }
     return List<Track>.of(recent);
   }
 
@@ -191,10 +196,11 @@ class _FakeBridgeApi implements RustLibApi {
 void main() {
   test('stream providers emit updates from BridgeSession streams', () async {
     final api = _FakeBridgeApi();
+    late final BridgeSession session;
     final container = ProviderContainer(
       overrides: [
         bridgeSessionProvider.overrideWith((ref) {
-          final session = BridgeSession(
+          session = BridgeSession(
             api: api,
             onInit: () async {},
             onDispose: () {},
@@ -206,8 +212,11 @@ void main() {
         }),
       ],
     );
+    var containerDisposed = false;
     addTearDown(() async {
-      container.dispose();
+      if (!containerDisposed) {
+        container.dispose();
+      }
       await Future<void>.delayed(Duration.zero);
       await api.close();
     });
@@ -220,6 +229,13 @@ void main() {
     final toastSub = container.listen(toastStreamProvider, (_, _) {});
 
     await Future<void>.delayed(Duration.zero);
+    expect(session.activeSubscriptionCount, 6);
+    expect(api.statesController.hasListener, isTrue);
+    expect(api.clockController.hasListener, isTrue);
+    expect(api.queueController.hasListener, isTrue);
+    expect(api.lyricsController.hasListener, isTrue);
+    expect(api.authController.hasListener, isTrue);
+    expect(api.toastsController.hasListener, isTrue);
 
     final track = _sampleTrack('BV1abc', '100', title: 'Hello');
     const expectedState = EngineStates(
@@ -270,6 +286,19 @@ void main() {
     expect(lyricsSub.read().value, expectedLyrics);
     expect(authSub.read().value, expectedAuth);
     expect(toastSub.read().value, expectedToast);
+
+    container.dispose();
+    containerDisposed = true;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    expect(session.isDisposed, isTrue);
+    expect(session.activeSubscriptionCount, 0);
+    expect(api.statesController.hasListener, isFalse);
+    expect(api.clockController.hasListener, isFalse);
+    expect(api.queueController.hasListener, isFalse);
+    expect(api.lyricsController.hasListener, isFalse);
+    expect(api.authController.hasListener, isFalse);
+    expect(api.toastsController.hasListener, isFalse);
   });
 
   test(
@@ -363,6 +392,80 @@ void main() {
       expect(saved, updatedPrefs);
       expect(container.read(appPreferencesProvider).value, updatedPrefs);
       expect(api.prefs, updatedPrefs);
+    },
+  );
+
+  test(
+    'RecentTracksNotifier swallows background refresh errors and handles pre-populated queue',
+    () async {
+      final api = _FakeBridgeApi();
+      final t1 = _sampleTrack('BV1init', '1', title: 'Init');
+      final t2 = _sampleTrack('BV1next', '2', title: 'Next');
+      api.recent = [t1];
+
+      final uncaught = <Object>[];
+      await runZonedGuarded(() async {
+        final container = ProviderContainer(
+          overrides: [
+            bridgeSessionProvider.overrideWith((ref) {
+              final session = BridgeSession(
+                api: api,
+                onInit: () async {},
+                onDispose: () {},
+              );
+              ref.onDispose(() {
+                unawaited(session.dispose());
+              });
+              return session;
+            }),
+          ],
+        );
+
+        final queueSub = container.listen(queueSnapshotProvider, (_, _) {});
+        await Future<void>.delayed(Duration.zero);
+
+        // Emit initial queue snapshot before recentTracksProvider builds.
+        api.queueController.add(
+          QueueSnapshot(
+            items: [t1],
+            currentIndex: BigInt.zero,
+            positionMs: BigInt.zero,
+            playMode: PlayMode.sequential,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 15));
+
+        final initial = await container.read(recentTracksProvider.future);
+        expect(initial, [t1]);
+        final callsAfterBuild = api.listRecentCalls;
+
+        // Switching to t2 while listRecent throws must not escape as unhandled.
+        api.listRecentError = StateError('transient db error');
+        api.queueController.add(
+          QueueSnapshot(
+            items: [t1, t2],
+            currentIndex: BigInt.one,
+            positionMs: BigInt.zero,
+            playMode: PlayMode.sequential,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(api.listRecentCalls, callsAfterBuild + 1);
+        expect(container.read(recentTracksProvider).value, [t1]);
+
+        // Clearing the error and invalidating resets _lastTrackKey cleanly.
+        api.listRecentError = null;
+        api.recent = [t2, t1];
+        container.invalidate(recentTracksProvider);
+        expect(await container.read(recentTracksProvider.future), [t2, t1]);
+
+        queueSub.close();
+        container.dispose();
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await api.close();
+      }, (error, _) => uncaught.add(error));
+
+      expect(uncaught, isEmpty);
     },
   );
 }

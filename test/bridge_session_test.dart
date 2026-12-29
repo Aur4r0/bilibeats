@@ -23,6 +23,7 @@ class _CountingRustLibApi implements RustLibApi {
   final List<String> events = [];
   int pingCalls = 0;
   int subscribeCalls = 0;
+  int statesSubscribeCalls = 0;
   int stopCalls = 0;
   BigInt? lastSeekMs;
   Object? stopError;
@@ -39,6 +40,7 @@ class _CountingRustLibApi implements RustLibApi {
     events.clear();
     pingCalls = 0;
     subscribeCalls = 0;
+    statesSubscribeCalls = 0;
     stopCalls = 0;
     lastSeekMs = null;
     stopError = null;
@@ -185,7 +187,10 @@ class _CountingRustLibApi implements RustLibApi {
   }) async => prefs;
 
   @override
-  Stream<EngineStates> crateApiSubscribeStates() => statesController.stream;
+  Stream<EngineStates> crateApiSubscribeStates() {
+    statesSubscribeCalls++;
+    return statesController.stream;
+  }
 
   @override
   Stream<PlaybackClockAnchor> crateApiSubscribeClock() =>
@@ -381,5 +386,51 @@ void main() {
     expect(fakeApi.lyricsController.hasListener, isFalse);
     expect(fakeApi.authController.hasListener, isFalse);
     expect(fakeApi.toastsController.hasListener, isFalse);
+  });
+
+  test('statesStream cancels upstream subscription cleanly', () async {
+    final session = BridgeSession(onInit: () async {}, onDispose: () {});
+    final received = <EngineStates>[];
+    final sub = session.statesStream().listen(received.add);
+
+    await Future<void>.delayed(Duration.zero);
+    expect(session.activeSubscriptionCount, 1);
+    expect(fakeApi.statesController.hasListener, isTrue);
+
+    const playing = EngineStates(
+      playback: PlaybackState.playing,
+      network: NetworkState.streaming,
+      outputDevice: OutputDeviceState.ready,
+    );
+    fakeApi.statesController.add(playing);
+    await Future<void>.delayed(Duration.zero);
+    expect(received, [playing]);
+
+    await sub.cancel();
+    expect(session.activeSubscriptionCount, 0);
+    expect(fakeApi.statesController.hasListener, isFalse);
+
+    await session.dispose();
+  });
+
+  test('statesStream cancelled during in-flight init never subscribes upstream', () async {
+    final initCompleter = Completer<void>();
+    final session = BridgeSession(
+      onInit: () => initCompleter.future,
+      onDispose: () {},
+    );
+
+    final sub = session.statesStream().listen((_) {});
+    await Future<void>.delayed(Duration.zero);
+    await sub.cancel();
+
+    initCompleter.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+
+    expect(fakeApi.statesSubscribeCalls, 0);
+    expect(session.activeSubscriptionCount, 0);
+    expect(fakeApi.statesController.hasListener, isFalse);
+
+    await session.dispose();
   });
 }
