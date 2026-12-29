@@ -56,6 +56,7 @@ const SENSITIVE_REDACT_KEYS: &[&str] = &[
     "bili_ticket",
     "refresh_token",
     "dedeuserid",
+    "qrcode_key",
 ];
 
 /// Redact sensitive Bilibili cookie/token values in both `key=value` (cookie/query)
@@ -1861,6 +1862,24 @@ pub(crate) mod tests {
             redacted_utf8,
             r#"日志：{"SESSDATA":"<redacted>","title":"稻香"} 结束 SESSDATA=<redacted>; 完毕"#
         );
+    }
+
+    #[test]
+    fn redact_sensitive_masks_qrcode_key_in_url_and_json() {
+        let url = "https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=qr_secret_abc123&source=main-fe-header";
+        let masked_url = redact_sensitive(url);
+        assert!(!masked_url.contains("qr_secret_abc123"));
+        assert_eq!(
+            masked_url,
+            "https://passport.bilibili.com/x/passport-login/web/qrcode/poll?qrcode_key=<redacted>&source=main-fe-header"
+        );
+
+        let json = r#"{"code":0,"data":{"QRCODE_KEY":"qr_json_secret","url":"https://passport.bilibili.com/scan?qrcode_key=qr_nested_secret"}}"#;
+        let masked_json = redact_sensitive(json);
+        assert!(!masked_json.contains("qr_json_secret"));
+        assert!(!masked_json.contains("qr_nested_secret"));
+        assert!(masked_json.contains(r#""QRCODE_KEY":"<redacted>""#));
+        assert!(masked_json.contains("qrcode_key=<redacted>"));
     }
 
     #[test]

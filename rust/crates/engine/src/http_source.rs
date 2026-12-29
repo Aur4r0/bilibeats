@@ -763,11 +763,22 @@ impl HttpRangeSource {
             };
         }
 
-        let content_range = response
-            .headers()
-            .get(CONTENT_RANGE)
-            .and_then(|v| v.to_str().ok())
-            .and_then(parse_content_range);
+        let content_range = match response.headers().get(CONTENT_RANGE) {
+            Some(raw) => {
+                let raw_str = raw.to_str().map_err(|_| {
+                    FetchAttemptError::Fatal(BiliError::Network(
+                        "invalid Content-Range header encoding".into(),
+                    ))
+                })?;
+                let parsed = parse_content_range(raw_str).ok_or_else(|| {
+                    FetchAttemptError::Fatal(BiliError::Network(format!(
+                        "invalid Content-Range header: {raw_str}"
+                    )))
+                })?;
+                Some(parsed)
+            }
+            None => None,
+        };
         let content_length = response
             .headers()
             .get(CONTENT_LENGTH)
@@ -776,6 +787,14 @@ impl HttpRangeSource {
 
         let body = response.into_body();
         if status == StatusCode::PARTIAL_CONTENT {
+            if let Some(range) = content_range
+                && range.start != Some(start)
+            {
+                return Err(FetchAttemptError::Fatal(BiliError::Network(format!(
+                    "Content-Range start byte mismatch: expected {start}, got {:?}",
+                    range.start
+                ))));
+            }
             let requested_len = end.saturating_sub(start).saturating_add(1);
             let max_body_bytes = requested_len.min(self.max_cache_bytes as u64) as usize;
             let bytes = self.read_bounded_body(body, max_body_bytes).await?;
@@ -1039,19 +1058,41 @@ fn same_origin(a: &Uri, b: &Uri) -> bool {
         && port_a == port_b
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ContentRange {
+    start: Option<u64>,
+    end: Option<u64>,
     total_len: Option<u64>,
 }
 
 fn parse_content_range(header: &str) -> Option<ContentRange> {
-    let rest = header.trim().strip_prefix("bytes ")?;
-    let (_range_part, total_part) = rest.split_once('/')?;
+    let trimmed = header.trim();
+    let (unit, rest) = trimmed.split_once(' ')?;
+    if !unit.eq_ignore_ascii_case("bytes") {
+        return None;
+    }
+    let (range_part, total_part) = rest.trim().split_once('/')?;
     let total_len = match total_part.trim() {
         "*" => None,
-        digits => digits.parse::<u64>().ok(),
+        digits => Some(digits.parse::<u64>().ok()?),
     };
-    Some(ContentRange { total_len })
+    let range_trimmed = range_part.trim();
+    let (start, end) = if range_trimmed == "*" {
+        (None, None)
+    } else {
+        let (start_s, end_s) = range_trimmed.split_once('-')?;
+        let s = start_s.trim().parse::<u64>().ok()?;
+        let e = end_s.trim().parse::<u64>().ok()?;
+        if e < s {
+            return None;
+        }
+        (Some(s), Some(e))
+    };
+    Some(ContentRange {
+        start,
+        end,
+        total_len,
+    })
 }
 
 fn origin_from_referer(referer: &str) -> Option<String> {
@@ -1099,5 +1140,41 @@ fn bili_err_to_io(err: BiliError) -> io::Error {
         cancelled_io_error()
     } else {
         io::Error::other(err.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_content_range_validates_bounds_and_star() {
+        assert_eq!(
+            parse_content_range("bytes 0-65535/100000"),
+            Some(ContentRange {
+                start: Some(0),
+                end: Some(65535),
+                total_len: Some(100000),
+            })
+        );
+        assert_eq!(
+            parse_content_range("Bytes 128-255/*"),
+            Some(ContentRange {
+                start: Some(128),
+                end: Some(255),
+                total_len: None,
+            })
+        );
+        assert_eq!(
+            parse_content_range("bytes */1000"),
+            Some(ContentRange {
+                start: None,
+                end: None,
+                total_len: Some(1000),
+            })
+        );
+        assert_eq!(parse_content_range("bytes 200-100/1000"), None);
+        assert_eq!(parse_content_range("items 0-10/100"), None);
+        assert_eq!(parse_content_range("bytes bad/100"), None);
     }
 }

@@ -129,16 +129,32 @@ impl LibraryStore {
                 )));
             }
             if db_version < CURRENT_SCHEMA_VERSION {
-                let backup_path =
-                    std::path::PathBuf::from(format!("{}.v{db_version}.bak", path.display()));
-                fs::copy(path, &backup_path)?;
+                let mut src = fs::File::open(path)?;
+                let mut ts = u64::try_from(now_ms()).unwrap_or(0);
+                let (backup_path, mut dst) = loop {
+                    let candidate = std::path::PathBuf::from(format!(
+                        "{}.v{db_version}.{ts}.bak",
+                        path.display()
+                    ));
+                    match fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&candidate)
+                    {
+                        Ok(file) => break (candidate, file),
+                        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                            ts = ts.saturating_add(1);
+                        }
+                        Err(err) => return Err(BiliError::Io(err)),
+                    }
+                };
+                std::io::copy(&mut src, &mut dst)?;
+                dst.sync_all()?;
                 let wal_path = std::path::PathBuf::from(format!("{}-wal", path.display()));
                 let backup_wal_path =
                     std::path::PathBuf::from(format!("{}-wal", backup_path.display()));
                 if fs::metadata(&wal_path).is_ok_and(|m| m.is_file() && m.len() > 0) {
                     fs::copy(&wal_path, &backup_wal_path)?;
-                } else if backup_wal_path.exists() {
-                    let _ = fs::remove_file(&backup_wal_path);
                 }
             }
         }
@@ -1183,9 +1199,6 @@ fn read_db_version_readonly(path: &Path) -> Result<i64> {
     let user_version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(sqlite_err)?;
-    if user_version > 0 {
-        return Ok(user_version);
-    }
     let has_migrations_table: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations')",
@@ -1193,15 +1206,17 @@ fn read_db_version_readonly(path: &Path) -> Result<i64> {
             |row| row.get(0),
         )
         .map_err(sqlite_err)?;
-    if !has_migrations_table {
-        return Ok(0);
-    }
-    conn.query_row(
-        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
-        [],
-        |row| row.get(0),
-    )
-    .map_err(sqlite_err)
+    let table_version = if has_migrations_table {
+        conn.query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(sqlite_err)?
+    } else {
+        0
+    };
+    Ok(user_version.max(table_version))
 }
 
 fn sqlite_err(err: rusqlite::Error) -> BiliError {

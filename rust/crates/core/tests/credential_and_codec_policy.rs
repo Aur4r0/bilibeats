@@ -102,11 +102,29 @@ fn open_with_backup_backs_up_old_schema_and_refuses_downgrade() {
     let store = LibraryStore::open_with_backup(&db_path).unwrap();
     drop(store);
 
-    let backup_path = dir.path().join("bilibeats.db.v1.bak");
+    let backups: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            name.starts_with("bilibeats.db.v1.") && name.ends_with(".bak")
+        })
+        .collect();
+    assert_eq!(
+        backups.len(),
+        1,
+        "expected one timestamped .v1.<unix_ms>.bak backup, found {backups:?}"
+    );
+    let backup_path = backups[0].clone();
+    let backup_name = backup_path.file_name().unwrap().to_str().unwrap();
+    let ts_part = backup_name
+        .strip_prefix("bilibeats.db.v1.")
+        .and_then(|s| s.strip_suffix(".bak"))
+        .expect("timestamp segment");
     assert!(
-        backup_path.is_file(),
-        "expected backup at {}",
-        backup_path.display()
+        !ts_part.is_empty() && ts_part.bytes().all(|b| b.is_ascii_digit()),
+        "expected numeric unix_ms timestamp in backup filename, got {backup_name}"
     );
 
     let migrated_conn = rusqlite::Connection::open(&db_path).unwrap();
@@ -134,6 +152,49 @@ fn open_with_backup_backs_up_old_schema_and_refuses_downgrade() {
         .unwrap();
     assert_eq!(backup_body, "keep me");
     drop(backup_conn);
+
+    // Calling open_with_backup again on a separate v1 DB with the same filename must not overwrite.
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "DROP TABLE schema_migrations;
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+    }
+    let store2 = LibraryStore::open_with_backup(&db_path).unwrap();
+    drop(store2);
+    let backups_after: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            name.starts_with("bilibeats.db.v1.") && name.ends_with(".bak")
+        })
+        .collect();
+    assert_eq!(
+        backups_after.len(),
+        2,
+        "second pre-migration backup must not overwrite first: {backups_after:?}"
+    );
+
+    // A future version in schema_migrations MUST be refused even if user_version is lower.
+    let mismatch_db = dir.path().join("mismatch.db");
+    {
+        let conn = rusqlite::Connection::open(&mismatch_db).unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL);
+             INSERT INTO schema_migrations (version, applied_at_ms) VALUES ({}, 0);
+             PRAGMA user_version = 1;",
+            CURRENT_SCHEMA_VERSION + 2
+        ))
+        .unwrap();
+    }
+    assert!(
+        LibraryStore::open_with_backup(&mismatch_db).is_err(),
+        "must refuse downgrade when schema_migrations > CURRENT_SCHEMA_VERSION even if user_version is lower"
+    );
 
     // A future DB version (> CURRENT_SCHEMA_VERSION) must be refused without downgrade.
     let future_db = dir.path().join("future.db");

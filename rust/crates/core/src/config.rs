@@ -1,11 +1,14 @@
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{BiliError, Result};
 use crate::models::{AudioQuality, AvatarStyle, DeckStyle, PlayMode, ThemePreset, VisualizerMode};
+
+static CONFIG_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(target_os = "macos")]
 const APP_DIR_NAME: &str = "BiliBeats";
@@ -62,11 +65,12 @@ impl AppPaths {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
     pub terminal_cmd: Vec<String>,
     pub preferred_quality: AudioQuality,
+    #[serde(alias = "play_mode")]
     pub default_play_mode: PlayMode,
     pub deck_style: DeckStyle,
     pub avatar_style: AvatarStyle,
@@ -76,6 +80,10 @@ pub struct AppConfig {
     pub theme: ThemePreset,
     pub cover_cache_max_mb: u64,
     pub show_lyric_translation: bool,
+    pub theme_mode: String,
+    pub locale: String,
+    pub motion_mode: String,
+    pub volume: f32,
 }
 
 impl Default for AppConfig {
@@ -97,6 +105,10 @@ impl Default for AppConfig {
             theme: ThemePreset::AppleRose,
             cover_cache_max_mb: 100,
             show_lyric_translation: true,
+            theme_mode: "system".into(),
+            locale: "system".into(),
+            motion_mode: "immersive".into(),
+            volume: 1.0,
         }
     }
 }
@@ -113,6 +125,26 @@ impl AppConfig {
         toml::from_str(&raw).map_err(|err| {
             BiliError::Config(format!("failed to parse {}: {err}", config_path.display()))
         })
+    }
+
+    pub fn save(&self, paths: &AppPaths) -> Result<()> {
+        fs::create_dir_all(&paths.config_dir)?;
+        let target = paths.config_file();
+        let encoded = toml::to_string_pretty(self)
+            .map_err(|err| BiliError::Config(format!("failed to serialize config: {err}")))?;
+        let seq = CONFIG_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = paths
+            .config_dir
+            .join(format!(".config.toml.{}.{seq}.tmp", std::process::id()));
+        {
+            let mut file = fs::File::create(&tmp_path)?;
+            file.write_all(encoded.as_bytes())?;
+            file.sync_all()?;
+        }
+        fs::rename(&tmp_path, &target).inspect_err(|_| {
+            let _ = fs::remove_file(&tmp_path);
+        })?;
+        Ok(())
     }
 }
 

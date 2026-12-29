@@ -905,3 +905,45 @@ async fn m0_live_bilibili_dash_aac_and_flac_decode_and_seek() {
         "failed to test any live DASH stream"
     );
 }
+
+#[tokio::test]
+async fn http_range_source_rejects_mismatched_content_range_start_offset() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf).await;
+                let body = vec![42u8; 100];
+                let resp = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/mp4\r\nContent-Range: bytes 128-227/1000\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+                let _ = stream.write_all(&body).await;
+                let _ = stream.flush().await;
+            });
+        }
+    });
+
+    let cfg = HttpRangeSourceConfig::new(
+        format!("http://{addr}/audio.m4s"),
+        test_headers(),
+        CancellationToken::new(),
+    )
+    .with_retry_delays(vec![]);
+
+    let err = tokio::task::spawn_blocking(move || HttpRangeSource::connect(cfg))
+        .await
+        .unwrap()
+        .expect_err("must reject 206 response with mismatched Content-Range start byte");
+    assert!(
+        err.to_string().to_ascii_lowercase().contains("content-range"),
+        "expected Content-Range mismatch error, got: {err}"
+    );
+    server.abort();
+}

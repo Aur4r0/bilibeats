@@ -6,8 +6,9 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use bilibeats_core::bili::api::{BiliApi, ResolvedStream};
+use bilibeats_core::bili::client::redact_sensitive;
 use bilibeats_core::error::{BiliError, Result};
-use bilibeats_core::models::{AudioQuality, Track};
+use bilibeats_core::models::{Artist, AudioQuality, Track, TrackId};
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
@@ -41,10 +42,27 @@ pub struct ResolvedTrackSource {
     pub stream: ResolvedStream,
 }
 
-/// Resolves a Bilibili `bvid` into track metadata and a playable audio stream.
+/// Completion or failure notification for a specific playback generation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TrackOutcome {
+    Ended { generation: u64 },
+    Failed { generation: u64, error: String },
+}
+
+/// Resolves a Bilibili `bvid` (and optional `cid`) into track metadata and a playable audio stream.
 #[async_trait]
 pub trait TrackResolver: Send + Sync {
     async fn resolve(&self, bvid: &str, quality: AudioQuality) -> Result<ResolvedTrackSource>;
+
+    async fn resolve_with_cid(
+        &self,
+        bvid: &str,
+        cid: Option<&str>,
+        quality: AudioQuality,
+    ) -> Result<ResolvedTrackSource> {
+        let _ = cid;
+        self.resolve(bvid, quality).await
+    }
 }
 
 /// Default [`TrackResolver`] backed by [`BiliApi`].
@@ -78,6 +96,36 @@ impl TrackResolver for BiliTrackResolver {
         let stream = self.api.resolve_audio_stream(bvid, &cid, quality).await?;
         Ok(ResolvedTrackSource {
             track: resolved_track,
+            stream,
+        })
+    }
+
+    async fn resolve_with_cid(
+        &self,
+        bvid: &str,
+        cid: Option<&str>,
+        quality: AudioQuality,
+    ) -> Result<ResolvedTrackSource> {
+        let Some(trimmed_cid) = cid.map(str::trim).filter(|s| !s.is_empty()) else {
+            return self.resolve(bvid, quality).await;
+        };
+        let stream = self
+            .api
+            .resolve_audio_stream(bvid, trimmed_cid, quality)
+            .await?;
+        Ok(ResolvedTrackSource {
+            track: Track {
+                id: TrackId::new(bvid, trimmed_cid),
+                title: bvid.to_string(),
+                artist: Artist {
+                    id: None,
+                    name: String::new(),
+                },
+                duration_secs: 0,
+                cover_url: String::new(),
+                page_count: 1,
+                part_title: None,
+            },
             stream,
         })
     }
@@ -128,11 +176,12 @@ struct ControllerCore {
     resolver: Arc<dyn TrackResolver>,
     output: Arc<dyn AudioOutput>,
     launcher: Arc<dyn DecoderLauncher>,
-    preferred_quality: AudioQuality,
+    preferred_quality: Mutex<AudioQuality>,
     epoch: Instant,
     inner: Mutex<ControllerInner>,
     states_tx: broadcast::Sender<EngineStates>,
     clock_tx: broadcast::Sender<PlaybackClockAnchor>,
+    outcomes_tx: broadcast::Sender<TrackOutcome>,
     shutdown: CancellationToken,
 }
 
@@ -293,13 +342,14 @@ impl M0PlaybackController {
 
         let (states_tx, _) = broadcast::channel(EVENT_BROADCAST_CAPACITY);
         let (clock_tx, _) = broadcast::channel(EVENT_BROADCAST_CAPACITY);
+        let (outcomes_tx, _) = broadcast::channel(EVENT_BROADCAST_CAPACITY);
         let shutdown = CancellationToken::new();
 
         let core = Arc::new(ControllerCore {
             resolver,
             output: output.clone(),
             launcher,
-            preferred_quality,
+            preferred_quality: Mutex::new(preferred_quality),
             epoch: Instant::now(),
             inner: Mutex::new(ControllerInner {
                 generation: 0,
@@ -319,6 +369,7 @@ impl M0PlaybackController {
             }),
             states_tx,
             clock_tx,
+            outcomes_tx,
             shutdown: shutdown.clone(),
         });
 
@@ -335,15 +386,32 @@ impl M0PlaybackController {
     /// Start resolving and playing `bvid`, immediately cancelling any prior generation
     /// and clearing buffered stale audio.
     pub fn play_bvid(&self, bvid: String) -> Result<()> {
+        let _ = self.play_track_id(bvid, None, None)?;
+        Ok(())
+    }
+
+    /// Start resolving and playing a specific `(bvid, cid)` with an optional duration hint,
+    /// returning the new monotonic generation ID. Automatically triggers audio output recovery
+    /// when initiated while [`OutputDeviceState::Unavailable`].
+    pub fn play_track_id(
+        &self,
+        bvid: String,
+        cid: Option<String>,
+        duration_hint_ms: Option<u64>,
+    ) -> Result<u64> {
         let trimmed = bvid.trim().to_string();
         if trimmed.is_empty() {
             return Err(BiliError::InvalidArgument("bvid must not be empty".into()));
         }
+        let cleaned_cid = cid
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty());
+        let normalized_hint = duration_hint_ms.filter(|&d| d > 0);
 
         let cancel = CancellationToken::new();
         let (seek_tx, seek_rx) = watch::channel(None);
 
-        let generation = {
+        let (generation, should_recover_output) = {
             let mut inner = self.core.inner.lock().unwrap();
             inner.generation = inner.generation.wrapping_add(1);
             if let Some(prev) = inner.active_cancel.take() {
@@ -353,7 +421,7 @@ impl M0PlaybackController {
             inner.active_seek_tx = Some(seek_tx);
             inner.seek_seq = 0;
             inner.seeking_pending = false;
-            inner.duration_ms = None;
+            inner.duration_ms = normalized_hint;
             inner.base_position_ms = 0;
             inner.base_frames_played = self.core.output.frames_played();
             inner.paused_by_user = false;
@@ -361,6 +429,7 @@ impl M0PlaybackController {
             inner.awaiting_first_chunk = true;
             inner.last_error = None;
 
+            let unavailable = inner.states.output_device == OutputDeviceState::Unavailable;
             self.core.output.set_playing(false);
             self.core.output.clear();
 
@@ -368,14 +437,36 @@ impl M0PlaybackController {
             let _ = inner.states.transition_network(NetworkState::Connecting);
             self.core.emit_states_locked(&inner);
             self.core.emit_clock_locked(&inner);
-            inner.generation
+            (inner.generation, unavailable)
         };
+
+        if should_recover_output {
+            self.core
+                .output
+                .trigger_recovery("playback requested while output device unavailable".into());
+        }
 
         let core = self.core.clone();
         self.runtime.spawn(run_track_generation(
-            core, generation, trimmed, cancel, seek_rx,
+            core,
+            generation,
+            trimmed,
+            cleaned_cid,
+            normalized_hint,
+            cancel,
+            seek_rx,
         ));
-        Ok(())
+        Ok(generation)
+    }
+
+    /// Update preferred audio quality for subsequent track resolutions.
+    pub fn set_preferred_quality(&self, quality: AudioQuality) {
+        *self.core.preferred_quality.lock().unwrap() = quality;
+    }
+
+    /// Current preferred audio quality.
+    pub fn preferred_quality(&self) -> AudioQuality {
+        *self.core.preferred_quality.lock().unwrap()
     }
 
     /// Toggle between playing and paused states with smooth 15ms gain ramping.
@@ -516,6 +607,14 @@ impl M0PlaybackController {
         self.runtime.spawn(forward_broadcast(bcast_rx, tx));
         rx
     }
+
+    /// Subscribe to track completion/failure notifications (no initial replay).
+    pub fn subscribe_outcomes(&self) -> mpsc::Receiver<TrackOutcome> {
+        let (tx, rx) = mpsc::channel(EVENT_BROADCAST_CAPACITY);
+        let bcast_rx = self.core.outcomes_tx.subscribe();
+        self.runtime.spawn(forward_broadcast(bcast_rx, tx));
+        rx
+    }
 }
 
 impl Drop for M0PlaybackController {
@@ -597,13 +696,16 @@ async fn run_track_generation(
     core: Arc<ControllerCore>,
     generation: u64,
     bvid: String,
+    cid: Option<String>,
+    duration_hint_ms_override: Option<u64>,
     cancel: CancellationToken,
     mut seek_rx: watch::Receiver<Option<(u64, u64)>>,
 ) {
+    let quality = *core.preferred_quality.lock().unwrap();
     let resolved = tokio::select! {
         biased;
         _ = cancel.cancelled() => return,
-        res = core.resolver.resolve(&bvid, core.preferred_quality) => res,
+        res = core.resolver.resolve_with_cid(&bvid, cid.as_deref(), quality) => res,
     };
 
     let resolved = match resolved {
@@ -624,7 +726,8 @@ async fn run_track_generation(
     }
 
     let duration_hint_ms = (resolved.track.duration_secs > 0)
-        .then_some(resolved.track.duration_secs.saturating_mul(1000));
+        .then_some(resolved.track.duration_secs.saturating_mul(1000))
+        .or(duration_hint_ms_override);
 
     let (net_tx, net_rx) = watch::channel(NetworkState::Connecting);
     let mut cfg = DecoderConfig::new(resolved.stream.url, resolved.stream.headers);
@@ -896,6 +999,7 @@ async fn run_track_generation(
                             }
                         }
                         if finalized {
+                            let _ = core.outcomes_tx.send(TrackOutcome::Ended { generation });
                             break;
                         }
                     }
@@ -987,20 +1091,31 @@ fn fail_generation(
     err: BiliError,
     next_network: Option<NetworkState>,
 ) {
-    let mut inner = core.inner.lock().unwrap();
-    if inner.generation == generation && !cancel.is_cancelled() {
-        inner.has_active_track = false;
-        inner.awaiting_first_chunk = false;
-        inner.seeking_pending = false;
-        inner.last_error = Some(err.to_string());
-        core.output.set_playing(false);
-        core.output.clear();
-        let _ = inner.states.transition_playback(PlaybackState::Failed);
-        if let Some(net) = next_network {
-            let _ = inner.states.transition_network(net);
+    let redacted = redact_sensitive(&err.to_string());
+    let mut emit_failed = false;
+    {
+        let mut inner = core.inner.lock().unwrap();
+        if inner.generation == generation && !cancel.is_cancelled() {
+            inner.has_active_track = false;
+            inner.awaiting_first_chunk = false;
+            inner.seeking_pending = false;
+            inner.last_error = Some(redacted.clone());
+            core.output.set_playing(false);
+            core.output.clear();
+            let _ = inner.states.transition_playback(PlaybackState::Failed);
+            if let Some(net) = next_network {
+                let _ = inner.states.transition_network(net);
+            }
+            core.emit_states_locked(&inner);
+            core.emit_clock_locked(&inner);
+            emit_failed = true;
         }
-        core.emit_states_locked(&inner);
-        core.emit_clock_locked(&inner);
+    }
+    if emit_failed {
+        let _ = core.outcomes_tx.send(TrackOutcome::Failed {
+            generation,
+            error: redacted,
+        });
     }
 }
 

@@ -1019,3 +1019,44 @@ fn recovery_coordinator_atomically_handles_initial_trigger_and_generation_swap()
     assert!(shared.report_stream_error(g2));
     assert_eq!(shared.take_pending_failure(), Some(g2));
 }
+
+#[tokio::test]
+async fn play_while_device_unavailable_triggers_recovery_and_emits_outcome() {
+    use bilibeats_engine::controller::TrackOutcome;
+
+    let output = Arc::new(MockOutput::new(48_000, 2, Duration::from_millis(15)));
+    output
+        .device_tx
+        .send_replace(OutputDeviceState::Unavailable);
+
+    let controller = M0PlaybackController::with_components(
+        Arc::new(FailingResolver { error_kind: 0 }),
+        output.clone(),
+        Arc::new(BurstDecoderLauncher::new()),
+        AudioQuality::High,
+    );
+
+    let mut outcomes = controller.subscribe_outcomes();
+    let started_gen = controller
+        .play_track_id("BV1RECOVER".into(), Some("999".into()), Some(120_000))
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    while *output.device_tx.borrow() != OutputDeviceState::Ready {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "expected play_track_id while Unavailable to trigger output recovery, got {:?}",
+            *output.device_tx.borrow()
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    let outcome = tokio::time::timeout(Duration::from_secs(1), outcomes.recv())
+        .await
+        .expect("outcome event")
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        TrackOutcome::Failed { generation, .. } if generation == started_gen
+    ));
+}

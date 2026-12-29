@@ -1,0 +1,787 @@
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use bilibeats_core::bili::api::ResolvedStream;
+use bilibeats_core::bili::client::BiliHeaders;
+use bilibeats_core::config::{AppConfig, AppPaths};
+use bilibeats_core::error::{BiliError, Result};
+use bilibeats_core::models::{
+    Artist, AudioQuality, AuthStatus, LyricLine, LyricsDocument, PageInfo, PlayMode, QrLoginInfo,
+    QrPollStatus, Track, TrackId,
+};
+use bilibeats_core::storage::LibraryStore;
+use bilibeats_engine::app_service::{
+    AppPreferences, AppService, AppServiceComponents, AuthProvider, CatalogProvider,
+    LyricsProvider, ToastLevel,
+};
+use bilibeats_engine::controller::{
+    DecoderLaunchResult, DecoderLauncher, ResolvedTrackSource, TrackResolver,
+};
+use bilibeats_engine::decoder::{DecodedChunk, DecoderConfig, DecoderEvent, DecoderHandle};
+use bilibeats_engine::output::{
+    AudioFormat, AudioOutput, ring_buffer_capacity_samples,
+};
+use bilibeats_engine::queue::PlaybackQueue;
+use bilibeats_engine::state::{OutputDeviceState, PlaybackState};
+use tokio::sync::{mpsc, watch};
+
+fn make_track(idx: usize, bvid: &str, cid: &str) -> Track {
+    Track {
+        id: TrackId::new(bvid, cid),
+        title: format!("Track {idx}"),
+        artist: Artist {
+            id: Some("10".into()),
+            name: format!("Artist {idx}"),
+        },
+        duration_secs: 60 + idx as u64,
+        cover_url: format!("https://i0.hdslb.com/{idx}.jpg"),
+        page_count: 1,
+        part_title: None,
+    }
+}
+
+fn temp_paths(label: &str) -> (tempfile::TempDir, AppPaths) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join(label);
+    let paths = AppPaths {
+        config_dir: root.join("config"),
+        data_dir: root.join("data"),
+        cache_dir: root.join("cache"),
+    };
+    (dir, paths)
+}
+
+struct TestOutput {
+    format: AudioFormat,
+    capacity: usize,
+    samples: Mutex<Vec<f32>>,
+    volume: AtomicU64,
+    playing: AtomicBool,
+    frames_played: AtomicU64,
+    device_tx: watch::Sender<OutputDeviceState>,
+}
+
+impl TestOutput {
+    fn new() -> Self {
+        let format = AudioFormat {
+            sample_rate: 48_000,
+            channels: 2,
+        };
+        let (device_tx, _) = watch::channel(OutputDeviceState::Ready);
+        Self {
+            format,
+            capacity: ring_buffer_capacity_samples(format.sample_rate, format.channels),
+            samples: Mutex::new(Vec::new()),
+            volume: AtomicU64::new(1.0_f32.to_bits() as u64),
+            playing: AtomicBool::new(false),
+            frames_played: AtomicU64::new(0),
+            device_tx,
+        }
+    }
+}
+
+impl AudioOutput for TestOutput {
+    fn format(&self) -> AudioFormat {
+        self.format
+    }
+
+    fn push_samples(&self, samples: &[f32]) -> usize {
+        let mut buf = self.samples.lock().unwrap();
+        let avail = self.capacity.saturating_sub(buf.len());
+        let n = avail.min(samples.len());
+        buf.extend_from_slice(&samples[..n]);
+        n
+    }
+
+    fn buffered_samples(&self) -> usize {
+        self.samples.lock().unwrap().len()
+    }
+
+    fn capacity_samples(&self) -> usize {
+        self.capacity
+    }
+
+    fn clear(&self) {
+        self.samples.lock().unwrap().clear();
+    }
+
+    fn set_volume(&self, volume: f32) {
+        let clamped = if volume.is_nan() {
+            0.0
+        } else {
+            volume.clamp(0.0, 1.0)
+        };
+        self.volume.store(clamped.to_bits() as u64, Ordering::Release);
+    }
+
+    fn volume(&self) -> f32 {
+        f32::from_bits(self.volume.load(Ordering::Acquire) as u32)
+    }
+
+    fn set_playing(&self, playing: bool) {
+        self.playing.store(playing, Ordering::Release);
+    }
+
+    fn is_playing(&self) -> bool {
+        self.playing.load(Ordering::Acquire)
+    }
+
+    fn frames_played(&self) -> u64 {
+        self.frames_played.load(Ordering::Acquire)
+    }
+
+    fn subscribe_device_state(&self) -> watch::Receiver<OutputDeviceState> {
+        self.device_tx.subscribe()
+    }
+
+    fn trigger_recovery(&self, _reason: String) {
+        self.device_tx.send_replace(OutputDeviceState::Ready);
+    }
+}
+
+struct TestResolver {
+    fail_map: Mutex<HashMap<String, String>>,
+    calls: Mutex<Vec<(String, Option<String>, AudioQuality)>>,
+}
+
+impl TestResolver {
+    fn new() -> Self {
+        Self {
+            fail_map: Mutex::new(HashMap::new()),
+            calls: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn fail_bvid(&self, bvid: &str, msg: &str) {
+        self.fail_map
+            .lock()
+            .unwrap()
+            .insert(bvid.to_string(), msg.to_string());
+    }
+
+    fn calls(&self) -> Vec<(String, Option<String>, AudioQuality)> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl TrackResolver for TestResolver {
+    async fn resolve(&self, bvid: &str, quality: AudioQuality) -> Result<ResolvedTrackSource> {
+        self.resolve_with_cid(bvid, None, quality).await
+    }
+
+    async fn resolve_with_cid(
+        &self,
+        bvid: &str,
+        cid: Option<&str>,
+        quality: AudioQuality,
+    ) -> Result<ResolvedTrackSource> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((bvid.to_string(), cid.map(ToOwned::to_owned), quality));
+        if let Some(err) = self.fail_map.lock().unwrap().get(bvid) {
+            return Err(BiliError::Upstream(err.clone()));
+        }
+        Ok(ResolvedTrackSource {
+            track: Track {
+                id: TrackId::new(bvid, cid.unwrap_or("0")),
+                title: format!("Resolved {bvid}"),
+                artist: Artist {
+                    id: None,
+                    name: "Tester".into(),
+                },
+                duration_secs: 90,
+                cover_url: String::new(),
+                page_count: 1,
+                part_title: None,
+            },
+            stream: ResolvedStream {
+                url: format!("https://example.invalid/{bvid}.m4s"),
+                backup_urls: Vec::new(),
+                mime_type: "audio/mp4".into(),
+                is_dash: true,
+                quality,
+                quality_code: 30280,
+                size_bytes: Some(4096),
+                headers: BiliHeaders {
+                    user_agent: "test".into(),
+                    referer: "https://www.bilibili.com/".into(),
+                    accept_language: "zh-CN".into(),
+                    cookie: None,
+                },
+            },
+        })
+    }
+}
+
+struct AutoEosLauncher {
+    launches: AtomicUsize,
+    output: Arc<TestOutput>,
+}
+
+impl AutoEosLauncher {
+    fn new(output: Arc<TestOutput>) -> Self {
+        Self {
+            launches: AtomicUsize::new(0),
+            output,
+        }
+    }
+}
+
+impl DecoderLauncher for AutoEosLauncher {
+    fn launch(&self, config: DecoderConfig) -> DecoderLaunchResult {
+        self.launches.fetch_add(1, Ordering::SeqCst);
+        let (cmd_tx, _cmd_rx) = mpsc::channel(4);
+        let (event_tx, event_rx) = mpsc::channel(8);
+        let output = self.output.clone();
+        let cancel = config.cancel.clone();
+        tokio::spawn(async move {
+            let _ = event_tx
+                .send(DecoderEvent::Chunk(DecodedChunk {
+                    samples_f32_interleaved: vec![0.25; 16],
+                    channels: 2,
+                    sample_rate: 48_000,
+                    position_ms: 0,
+                }))
+                .await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            if cancel.is_cancelled() {
+                return;
+            }
+            // Drain output so controller EOS finishes promptly.
+            output.clear();
+            let _ = event_tx.send(DecoderEvent::EndOfStream).await;
+        });
+        DecoderLaunchResult {
+            handle: Some(DecoderHandle::from_channel(cmd_tx, config.cancel)),
+            events: event_rx,
+        }
+    }
+}
+
+struct MockLyrics {
+    delays: Mutex<HashMap<String, Duration>>,
+    docs: Mutex<HashMap<String, LyricsDocument>>,
+}
+
+impl MockLyrics {
+    fn new() -> Self {
+        Self {
+            delays: Mutex::new(HashMap::new()),
+            docs: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn set(&self, bvid: &str, delay: Duration, text: &str) {
+        self.delays.lock().unwrap().insert(bvid.to_string(), delay);
+        self.docs.lock().unwrap().insert(
+            bvid.to_string(),
+            LyricsDocument {
+                source: "mock".into(),
+                lines: vec![LyricLine {
+                    time_ms: 0,
+                    text: text.into(),
+                    translation: None,
+                    words: Vec::new(),
+                }],
+                offset_ms: 0,
+            },
+        );
+    }
+}
+
+#[async_trait]
+impl LyricsProvider for MockLyrics {
+    async fn fetch_lyrics(&self, track: &Track, offset_ms: i64) -> Result<Option<LyricsDocument>> {
+        let delay = self
+            .delays
+            .lock()
+            .unwrap()
+            .get(&track.id.bvid)
+            .copied()
+            .unwrap_or(Duration::ZERO);
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
+        let doc = self
+            .docs
+            .lock()
+            .unwrap()
+            .get(&track.id.bvid)
+            .cloned()
+            .map(|mut d| {
+                d.offset_ms = offset_ms;
+                d
+            });
+        Ok(doc)
+    }
+}
+
+struct MockCatalog;
+
+#[async_trait]
+impl CatalogProvider for MockCatalog {
+    async fn search_tracks(&self, keyword: &str, page: u32) -> Result<Vec<Track>> {
+        Ok(vec![make_track(
+            page as usize,
+            &format!("BV1SEARCH{page}"),
+            keyword,
+        )])
+    }
+
+    async fn lookup_bvid(&self, bvid: &str) -> Result<(Track, Vec<PageInfo>)> {
+        let track = make_track(1, bvid, "101");
+        let pages = vec![
+            PageInfo {
+                page: 1,
+                cid: "101".into(),
+                part: "P1".into(),
+                duration_secs: 60,
+            },
+            PageInfo {
+                page: 2,
+                cid: "102".into(),
+                part: "P2".into(),
+                duration_secs: 90,
+            },
+        ];
+        Ok((track, pages))
+    }
+}
+
+struct MockAuth {
+    degraded: AtomicBool,
+    poll_status: Mutex<QrPollStatus>,
+    logged_in: AtomicBool,
+}
+
+impl MockAuth {
+    fn new() -> Self {
+        Self {
+            degraded: AtomicBool::new(false),
+            poll_status: Mutex::new(QrPollStatus::Waiting),
+            logged_in: AtomicBool::new(false),
+        }
+    }
+}
+
+#[async_trait]
+impl AuthProvider for MockAuth {
+    async fn start_qr_login(&self) -> Result<QrLoginInfo> {
+        Ok(QrLoginInfo {
+            url: "https://passport.bilibili.com/scan?qrcode_key=secret_qr_1".into(),
+            qrcode_key: "secret_qr_1".into(),
+        })
+    }
+
+    async fn poll_qr_login(&self, _qrcode_key: &str) -> Result<QrPollStatus> {
+        let st = *self.poll_status.lock().unwrap();
+        if st == QrPollStatus::Success {
+            self.logged_in.store(true, Ordering::SeqCst);
+        }
+        Ok(st)
+    }
+
+    async fn restore_session(&self) -> Result<AuthStatus> {
+        if self.degraded.load(Ordering::SeqCst) {
+            return Err(BiliError::CredentialStoreUnavailable(
+                "keyring unavailable SESSDATA=secret_tok".into(),
+            ));
+        }
+        if self.logged_in.load(Ordering::SeqCst) {
+            Ok(AuthStatus {
+                logged_in: true,
+                uid: Some("4242".into()),
+                username: Some("BiliUser".into()),
+                avatar_url: Some("https://i0.hdslb.com/avatar.jpg".into()),
+                degraded_reason: None,
+            })
+        } else {
+            Ok(AuthStatus::default())
+        }
+    }
+
+    async fn logout(&self) -> Result<()> {
+        self.logged_in.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+fn build_service(
+    label: &str,
+    resolver: Arc<TestResolver>,
+    output: Arc<TestOutput>,
+    launcher: Arc<dyn DecoderLauncher>,
+    lyrics: Arc<MockLyrics>,
+    auth: Arc<MockAuth>,
+) -> (tempfile::TempDir, AppPaths, AppService) {
+    let (dir, paths) = temp_paths(label);
+    let config = AppConfig::load_or_default(&paths).unwrap();
+    let store = LibraryStore::open_in_memory().unwrap();
+    let svc = AppService::new_for_test(AppServiceComponents {
+        paths: paths.clone(),
+        config,
+        store,
+        resolver,
+        output,
+        launcher,
+        catalog: Arc::new(MockCatalog),
+        lyrics,
+        auth,
+        rt_handle: tokio::runtime::Handle::current(),
+    })
+    .unwrap();
+    (dir, paths, svc)
+}
+
+#[test]
+fn playback_queue_modes_shuffle_enqueue_remove_and_clear() {
+    let mut q = PlaybackQueue::new();
+    let t0 = make_track(0, "BV0", "1");
+    let t1 = make_track(1, "BV1", "2");
+    let t2 = make_track(2, "BV2", "3");
+
+    q.replace(vec![t0.clone(), t1.clone(), t2.clone()], 0);
+    assert_eq!(q.current_index(), Some(0));
+    assert_eq!(q.next_index(), Some(1));
+    assert_eq!(q.prev_index(), None);
+
+    q.set_current_index(Some(2));
+    assert_eq!(q.next_index(), None);
+    assert_eq!(q.prev_index(), Some(1));
+
+    q.set_play_mode(PlayMode::LoopAll);
+    assert_eq!(q.next_index(), Some(0));
+    q.set_current_index(Some(0));
+    assert_eq!(q.prev_index(), Some(2));
+
+    q.set_play_mode(PlayMode::LoopOne);
+    assert_eq!(q.next_index(), Some(0));
+    assert_eq!(q.prev_index(), Some(0));
+    assert_eq!(q.manual_next_index(), Some(1));
+    assert_eq!(q.manual_prev_index(), Some(2));
+
+    q.set_play_mode(PlayMode::Shuffle);
+    q.shuffle_with_seed(12345);
+    assert_eq!(q.current_index(), Some(0));
+    let mut seen = vec![0];
+    for _ in 0..2 {
+        let nxt = q.next_index().unwrap();
+        seen.push(nxt);
+        q.set_current_index(Some(nxt));
+    }
+    seen.sort();
+    assert_eq!(seen, vec![0, 1, 2]);
+
+    // Enqueue adds new track without dropping existing items.
+    let t3 = make_track(3, "BV3", "4");
+    let new_idx = q.enqueue(t3.clone());
+    assert_eq!(new_idx, 3);
+    assert_eq!(q.len(), 4);
+
+    // Removing index before current shifts current_index down by 1.
+    q.set_play_mode(PlayMode::Sequential);
+    q.set_current_index(Some(2));
+    let removed = q.remove_at(0).unwrap();
+    assert_eq!(removed.id, t0.id);
+    assert_eq!(q.current_index(), Some(1));
+    assert_eq!(q.current_track().unwrap().id, t2.id);
+
+    // Clear resets queue completely.
+    q.clear();
+    assert!(q.is_empty());
+    assert_eq!(q.current_index(), None);
+    assert_eq!(q.next_index(), None);
+}
+
+#[tokio::test]
+async fn app_service_auto_advances_sequential_loop_all_and_loop_one() {
+    let output = Arc::new(TestOutput::new());
+    let resolver = Arc::new(TestResolver::new());
+    let launcher = Arc::new(AutoEosLauncher::new(output.clone()));
+    let (_dir, _paths, svc) = build_service(
+        "auto-advance",
+        resolver.clone(),
+        output.clone(),
+        launcher.clone(),
+        Arc::new(MockLyrics::new()),
+        Arc::new(MockAuth::new()),
+    );
+
+    let t0 = make_track(0, "BV_A0", "10");
+    let t1 = make_track(1, "BV_A1", "20");
+
+    // Sequential: plays t0 -> t1 -> stops.
+    svc.set_play_mode(PlayMode::Sequential).unwrap();
+    svc.play_queue(vec![t0.clone(), t1.clone()], 0).unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        if resolver.calls().len() >= 2 && launcher.launches.load(Ordering::SeqCst) >= 2 {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "did not auto-advance to t1");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(resolver.calls().len(), 2, "sequential must stop after last track");
+    assert_eq!(resolver.calls()[0].1.as_deref(), Some("10"));
+    assert_eq!(resolver.calls()[1].1.as_deref(), Some("20"));
+
+    // LoopOne: replays same track automatically.
+    svc.set_play_mode(PlayMode::LoopOne).unwrap();
+    svc.play_queue(vec![t0.clone(), t1.clone()], 1).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while resolver.calls().len() < 4 {
+        assert!(tokio::time::Instant::now() < deadline, "LoopOne did not replay t1");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(resolver.calls()[2].0, "BV_A1");
+    assert_eq!(resolver.calls()[3].0, "BV_A1");
+    svc.stop_playback().unwrap();
+}
+
+#[tokio::test]
+async fn app_service_caps_consecutive_error_skips_at_five_and_redacts_toasts() {
+    let output = Arc::new(TestOutput::new());
+    let resolver = Arc::new(TestResolver::new());
+    for i in 0..7 {
+        resolver.fail_bvid(
+            &format!("BV_FAIL{i}"),
+            &format!("boom SESSDATA=secret_sess_{i} qrcode_key=qr_secret_{i}"),
+        );
+    }
+    let (_dir, _paths, svc) = build_service(
+        "five-error-cap",
+        resolver.clone(),
+        output.clone(),
+        Arc::new(AutoEosLauncher::new(output)),
+        Arc::new(MockLyrics::new()),
+        Arc::new(MockAuth::new()),
+    );
+
+    let mut toast_rx = svc.subscribe_toasts();
+    let queue: Vec<Track> = (0..7)
+        .map(|i| make_track(i, &format!("BV_FAIL{i}"), &i.to_string()))
+        .collect();
+
+    svc.set_play_mode(PlayMode::Sequential).unwrap();
+    svc.play_queue(queue, 0).unwrap();
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        resolver.calls().len(),
+        5,
+        "must stop auto-skipping after exactly 5 consecutive errors, got {:?}",
+        resolver.calls()
+    );
+
+    let mut toasts = Vec::new();
+    while let Ok(t) = toast_rx.try_recv() {
+        toasts.push(t);
+    }
+    assert!(!toasts.is_empty(), "expected error toast events");
+    for toast in &toasts {
+        assert_eq!(toast.level, ToastLevel::Error);
+        assert!(!toast.message.contains("secret_sess_"));
+        assert!(!toast.message.contains("qr_secret_"));
+    }
+}
+
+#[tokio::test]
+async fn app_service_resets_consecutive_errors_after_successful_play() {
+    let output = Arc::new(TestOutput::new());
+    let resolver = Arc::new(TestResolver::new());
+    for i in [0, 1, 2, 3, 5, 6] {
+        resolver.fail_bvid(&format!("BV_MIX{i}"), "transient fail");
+    }
+    // Track 4 succeeds -> resets consecutive error counter so tracks 5 and 6 also attempt.
+    let (_dir, _paths, svc) = build_service(
+        "reset-error-cap",
+        resolver.clone(),
+        output.clone(),
+        Arc::new(AutoEosLauncher::new(output.clone())),
+        Arc::new(MockLyrics::new()),
+        Arc::new(MockAuth::new()),
+    );
+
+    let queue: Vec<Track> = (0..7)
+        .map(|i| make_track(i, &format!("BV_MIX{i}"), &i.to_string()))
+        .collect();
+    svc.play_queue(queue, 0).unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while resolver.calls().len() < 7 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "expected counter reset after BV_MIX4 success so all 7 tracks run; got {:?}",
+            resolver.calls()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let _ = PlaybackState::Idle;
+}
+
+#[tokio::test]
+async fn app_service_likes_recent_and_stale_lyrics_protection() {
+    let output = Arc::new(TestOutput::new());
+    let resolver = Arc::new(TestResolver::new());
+    let lyrics = Arc::new(MockLyrics::new());
+    lyrics.set("BV_SLOW", Duration::from_millis(200), "stale lyrics A");
+    lyrics.set("BV_FAST", Duration::from_millis(10), "fresh lyrics B");
+
+    let (_dir, _paths, svc) = build_service(
+        "likes-lyrics",
+        resolver,
+        output.clone(),
+        Arc::new(AutoEosLauncher::new(output)),
+        lyrics,
+        Arc::new(MockAuth::new()),
+    );
+
+    let t_a = make_track(1, "BV_SLOW", "11");
+    let t_b = make_track(2, "BV_FAST", "22");
+
+    assert!(svc.toggle_like(t_a.clone()).unwrap());
+    assert_eq!(svc.list_liked().unwrap(), vec![t_a.clone()]);
+    assert!(!svc.toggle_like(t_a.clone()).unwrap());
+    assert!(svc.list_liked().unwrap().is_empty());
+
+    svc.play_track(t_a.clone()).unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    svc.play_track(t_b.clone()).unwrap();
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let doc = svc.current_lyrics().expect("lyrics for BV_FAST");
+    assert_eq!(doc.lines[0].text, "fresh lyrics B");
+
+    let recent = svc.list_recent(10).unwrap();
+    assert_eq!(recent[0].id, t_b.id);
+    assert_eq!(recent[1].id, t_a.id);
+}
+
+#[tokio::test]
+async fn app_service_persists_preferences_and_handles_auth_catalog() {
+    let output = Arc::new(TestOutput::new());
+    let resolver = Arc::new(TestResolver::new());
+    let auth = Arc::new(MockAuth::new());
+    let (_dir, paths, svc) = build_service(
+        "prefs-auth",
+        resolver.clone(),
+        output.clone(),
+        Arc::new(AutoEosLauncher::new(output.clone())),
+        Arc::new(MockLyrics::new()),
+        auth.clone(),
+    );
+
+    // Partial legacy config compatibility check.
+    std::fs::create_dir_all(&paths.config_dir).unwrap();
+    std::fs::write(paths.config_file(), "preferred_quality = \"hi_res\"\n").unwrap();
+    let loaded = AppConfig::load_or_default(&paths).unwrap();
+    assert_eq!(loaded.preferred_quality, AudioQuality::HiRes);
+    assert_eq!(loaded.theme_mode, "system");
+    assert_eq!(loaded.locale, "system");
+    assert_eq!(loaded.motion_mode, "immersive");
+    assert_eq!(loaded.volume, 1.0);
+
+    let updated = svc
+        .update_preferences(AppPreferences {
+            theme_mode: "dark".into(),
+            locale: "en".into(),
+            motion_mode: "reduced".into(),
+            audio_quality: AudioQuality::HiRes,
+            volume: 0.42,
+            play_mode: PlayMode::LoopAll,
+        })
+        .unwrap();
+    assert_eq!(updated.theme_mode, "dark");
+    assert!((output.volume() - 0.42).abs() < 1e-4);
+
+    let saved = AppConfig::load_or_default(&paths).unwrap();
+    assert_eq!(saved.theme_mode, "dark");
+    assert_eq!(saved.locale, "en");
+    assert_eq!(saved.motion_mode, "reduced");
+    assert_eq!(saved.preferred_quality, AudioQuality::HiRes);
+    assert_eq!(saved.default_play_mode, PlayMode::LoopAll);
+    assert!((saved.volume - 0.42).abs() < 1e-4);
+
+    // Invalid theme_mode rejected cleanly.
+    assert!(
+        svc.update_preferences(AppPreferences {
+            theme_mode: "neon".into(),
+            ..updated
+        })
+        .is_err()
+    );
+
+    // Catalog delegation.
+    let results = svc.search_tracks("music".into(), 2).await.unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].id.bvid, "BV1SEARCH2");
+    let (_, pages) = svc.lookup_bvid("BV1LOOKUP".into()).await.unwrap();
+    assert_eq!(pages.len(), 2);
+
+    // QR Auth flow + degraded credential store redaction.
+    let qr = svc.start_qr_login().await.unwrap();
+    assert_eq!(qr.qrcode_key, "secret_qr_1");
+    *auth.poll_status.lock().unwrap() = QrPollStatus::Success;
+    let (poll, status) = svc.poll_qr_login(qr.qrcode_key).await.unwrap();
+    assert_eq!(poll, QrPollStatus::Success);
+    assert!(status.logged_in);
+    assert_eq!(svc.auth_status().uid.as_deref(), Some("4242"));
+
+    let out = svc.logout().await.unwrap();
+    assert!(!out.logged_in);
+
+    auth.degraded.store(true, Ordering::SeqCst);
+    let degraded = svc.restore_session().await.unwrap();
+    assert!(!degraded.logged_in);
+    let reason = degraded.degraded_reason.unwrap();
+    assert!(!reason.contains("secret_tok"));
+}
+
+#[tokio::test]
+async fn app_service_queue_commands_and_subscribers_emit_snapshots() {
+    let output = Arc::new(TestOutput::new());
+    let resolver = Arc::new(TestResolver::new());
+    let (_dir, _paths, svc) = build_service(
+        "queue-cmds",
+        resolver.clone(),
+        output.clone(),
+        Arc::new(AutoEosLauncher::new(output)),
+        Arc::new(MockLyrics::new()),
+        Arc::new(MockAuth::new()),
+    );
+
+    let mut queue_rx = svc.subscribe_queue();
+    let mut lyrics_rx = svc.subscribe_lyrics();
+    let mut auth_rx = svc.subscribe_auth();
+    let mut states_rx = svc.subscribe_states();
+    let mut clock_rx = svc.subscribe_clock();
+
+    assert!(queue_rx.recv().await.unwrap().items.is_empty());
+    assert!(lyrics_rx.recv().await.unwrap().is_none());
+    assert!(!auth_rx.recv().await.unwrap().logged_in);
+    assert_eq!(states_rx.recv().await.unwrap().playback, PlaybackState::Idle);
+    assert!(!clock_rx.recv().await.unwrap().is_playing);
+
+    let t0 = make_track(0, "BV_Q0", "1");
+    let t1 = make_track(1, "BV_Q1", "2");
+    svc.enqueue_track(t0.clone()).unwrap();
+    svc.enqueue_track(t1.clone()).unwrap();
+    assert_eq!(svc.subscribe_queue().recv().await.unwrap().items.len(), 2);
+
+    svc.play_queue_index(1).unwrap();
+    svc.remove_queue_index(0).unwrap();
+    let snap = svc.subscribe_queue().recv().await.unwrap();
+    assert_eq!(snap.items.len(), 1);
+    assert_eq!(snap.current_index, Some(0));
+    assert_eq!(snap.items[0].id, t1.id);
+
+    svc.clear_queue().unwrap();
+    assert!(svc.subscribe_queue().recv().await.unwrap().items.is_empty());
+}
