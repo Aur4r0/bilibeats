@@ -39,17 +39,36 @@ class SettingsPage extends ConsumerStatefulWidget {
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends ConsumerState<SettingsPage> {
-  static const _defaultPrefs = AppPreferences(
-    themeMode: 'system',
-    locale: 'system',
-    motionMode: 'immersive',
-    audioQuality: AudioQuality.high,
-    volume: 0.8,
-    playMode: PlayMode.sequential,
-  );
+class _PrefsPatch {
+  const _PrefsPatch({
+    this.themeMode,
+    this.locale,
+    this.motionMode,
+    this.audioQuality,
+  });
 
+  final String? themeMode;
+  final String? locale;
+  final String? motionMode;
+  final AudioQuality? audioQuality;
+
+  AppPreferences applyTo(AppPreferences base) {
+    return AppPreferences(
+      themeMode: themeMode ?? base.themeMode,
+      locale: locale ?? base.locale,
+      motionMode: motionMode ?? base.motionMode,
+      audioQuality: audioQuality ?? base.audioQuality,
+      volume: base.volume,
+      playMode: base.playMode,
+    );
+  }
+}
+
+class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _isLoggingOut = false;
+  AppPreferences? _optimisticPrefs;
+  Future<void> _updateQueue = Future<void>.value();
+  int _inFlightUpdates = 0;
 
   void _reportError(Object error) {
     if (!mounted) {
@@ -61,29 +80,38 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         .showError(formatCommandError(l10n, error));
   }
 
-  AppPreferences _currentPrefs() {
-    return ref.read(appPreferencesProvider).value ?? _defaultPrefs;
+  void _enqueuePrefsPatch(_PrefsPatch patch) {
+    final base = _optimisticPrefs ?? ref.read(appPreferencesProvider).value;
+    if (base == null) {
+      return;
+    }
+    _inFlightUpdates++;
+    setState(() {
+      _optimisticPrefs = patch.applyTo(base);
+    });
+    _updateQueue = _updateQueue.then((_) => _commitPrefsPatch(patch));
   }
 
-  Future<void> _updatePrefs({
-    String? themeMode,
-    String? locale,
-    String? motionMode,
-    AudioQuality? audioQuality,
-  }) async {
-    final current = _currentPrefs();
-    final next = AppPreferences(
-      themeMode: themeMode ?? current.themeMode,
-      locale: locale ?? current.locale,
-      motionMode: motionMode ?? current.motionMode,
-      audioQuality: audioQuality ?? current.audioQuality,
-      volume: current.volume,
-      playMode: current.playMode,
-    );
+  Future<void> _commitPrefsPatch(_PrefsPatch patch) async {
     try {
+      if (!mounted) {
+        return;
+      }
+      final current = ref.read(appPreferencesProvider).value;
+      if (current == null) {
+        return;
+      }
+      final next = patch.applyTo(current);
       await ref.read(appPreferencesProvider.notifier).updatePreferences(next);
     } on Object catch (error) {
       _reportError(error);
+    } finally {
+      _inFlightUpdates--;
+      if (mounted && _inFlightUpdates == 0) {
+        setState(() {
+          _optimisticPrefs = null;
+        });
+      }
     }
   }
 
@@ -107,12 +135,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final tokens = BiliBeatsTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    final prefs = ref.watch(appPreferencesProvider).value ?? _defaultPrefs;
+    final prefsAsync = ref.watch(appPreferencesProvider);
+    final loadedPrefs = prefsAsync.value;
+    final effectivePrefs = _optimisticPrefs ?? loadedPrefs;
+    final prefsEnabled = loadedPrefs != null;
     final auth = ref.watch(authStatusProvider).value;
 
-    final themeMode = prefs.themeMode.trim().toLowerCase();
-    final locale = prefs.locale.trim().toLowerCase();
-    final motionMode = prefs.motionMode.trim().toLowerCase();
+    final themeMode = effectivePrefs?.themeMode.trim().toLowerCase();
+    final locale = effectivePrefs?.locale.trim().toLowerCase();
+    final motionMode = effectivePrefs?.motionMode.trim().toLowerCase();
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -151,6 +182,43 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ),
                     ],
                   ),
+                  if (prefsAsync.hasError && loadedPrefs == null) ...<Widget>[
+                    SizedBox(height: tokens.spaceMd),
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.spaceLg,
+                        vertical: tokens.spaceMd,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.bgSurface,
+                        borderRadius: BorderRadius.circular(tokens.radiusMd),
+                        border: Border.all(color: tokens.hairline),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            Icons.error_outline_rounded,
+                            size: 18,
+                            color: tokens.toastError,
+                          ),
+                          SizedBox(width: tokens.spaceSm),
+                          Expanded(
+                            child: Text(
+                              formatCommandError(l10n, prefsAsync.error!),
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: tokens.toastError),
+                            ),
+                          ),
+                          SizedBox(width: tokens.spaceSm),
+                          TextButton(
+                            onPressed: () =>
+                                ref.invalidate(appPreferencesProvider),
+                            child: Text(l10n.retry),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   SizedBox(height: tokens.spaceLg),
                   _SettingsSectionCard(
                     title: l10n.settingsAppearanceSection,
@@ -159,6 +227,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       _PreferenceRow<String>(
                         label: l10n.settingsThemeLabel,
                         selectedValue: themeMode,
+                        enabled: prefsEnabled,
                         tokens: tokens,
                         options: <_SegmentOption<String>>[
                           _SegmentOption(
@@ -178,12 +247,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ),
                         ],
                         onSelected: (value) =>
-                            unawaited(_updatePrefs(themeMode: value)),
+                            _enqueuePrefsPatch(_PrefsPatch(themeMode: value)),
                       ),
                       Divider(height: 1, color: tokens.hairline),
                       _PreferenceRow<String>(
                         label: l10n.settingsLocaleLabel,
                         selectedValue: locale,
+                        enabled: prefsEnabled,
                         tokens: tokens,
                         options: <_SegmentOption<String>>[
                           _SegmentOption(
@@ -203,12 +273,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ),
                         ],
                         onSelected: (value) =>
-                            unawaited(_updatePrefs(locale: value)),
+                            _enqueuePrefsPatch(_PrefsPatch(locale: value)),
                       ),
                       Divider(height: 1, color: tokens.hairline),
                       _PreferenceRow<String>(
                         label: l10n.settingsMotionLabel,
                         selectedValue: motionMode,
+                        enabled: prefsEnabled,
                         tokens: tokens,
                         options: <_SegmentOption<String>>[
                           _SegmentOption(
@@ -228,7 +299,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ),
                         ],
                         onSelected: (value) =>
-                            unawaited(_updatePrefs(motionMode: value)),
+                            _enqueuePrefsPatch(_PrefsPatch(motionMode: value)),
                       ),
                     ],
                   ),
@@ -239,7 +310,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     children: <Widget>[
                       _PreferenceRow<AudioQuality>(
                         label: l10n.settingsQualityLabel,
-                        selectedValue: prefs.audioQuality,
+                        selectedValue: effectivePrefs?.audioQuality,
+                        enabled: prefsEnabled,
                         tokens: tokens,
                         options: <_SegmentOption<AudioQuality>>[
                           _SegmentOption(
@@ -264,8 +336,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             label: l10n.settingsQualityHiRes,
                           ),
                         ],
-                        onSelected: (value) =>
-                            unawaited(_updatePrefs(audioQuality: value)),
+                        onSelected: (value) => _enqueuePrefsPatch(
+                          _PrefsPatch(audioQuality: value),
+                        ),
                       ),
                     ],
                   ),
@@ -351,9 +424,12 @@ class _AccountRow extends StatelessWidget {
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
     final isLoggedIn = auth?.loggedIn ?? false;
     final hasDegraded = auth?.degradedReason != null;
-    final displayName = auth?.username?.trim().isNotEmpty == true
-        ? auth!.username!.trim()
-        : l10n.profileLoggedIn;
+    final username = auth?.username?.trim();
+    final accountHeading = isLoggedIn
+        ? (username != null && username.isNotEmpty
+              ? l10n.authLoggedInAs(username)
+              : l10n.profileLoggedIn)
+        : l10n.profileGuest;
 
     return Padding(
       padding: EdgeInsets.all(tokens.spaceLg),
@@ -375,9 +451,7 @@ class _AccountRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     Text(
-                      isLoggedIn
-                          ? l10n.authLoggedInAs(displayName)
-                          : l10n.profileGuest,
+                      accountHeading,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium,
@@ -492,13 +566,15 @@ class _PreferenceRow<T> extends StatelessWidget {
   const _PreferenceRow({
     required this.label,
     required this.selectedValue,
+    required this.enabled,
     required this.options,
     required this.tokens,
     required this.onSelected,
   });
 
   final String label;
-  final T selectedValue;
+  final T? selectedValue;
+  final bool enabled;
   final List<_SegmentOption<T>> options;
   final BiliBeatsTokens tokens;
   final ValueChanged<T> onSelected;
@@ -507,6 +583,7 @@ class _PreferenceRow<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final segments = _SegmentedOptionBar<T>(
       selectedValue: selectedValue,
+      enabled: enabled,
       options: options,
       tokens: tokens,
       onSelected: onSelected,
@@ -565,12 +642,14 @@ class _PreferenceRow<T> extends StatelessWidget {
 class _SegmentedOptionBar<T> extends StatelessWidget {
   const _SegmentedOptionBar({
     required this.selectedValue,
+    required this.enabled,
     required this.options,
     required this.tokens,
     required this.onSelected,
   });
 
-  final T selectedValue;
+  final T? selectedValue;
+  final bool enabled;
   final List<_SegmentOption<T>> options;
   final BiliBeatsTokens tokens;
   final ValueChanged<T> onSelected;
@@ -594,7 +673,7 @@ class _SegmentedOptionBar<T> extends StatelessWidget {
               label: option.label,
               selected: option.value == selectedValue,
               tokens: tokens,
-              onTap: () => onSelected(option.value),
+              onTap: enabled ? () => onSelected(option.value) : null,
             ),
         ],
       ),
@@ -614,12 +693,16 @@ class _SegmentPill extends StatelessWidget {
   final String label;
   final bool selected;
   final BiliBeatsTokens tokens;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final isEnabled = onTap != null;
+    final foreground = !isEnabled
+        ? tokens.textTertiary
+        : (selected ? tokens.accent : tokens.textPrimary);
     return Material(
-      color: selected ? tokens.accentSoft : Colors.transparent,
+      color: (selected && isEnabled) ? tokens.accentSoft : Colors.transparent,
       borderRadius: BorderRadius.circular(tokens.radiusSm),
       child: InkWell(
         onTap: onTap,
@@ -637,7 +720,7 @@ class _SegmentPill extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected ? tokens.accent : tokens.textPrimary,
+              color: foreground,
             ),
           ),
         ),

@@ -69,6 +69,7 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
   Timer? _pollTimer;
   Timer? _autoCloseTimer;
   int _sessionSeq = 0;
+  bool _closing = false;
 
   @override
   void initState() {
@@ -78,6 +79,7 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
 
   @override
   void dispose() {
+    _closing = true;
     _sessionSeq++;
     _cancelTimers();
     _qrcodeKey = null;
@@ -112,6 +114,9 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
   }
 
   Future<void> _startNewSession() async {
+    if (_closing) {
+      return;
+    }
     _cancelTimers();
     final seq = ++_sessionSeq;
     _qrcodeKey = null;
@@ -126,7 +131,7 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
     final session = ref.read(bridgeSessionProvider);
     try {
       final info = await session.startQrLogin();
-      if (!mounted || seq != _sessionSeq) {
+      if (!mounted || _closing || seq != _sessionSeq) {
         return;
       }
       final image = _buildQrImage(info.url);
@@ -137,7 +142,7 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
       });
       _scheduleNextPoll(seq);
     } on Object catch (error) {
-      if (!mounted || seq != _sessionSeq) {
+      if (!mounted || _closing || seq != _sessionSeq) {
         return;
       }
       final l10n = AppLocalizations.of(context);
@@ -152,6 +157,9 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
   }
 
   void _scheduleNextPoll(int seq) {
+    if (_closing || seq != _sessionSeq) {
+      return;
+    }
     _pollTimer?.cancel();
     _pollTimer = Timer(widget.pollInterval, () {
       _pollTimer = null;
@@ -161,14 +169,18 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
 
   Future<void> _pollOnce(int seq) async {
     final key = _qrcodeKey;
-    if (!mounted || seq != _sessionSeq || key == null || key.isEmpty) {
+    if (!mounted ||
+        _closing ||
+        seq != _sessionSeq ||
+        key == null ||
+        key.isEmpty) {
       return;
     }
 
     final session = ref.read(bridgeSessionProvider);
     try {
       final result = await session.pollQrLogin(key);
-      if (!mounted || seq != _sessionSeq) {
+      if (!mounted || _closing || seq != _sessionSeq) {
         return;
       }
       switch (result.status) {
@@ -190,7 +202,11 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
             _confirmedAuth = result.auth;
           });
           _autoCloseTimer = Timer(_autoCloseDelay, () {
-            if (mounted && seq == _sessionSeq) {
+            if (mounted && !_closing && seq == _sessionSeq) {
+              _closing = true;
+              _sessionSeq++;
+              _qrcodeKey = null;
+              _cancelTimers();
               Navigator.of(context).pop(result.auth);
             }
           });
@@ -204,7 +220,7 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
           setState(() => _phase = _QrDialogPhase.unknown);
       }
     } on Object catch (error) {
-      if (!mounted || seq != _sessionSeq) {
+      if (!mounted || _closing || seq != _sessionSeq) {
         return;
       }
       _cancelTimers();
@@ -219,6 +235,12 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
   }
 
   void _close() {
+    if (_closing) {
+      return;
+    }
+    _closing = true;
+    _sessionSeq++;
+    _qrcodeKey = null;
     _cancelTimers();
     Navigator.of(context).pop(_confirmedAuth);
   }

@@ -883,8 +883,9 @@ class _AccountDialogState extends ConsumerState<_AccountDialog> {
   Widget build(BuildContext context) {
     final tokens = BiliBeatsTokens.of(context);
     final l10n = AppLocalizations.of(context);
-    final displayName = widget.auth.username?.trim().isNotEmpty == true
-        ? widget.auth.username!.trim()
+    final username = widget.auth.username?.trim();
+    final accountHeading = (username != null && username.isNotEmpty)
+        ? l10n.authLoggedInAs(username)
         : l10n.profileLoggedIn;
 
     return Dialog(
@@ -909,7 +910,7 @@ class _AccountDialogState extends ConsumerState<_AccountDialog> {
               ),
               SizedBox(height: tokens.spaceMd),
               Text(
-                l10n.authLoggedInAs(displayName),
+                accountHeading,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleMedium,
               ),

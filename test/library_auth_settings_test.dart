@@ -63,6 +63,7 @@ class _FakeBridgeApi implements RustLibApi {
   Future<QrLoginInfo> Function()? onStartQrLogin;
   Future<QrPollResult> Function(String qrcodeKey)? onPollQrLogin;
   Future<AuthStatus> Function()? onLogout;
+  Future<AppPreferences> Function()? onPreferences;
   Future<AppPreferences> Function(AppPreferences prefs)? onUpdatePreferences;
 
   AppPreferences prefs = const AppPreferences(
@@ -246,7 +247,13 @@ class _FakeBridgeApi implements RustLibApi {
   Future<LyricsDocument?> crateApiCurrentLyrics() async => null;
 
   @override
-  Future<AppPreferences> crateApiPreferences() async => prefs;
+  Future<AppPreferences> crateApiPreferences() async {
+    final handler = onPreferences;
+    if (handler != null) {
+      return handler();
+    }
+    return prefs;
+  }
 
   @override
   Future<AppPreferences> crateApiUpdatePreferences({
@@ -825,6 +832,102 @@ void main() {
         await tester.pumpAndSettle();
       },
     );
+
+    testWidgets(
+      'ignores stale start/poll resolutions during close animation and double-tap close does not pop underlying route',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final api = _FakeBridgeApi();
+        final pendingStart = Completer<QrLoginInfo>();
+        final pendingPoll = Completer<QrPollResult>();
+        var startCount = 0;
+        api.onStartQrLogin = () {
+          startCount++;
+          if (startCount == 1) {
+            return pendingStart.future;
+          }
+          return Future.value(
+            const QrLoginInfo(
+              url: 'https://passport.bilibili.com/scan?s=2',
+              qrcodeKey: 'qr-key-closing-poll',
+            ),
+          );
+        };
+        api.onPollQrLogin = (_) => pendingPoll.future;
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapDialogHost(
+            api: api,
+            child: Builder(
+              builder: (context) => TextButton(
+                key: const ValueKey<String>('host_open_qr'),
+                onPressed: () => QrLoginDialog.show(context),
+                child: const Text('OPEN_QR'),
+              ),
+            ),
+          ),
+        );
+
+        // Case A: Close during in-flight startQrLogin, then resolve while pop animates.
+        await tester.tap(find.byKey(const ValueKey<String>('host_open_qr')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        await tester.tap(find.byKey(QrLoginDialog.closeButtonKey));
+        // Rapid second tap during closing animation must be ignored.
+        await tester.tap(
+          find.byKey(QrLoginDialog.closeButtonKey),
+          warnIfMissed: false,
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        pendingStart.complete(
+          const QrLoginInfo(
+            url: 'https://passport.bilibili.com/scan?s=1',
+            qrcodeKey: 'qr-key-closing-start',
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 6));
+
+        expect(find.byKey(const ValueKey<String>('host_open_qr')), findsOneWidget);
+        expect(find.byType(QrLoginDialog), findsNothing);
+        expect(api.polledQrKeys, isEmpty);
+
+        // Case B: Close during in-flight pollQrLogin, then resolve with success while pop animates.
+        await tester.tap(find.byKey(const ValueKey<String>('host_open_qr')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pump();
+        expect(api.polledQrKeys, ['qr-key-closing-poll']);
+
+        await tester.tap(find.byKey(QrLoginDialog.closeButtonKey));
+        await tester.tap(
+          find.byKey(QrLoginDialog.closeButtonKey),
+          warnIfMissed: false,
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        pendingPoll.complete(
+          const QrPollResult(
+            status: QrPollStatus.success,
+            auth: AuthStatus(loggedIn: true, uid: '9', username: 'LateUser'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 6));
+
+        expect(find.byKey(const ValueKey<String>('host_open_qr')), findsOneWidget);
+        expect(find.byType(QrLoginDialog), findsNothing);
+        expect(api.polledQrKeys, ['qr-key-closing-poll']);
+        expect(tester.takeException(), isNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
   });
 
   group('SettingsPage', () {
@@ -985,6 +1088,237 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text(l10n.errorWithDetail('read-only fs')), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'blocks preference writes while prefs are loading or errored and recovers on Retry',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final api = _FakeBridgeApi();
+        final prefsCompleter = Completer<AppPreferences>();
+        var firstCall = true;
+        var failPrefs = true;
+        api.onPreferences = () async {
+          if (firstCall) {
+            firstCall = false;
+            return prefsCompleter.future;
+          }
+          if (failPrefs) {
+            throw const BridgeError(code: 'CFG', message: 'config unreadable');
+          }
+          return api.prefs;
+        };
+        api.prefs = const AppPreferences(
+          themeMode: 'light',
+          locale: 'en',
+          motionMode: 'standard',
+          audioQuality: AudioQuality.standard,
+          volume: 0.33,
+          playMode: PlayMode.shuffle,
+        );
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            api: api,
+            child: const BiliBeatsApp(initialSection: AppSection.settings),
+          ),
+        );
+        await tester.pump();
+
+        // While initial prefs load is in flight, tapping pills must NOT write defaults.
+        await tester.tap(find.byKey(SettingsPage.themeOptionKey('dark')));
+        await tester.tap(find.byKey(SettingsPage.motionOptionKey('reduced')));
+        await tester.tap(
+          find.byKey(SettingsPage.qualityOptionKey(AudioQuality.hiRes)),
+        );
+        await tester.pump();
+        expect(api.updatedPrefs, isEmpty);
+
+        // Fail initial load -> retry appears and pills remain blocked.
+        prefsCompleter.completeError(
+          const BridgeError(code: 'CFG', message: 'config unreadable'),
+        );
+        await tester.pumpAndSettle();
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(SettingsPage)),
+        );
+        expect(
+          find.text(l10n.errorWithDetail('config unreadable')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(SettingsPage.themeOptionKey('dark')));
+        await tester.pump();
+        expect(api.updatedPrefs, isEmpty);
+
+        // Retry succeeds -> updates now work and preserve volume & playMode.
+        failPrefs = false;
+        await tester.tap(find.text(l10n.retry));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(SettingsPage.themeOptionKey('dark')));
+        await tester.pumpAndSettle();
+        expect(api.updatedPrefs.length, 1);
+        expect(api.updatedPrefs.single.themeMode, 'dark');
+        expect(api.updatedPrefs.single.volume, closeTo(0.33, 0.001));
+        expect(api.updatedPrefs.single.playMode, PlayMode.shuffle);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'serializes rapid multi-field settings updates without reverting earlier fields or volume/playMode',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final api = _FakeBridgeApi()
+          ..prefs = const AppPreferences(
+            themeMode: 'light',
+            locale: 'en',
+            motionMode: 'immersive',
+            audioQuality: AudioQuality.standard,
+            volume: 0.42,
+            playMode: PlayMode.loopOne,
+          );
+        final firstWrite = Completer<AppPreferences>();
+        var writeCount = 0;
+        api.onUpdatePreferences = (prefs) async {
+          writeCount++;
+          if (writeCount == 1) {
+            return firstWrite.future;
+          }
+          return prefs;
+        };
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            api: api,
+            child: const BiliBeatsApp(initialSection: AppSection.settings),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Fire three rapid updates on distinct fields before the first IPC completes.
+        await tester.tap(find.byKey(SettingsPage.themeOptionKey('dark')));
+        await tester.tap(find.byKey(SettingsPage.motionOptionKey('reduced')));
+        await tester.tap(
+          find.byKey(SettingsPage.qualityOptionKey(AudioQuality.hiRes)),
+        );
+        await tester.pump();
+
+        expect(writeCount, 1);
+
+        firstWrite.complete(
+          const AppPreferences(
+            themeMode: 'dark',
+            locale: 'en',
+            motionMode: 'immersive',
+            audioQuality: AudioQuality.standard,
+            volume: 0.42,
+            playMode: PlayMode.loopOne,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(api.updatedPrefs.length, 3);
+        expect(api.prefs.themeMode, 'dark');
+        expect(api.prefs.motionMode, 'reduced');
+        expect(api.prefs.audioQuality, AudioQuality.hiRes);
+        expect(api.prefs.volume, closeTo(0.42, 0.001));
+        expect(api.prefs.playMode, PlayMode.loopOne);
+
+        // If the first rapid update fails, the second must not carry the failed value.
+        final failingWrite = Completer<AppPreferences>();
+        var round2Count = 0;
+        api.onUpdatePreferences = (prefs) async {
+          round2Count++;
+          if (round2Count == 1) {
+            return failingWrite.future;
+          }
+          return prefs;
+        };
+        await tester.tap(find.byKey(SettingsPage.themeOptionKey('light')));
+        await tester.tap(find.byKey(SettingsPage.motionOptionKey('standard')));
+        await tester.pump();
+
+        failingWrite.completeError(
+          const BridgeError(code: 'CFG', message: 'disk full'),
+        );
+        await tester.pumpAndSettle();
+
+        expect(api.prefs.themeMode, 'dark');
+        expect(api.prefs.motionMode, 'standard');
+        expect(api.prefs.audioQuality, AudioQuality.hiRes);
+        expect(api.prefs.volume, closeTo(0.42, 0.001));
+        expect(api.prefs.playMode, PlayMode.loopOne);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'renders plain profileLoggedIn label when logged-in username is null or blank in SettingsPage and AccountDialog',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final api = _FakeBridgeApi();
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            api: api,
+            child: const BiliBeatsApp(initialSection: AppSection.settings),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(SettingsPage)),
+        );
+
+        for (final username in <String?>[null, '   ']) {
+          api.authController.add(
+            AuthStatus(loggedIn: true, uid: '555', username: username),
+          );
+          await tester.pumpAndSettle();
+
+          expect(
+            find.text(l10n.authLoggedInAs(l10n.profileLoggedIn)),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(SettingsPage),
+              matching: find.text(l10n.profileLoggedIn),
+            ),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.byKey(BiliBeatsShell.authChipKey));
+          await tester.pumpAndSettle();
+
+          expect(
+            find.text(l10n.authLoggedInAs(l10n.profileLoggedIn)),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(Dialog),
+              matching: find.text(l10n.profileLoggedIn),
+            ),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.byKey(BiliBeatsShell.accountCloseKey));
+          await tester.pumpAndSettle();
+        }
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
