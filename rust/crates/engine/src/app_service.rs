@@ -28,7 +28,7 @@ use crate::controller::{
 };
 use crate::output::{AudioOutput, CpalOutput};
 use crate::queue::PlaybackQueue;
-use crate::state::{EngineStates, PlaybackState};
+use crate::state::EngineStates;
 
 const MAX_CONSECUTIVE_ERRORS: u32 = 5;
 const STREAM_CHANNEL_CAPACITY: usize = 64;
@@ -253,6 +253,14 @@ impl ServiceCore {
         index: usize,
         reset_errors: bool,
     ) -> Result<()> {
+        let duration_hint_ms =
+            (track.duration_secs > 0).then_some(track.duration_secs.saturating_mul(1000));
+        let generation = self.controller.play_track_id(
+            track.id.bvid.clone(),
+            (!track.id.cid.trim().is_empty()).then(|| track.id.cid.clone()),
+            duration_hint_ms,
+        )?;
+
         if let Some(prev_track) = inner.active_track.take() {
             let prev_started = inner.active_started_at.take();
             self.record_valid_play_if_elapsed(&prev_track, prev_started, false);
@@ -262,14 +270,6 @@ impl ServiceCore {
             inner.consecutive_errors = 0;
         }
         inner.queue.set_current_index(Some(index));
-
-        let duration_hint_ms = (track.duration_secs > 0)
-            .then_some(track.duration_secs.saturating_mul(1000));
-        let generation = self.controller.play_track_id(
-            track.id.bvid.clone(),
-            (!track.id.cid.trim().is_empty()).then(|| track.id.cid.clone()),
-            duration_hint_ms,
-        )?;
 
         inner.active_generation = Some(generation);
         inner.active_track = Some(track.clone());
@@ -414,16 +414,14 @@ impl AppService {
             controller.subscribe_outcomes(),
             shutdown.clone(),
         ));
-        components.rt_handle.spawn(run_state_watcher(
-            core.clone(),
-            controller.subscribe_states(),
-            shutdown.clone(),
-        ));
 
         Ok(Self { core, shutdown })
     }
 
     pub fn play_track(&self, track: Track) -> Result<()> {
+        if track.id.bvid.trim().is_empty() {
+            return Err(BiliError::InvalidArgument("bvid must not be empty".into()));
+        }
         let mut inner = self.core.inner.lock().unwrap();
         let idx = inner
             .queue
@@ -438,10 +436,14 @@ impl AppService {
         if tracks.is_empty() {
             return self.clear_queue();
         }
+        let clamped_start = start_index.min(tracks.len() - 1);
+        if tracks[clamped_start].id.bvid.trim().is_empty() {
+            return Err(BiliError::InvalidArgument("bvid must not be empty".into()));
+        }
         let mut inner = self.core.inner.lock().unwrap();
         let idx = inner
             .queue
-            .replace(tracks, start_index)
+            .replace(tracks, clamped_start)
             .ok_or_else(|| BiliError::InvalidArgument("queue must not be empty".into()))?;
         let track = inner.queue.items()[idx].clone();
         self.core.start_track_locked(&mut inner, track, idx, true)
@@ -480,6 +482,7 @@ impl AppService {
                 self.core
                     .record_valid_play_if_elapsed(&prev_track, prev_started, false);
             }
+            inner.queue.set_current_index(None);
             inner.active_generation = None;
             inner.consecutive_errors = 0;
             self.core.clear_lyrics_locked(&mut inner);
@@ -544,18 +547,24 @@ impl AppService {
             return Err(BiliError::InvalidArgument("volume must be finite".into()));
         }
         let clamped = vol.clamp(0.0, 1.0);
+        {
+            let mut inner = self.core.inner.lock().unwrap();
+            let mut candidate = inner.config.clone();
+            candidate.volume = clamped;
+            candidate.save(&self.core.paths)?;
+            inner.config = candidate;
+        }
         self.core.controller.set_volume(clamped)?;
-        let mut inner = self.core.inner.lock().unwrap();
-        inner.config.volume = clamped;
-        inner.config.save(&self.core.paths)?;
         Ok(())
     }
 
     pub fn set_play_mode(&self, mode: PlayMode) -> Result<()> {
         let mut inner = self.core.inner.lock().unwrap();
+        let mut candidate = inner.config.clone();
+        candidate.default_play_mode = mode;
+        candidate.save(&self.core.paths)?;
+        inner.config = candidate;
         inner.queue.set_play_mode(mode);
-        inner.config.default_play_mode = mode;
-        inner.config.save(&self.core.paths)?;
         self.core.emit_queue_locked(&inner);
         Ok(())
     }
@@ -698,13 +707,15 @@ impl AppService {
         let normalized = prefs.validate_and_normalize()?;
         {
             let mut inner = self.core.inner.lock().unwrap();
-            inner.config.theme_mode = normalized.theme_mode.clone();
-            inner.config.locale = normalized.locale.clone();
-            inner.config.motion_mode = normalized.motion_mode.clone();
-            inner.config.preferred_quality = normalized.audio_quality;
-            inner.config.volume = normalized.volume;
-            inner.config.default_play_mode = normalized.play_mode;
-            inner.config.save(&self.core.paths)?;
+            let mut candidate = inner.config.clone();
+            candidate.theme_mode = normalized.theme_mode.clone();
+            candidate.locale = normalized.locale.clone();
+            candidate.motion_mode = normalized.motion_mode.clone();
+            candidate.preferred_quality = normalized.audio_quality;
+            candidate.volume = normalized.volume;
+            candidate.default_play_mode = normalized.play_mode;
+            candidate.save(&self.core.paths)?;
+            inner.config = candidate;
             inner.queue.set_play_mode(normalized.play_mode);
             self.core.emit_queue_locked(&inner);
         }
@@ -791,30 +802,6 @@ async fn forward_broadcast<T: Clone + Send + 'static>(
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => return,
-            }
-        }
-    }
-}
-
-async fn run_state_watcher(
-    core: Arc<ServiceCore>,
-    mut state_rx: mpsc::Receiver<EngineStates>,
-    shutdown: CancellationToken,
-) {
-    loop {
-        tokio::select! {
-            biased;
-            _ = shutdown.cancelled() => return,
-            maybe_state = state_rx.recv() => {
-                let Some(state) = maybe_state else {
-                    return;
-                };
-                if state.playback == PlaybackState::Playing {
-                    let mut inner = core.inner.lock().unwrap();
-                    if inner.active_generation.is_some() {
-                        inner.consecutive_errors = 0;
-                    }
-                }
             }
         }
     }

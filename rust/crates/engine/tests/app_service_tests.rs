@@ -532,16 +532,34 @@ async fn app_service_auto_advances_sequential_loop_all_and_loop_one() {
     assert_eq!(resolver.calls()[0].1.as_deref(), Some("10"));
     assert_eq!(resolver.calls()[1].1.as_deref(), Some("20"));
 
+    // LoopAll: wraps from t1 back to t0 automatically.
+    svc.set_play_mode(PlayMode::LoopAll).unwrap();
+    svc.play_queue(vec![t0.clone(), t1.clone()], 0).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while resolver.calls().len() < 5 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "LoopAll did not wrap from t1 back to t0; got {:?}",
+            resolver.calls()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(resolver.calls()[2].0, "BV_A0");
+    assert_eq!(resolver.calls()[3].0, "BV_A1");
+    assert_eq!(resolver.calls()[4].0, "BV_A0");
+
     // LoopOne: replays same track automatically.
     svc.set_play_mode(PlayMode::LoopOne).unwrap();
     svc.play_queue(vec![t0.clone(), t1.clone()], 1).unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-    while resolver.calls().len() < 4 {
+    let baseline = resolver.calls().len();
+    while resolver.calls().len() < baseline + 2 {
         assert!(tokio::time::Instant::now() < deadline, "LoopOne did not replay t1");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    assert_eq!(resolver.calls()[2].0, "BV_A1");
-    assert_eq!(resolver.calls()[3].0, "BV_A1");
+    let tail = resolver.calls();
+    assert_eq!(tail[baseline].0, "BV_A1");
+    assert_eq!(tail[baseline + 1].0, "BV_A1");
     svc.stop_playback().unwrap();
 }
 
@@ -618,12 +636,128 @@ async fn app_service_resets_consecutive_errors_after_successful_play() {
     while resolver.calls().len() < 7 {
         assert!(
             tokio::time::Instant::now() < deadline,
-            "expected counter reset after BV_MIX4 success so all 7 tracks run; got {:?}",
+            "expected counter reset after BV_MIX4 TrackOutcome::Ended so all 7 tracks run; got {:?}",
             resolver.calls()
         );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let _ = PlaybackState::Idle;
+}
+
+struct PlayThenFailLauncher;
+
+impl DecoderLauncher for PlayThenFailLauncher {
+    fn launch(&self, config: DecoderConfig) -> DecoderLaunchResult {
+        let (cmd_tx, _cmd_rx) = mpsc::channel(4);
+        let (event_tx, event_rx) = mpsc::channel(8);
+        tokio::spawn(async move {
+            let _ = event_tx
+                .send(DecoderEvent::Chunk(DecodedChunk {
+                    samples_f32_interleaved: vec![0.25; 16],
+                    channels: 2,
+                    sample_rate: 48_000,
+                    position_ms: 0,
+                }))
+                .await;
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            let _ = event_tx
+                .send(DecoderEvent::Error(BiliError::Playback(
+                    "mid-stream decode failure".into(),
+                )))
+                .await;
+        });
+        DecoderLaunchResult {
+            handle: Some(DecoderHandle::from_channel(cmd_tx, config.cancel)),
+            events: event_rx,
+        }
+    }
+}
+
+#[tokio::test]
+async fn app_service_playing_then_error_does_not_reset_five_error_cap() {
+    let output = Arc::new(TestOutput::new());
+    let resolver = Arc::new(TestResolver::new());
+    let (_dir, _paths, svc) = build_service(
+        "play-then-fail-cap",
+        resolver.clone(),
+        output,
+        Arc::new(PlayThenFailLauncher),
+        Arc::new(MockLyrics::new()),
+        Arc::new(MockAuth::new()),
+    );
+
+    let queue: Vec<Track> = (0..7)
+        .map(|i| make_track(i, &format!("BV_PF{i}"), &i.to_string()))
+        .collect();
+    svc.set_play_mode(PlayMode::Sequential).unwrap();
+    svc.play_queue(queue, 0).unwrap();
+
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(
+        resolver.calls().len(),
+        5,
+        "mid-stream failures after Playing must still hit the 5-consecutive-error cap; got {:?}",
+        resolver.calls()
+    );
+}
+
+#[tokio::test]
+async fn app_service_config_and_play_mutations_are_transactional_on_error() {
+    let output = Arc::new(TestOutput::new());
+    let resolver = Arc::new(TestResolver::new());
+    let (_dir, paths, svc) = build_service(
+        "transactional",
+        resolver.clone(),
+        output.clone(),
+        Arc::new(AutoEosLauncher::new(output.clone())),
+        Arc::new(MockLyrics::new()),
+        Arc::new(MockAuth::new()),
+    );
+
+    let initial_prefs = svc.preferences();
+    assert!((output.volume() - initial_prefs.volume).abs() < 1e-4);
+
+    // Replace config.toml path with a directory so AppConfig::save fails atomically.
+    std::fs::create_dir_all(paths.config_file()).unwrap();
+
+    assert!(svc.set_volume(0.2).is_err());
+    assert!((svc.preferences().volume - initial_prefs.volume).abs() < 1e-4);
+    assert!((output.volume() - initial_prefs.volume).abs() < 1e-4);
+
+    assert!(svc.set_play_mode(PlayMode::Shuffle).is_err());
+    assert_eq!(svc.preferences().play_mode, initial_prefs.play_mode);
+    assert_eq!(
+        svc.subscribe_queue().recv().await.unwrap().play_mode,
+        initial_prefs.play_mode
+    );
+
+    assert!(
+        svc.update_preferences(AppPreferences {
+            theme_mode: "dark".into(),
+            locale: "en".into(),
+            motion_mode: "reduced".into(),
+            audio_quality: AudioQuality::HiRes,
+            volume: 0.3,
+            play_mode: PlayMode::LoopAll,
+        })
+        .is_err()
+    );
+    assert_eq!(svc.preferences(), initial_prefs);
+    assert!((output.volume() - initial_prefs.volume).abs() < 1e-4);
+    assert_eq!(
+        svc.subscribe_queue().recv().await.unwrap().play_mode,
+        initial_prefs.play_mode
+    );
+
+    // Failed play_track / play_queue with empty bvid must preserve active state & queue.
+    let valid = make_track(0, "BV_GOOD", "1");
+    svc.play_track(valid.clone()).unwrap();
+    let invalid = make_track(1, "   ", "2");
+    assert!(svc.play_track(invalid.clone()).is_err());
+    assert!(svc.play_queue(vec![invalid], 0).is_err());
+    let snap = svc.subscribe_queue().recv().await.unwrap();
+    assert_eq!(snap.items.len(), 1);
+    assert_eq!(snap.items[0].id, valid.id);
+    assert_eq!(snap.current_index, Some(0));
 }
 
 #[tokio::test]
@@ -784,4 +918,21 @@ async fn app_service_queue_commands_and_subscribers_emit_snapshots() {
 
     svc.clear_queue().unwrap();
     assert!(svc.subscribe_queue().recv().await.unwrap().items.is_empty());
+
+    // Removing the currently active track from a 3-item queue clears current_index to None
+    // and leaves a subsequent next_track() starting cleanly at index 0.
+    let t2 = make_track(2, "BV_Q2", "3");
+    svc.play_queue(vec![t0.clone(), t1.clone(), t2.clone()], 1)
+        .unwrap();
+    svc.remove_queue_index(1).unwrap();
+    let snap = svc.subscribe_queue().recv().await.unwrap();
+    assert_eq!(snap.items.len(), 2);
+    assert_eq!(snap.items[0].id, t0.id);
+    assert_eq!(snap.items[1].id, t2.id);
+    assert_eq!(snap.current_index, None);
+
+    svc.next_track().unwrap();
+    let after_next = svc.subscribe_queue().recv().await.unwrap();
+    assert_eq!(after_next.current_index, Some(0));
+    assert_eq!(after_next.items[0].id, t0.id);
 }

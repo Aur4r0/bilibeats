@@ -787,9 +787,12 @@ impl HttpRangeSource {
 
         let body = response.into_body();
         if status == StatusCode::PARTIAL_CONTENT {
-            if let Some(range) = content_range
-                && range.start != Some(start)
-            {
+            let Some(range) = content_range else {
+                return Err(FetchAttemptError::Fatal(BiliError::Network(
+                    "HTTP 206 Partial Content missing Content-Range header".into(),
+                )));
+            };
+            if range.start != Some(start) {
                 return Err(FetchAttemptError::Fatal(BiliError::Network(format!(
                     "Content-Range start byte mismatch: expected {start}, got {:?}",
                     range.start
@@ -798,8 +801,10 @@ impl HttpRangeSource {
             let requested_len = end.saturating_sub(start).saturating_add(1);
             let max_body_bytes = requested_len.min(self.max_cache_bytes as u64) as usize;
             let bytes = self.read_bounded_body(body, max_body_bytes).await?;
-            let total_len = content_range.and_then(|r| r.total_len);
-            Ok(RangeFetch::Partial { bytes, total_len })
+            Ok(RangeFetch::Partial {
+                bytes,
+                total_len: range.total_len,
+            })
         } else {
             Ok(RangeFetch::Full {
                 body,
