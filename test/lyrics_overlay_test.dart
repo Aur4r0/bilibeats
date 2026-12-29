@@ -12,6 +12,7 @@ import 'package:bilibeats/features/lyrics/lyrics_overlay.dart';
 import 'package:bilibeats/shared/shaders/fluid_glow_background.dart';
 import 'package:bilibeats/shared/utils/local_toast.dart';
 import 'package:bilibeats/shared/widgets/player_bar.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -300,9 +301,34 @@ Widget _wrapOverlay({
   );
 }
 
+LyricsDocument _longLyrics({int count = 30, int stepMs = 2000}) {
+  return LyricsDocument(
+    source: 'lrclib',
+    offsetMs: 0,
+    lines: [
+      for (var i = 0; i < count; i++)
+        LyricLine(
+          timeMs: BigInt.from(i * stepMs),
+          text: 'Lyric line $i keeps the rhythm moving along',
+          words: const [],
+        ),
+    ],
+  );
+}
+
 bool _isLineActive(WidgetTester tester, int index) {
   final semantics = tester.getSemantics(find.byKey(LyricsOverlay.lineKey(index)));
   return semantics.flagsCollection.isSelected == Tristate.isTrue;
+}
+
+ScrollPosition _lyricsScrollPosition(WidgetTester tester) {
+  final scrollable = tester.state<ScrollableState>(
+    find.ancestor(
+      of: find.byKey(LyricsOverlay.lineKey(0)),
+      matching: find.byType(Scrollable),
+    ),
+  );
+  return scrollable.position;
 }
 
 void main() {
@@ -863,4 +889,237 @@ void main() {
       );
     }
   }
+
+  testWidgets(
+    'auto-scrolls long lyric lists smoothly in immersive mode and jumps instantly in reduced motion',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(1280, 800));
+      final apiImmersive = _FakeBridgeApi()
+        ..prefs = const AppPreferences(
+          themeMode: 'dark',
+          locale: 'en',
+          motionMode: 'immersive',
+          audioQuality: AudioQuality.high,
+          volume: 0.8,
+          playMode: PlayMode.sequential,
+        );
+      addTearDown(apiImmersive.close);
+
+      await tester.pumpWidget(
+        _wrapOverlay(
+          scopeKey: const ValueKey<String>('scope_scroll_immersive'),
+          api: apiImmersive,
+          child: LyricsOverlay(onClose: () {}),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      apiImmersive.lyricsController.add(_longLyrics(count: 30, stepMs: 2000));
+      apiImmersive.clockController.add(
+        PlaybackClockAnchor(
+          positionMs: BigInt.zero,
+          durationMs: BigInt.from(120000),
+          monotonicAnchorMs: BigInt.zero,
+          isPlaying: false,
+          playbackRate: 1.0,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final immersivePosition = _lyricsScrollPosition(tester);
+      expect(immersivePosition.maxScrollExtent, greaterThan(200));
+      expect(immersivePosition.pixels, 0.0);
+
+      // Jump to line 20 (40s) -> animates smoothly over motionSlow (360ms).
+      apiImmersive.clockController.add(
+        PlaybackClockAnchor(
+          positionMs: BigInt.from(40000),
+          durationMs: BigInt.from(120000),
+          monotonicAnchorMs: BigInt.from(1000),
+          isPlaying: false,
+          playbackRate: 1.0,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      // First frame anchors scroll Ticker._startTime; next pump samples mid-animation.
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 100));
+      final midOffset = immersivePosition.pixels;
+
+      await tester.pumpAndSettle();
+      final finalOffset = immersivePosition.pixels;
+      expect(_isLineActive(tester, 20), isTrue);
+      expect(finalOffset, greaterThan(200));
+      expect(midOffset, greaterThan(0));
+      expect(midOffset, lessThan(finalOffset));
+
+      // Reduced motion -> jumps immediately (Duration.zero) with no scroll animation frames.
+      final apiReduced = _FakeBridgeApi()
+        ..prefs = const AppPreferences(
+          themeMode: 'dark',
+          locale: 'en',
+          motionMode: 'reduced',
+          audioQuality: AudioQuality.high,
+          volume: 0.8,
+          playMode: PlayMode.sequential,
+        );
+      addTearDown(apiReduced.close);
+
+      await tester.pumpWidget(
+        _wrapOverlay(
+          scopeKey: const ValueKey<String>('scope_scroll_reduced'),
+          api: apiReduced,
+          child: LyricsOverlay(onClose: () {}),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      apiReduced.lyricsController.add(_longLyrics(count: 30, stepMs: 2000));
+      apiReduced.clockController.add(
+        PlaybackClockAnchor(
+          positionMs: BigInt.zero,
+          durationMs: BigInt.from(120000),
+          monotonicAnchorMs: BigInt.zero,
+          isPlaying: false,
+          playbackRate: 1.0,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final reducedPosition = _lyricsScrollPosition(tester);
+      expect(reducedPosition.pixels, 0.0);
+
+      apiReduced.clockController.add(
+        PlaybackClockAnchor(
+          positionMs: BigInt.from(40000),
+          durationMs: BigInt.from(120000),
+          monotonicAnchorMs: BigInt.from(1000),
+          isPlaying: false,
+          playbackRate: 1.0,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      // Post-frame callback executes jumpTo with Duration.zero immediately.
+      final reducedImmediateOffset = reducedPosition.pixels;
+      expect(_isLineActive(tester, 20), isTrue);
+      expect(reducedImmediateOffset, greaterThan(200));
+      // Flush the single repaint frame from jumpTo; no scroll animation frames remain.
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+      await tester.pumpAndSettle();
+      expect(reducedPosition.pixels, reducedImmediateOffset);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'freezes Ticker while hidden and catches up on resume including anchors arriving while hidden',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(1280, 800));
+      var fakeNow = Duration.zero;
+      final api = _FakeBridgeApi()
+        ..prefs = const AppPreferences(
+          themeMode: 'dark',
+          locale: 'en',
+          motionMode: 'reduced',
+          audioQuality: AudioQuality.high,
+          volume: 0.8,
+          playMode: PlayMode.sequential,
+        );
+      addTearDown(api.close);
+
+      await tester.pumpWidget(
+        _wrapOverlay(
+          scopeKey: const ValueKey<String>('scope_lifecycle'),
+          api: api,
+          child: LyricsOverlay(
+            onClose: () {},
+            elapsedNowOverride: () => fakeNow,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      api.queueController.add(
+        QueueSnapshot(
+          items: [_track()],
+          currentIndex: BigInt.zero,
+          positionMs: BigInt.zero,
+          playMode: PlayMode.sequential,
+        ),
+      );
+      api.lyricsController.add(_sampleLyrics());
+      api.clockController.add(
+        PlaybackClockAnchor(
+          positionMs: BigInt.zero,
+          durationMs: BigInt.from(180000),
+          monotonicAnchorMs: BigInt.zero,
+          isPlaying: true,
+          playbackRate: 1.0,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      // Anchor Ticker._startTime before advancing fake frames.
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(_isLineActive(tester, 0), isTrue);
+      expect(SchedulerBinding.instance.hasScheduledFrame, isTrue);
+
+      // Hide app: Ticker stops immediately and does not advance during fake pumps.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+
+      await tester.pump(const Duration(seconds: 6));
+      expect(_isLineActive(tester, 0), isTrue);
+      expect(_isLineActive(tester, 1), isFalse);
+
+      // Advance real-time clock while hidden and resume -> catches up to line 1 (5000ms).
+      fakeNow += const Duration(milliseconds: 4000);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(_isLineActive(tester, 1), isTrue);
+      expect(SchedulerBinding.instance.hasScheduledFrame, isTrue);
+
+      // Pause app, emit a NEW playing anchor while hidden, advance 11s, then resume
+      // -> must preserve _hiddenAt and catch up to line 2 (10000ms).
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+
+      api.clockController.add(
+        PlaybackClockAnchor(
+          positionMs: BigInt.zero,
+          durationMs: BigInt.from(180000),
+          monotonicAnchorMs: BigInt.from(20000),
+          isPlaying: true,
+          playbackRate: 1.0,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+      expect(_isLineActive(tester, 0), isFalse);
+      expect(_isLineActive(tester, 2), isFalse);
+
+      fakeNow += const Duration(milliseconds: 11000);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(_isLineActive(tester, 2), isTrue);
+      expect(SchedulerBinding.instance.hasScheduledFrame, isTrue);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
 }

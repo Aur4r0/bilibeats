@@ -43,6 +43,7 @@ class LyricsOverlay extends ConsumerStatefulWidget {
     required this.onClose,
     this.glowProgramOverride,
     this.glowProgramLoader,
+    @visibleForTesting this.elapsedNowOverride,
   });
 
   static const closeButtonKey = ValueKey<String>('lyrics_overlay_close');
@@ -64,6 +65,10 @@ class LyricsOverlay extends ConsumerStatefulWidget {
   final VoidCallback onClose;
   final FragmentProgram? glowProgramOverride;
   final Future<FragmentProgram> Function()? glowProgramLoader;
+
+  /// Optional monotonic elapsed-time source used for deterministic lifecycle
+  /// catch-up tests.
+  final Duration Function()? elapsedNowOverride;
 
   @override
   ConsumerState<LyricsOverlay> createState() => _LyricsOverlayState();
@@ -126,6 +131,8 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
     super.dispose();
   }
 
+  Duration _now() => widget.elapsedNowOverride?.call() ?? _stopwatch.elapsed;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final wasVisible = _isVisible;
@@ -135,7 +142,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
     if (wasVisible && !nowVisible && _anchor.isPlaying) {
       final deltaMs = (_lastTickerElapsed - _anchorTickerElapsed).inMilliseconds;
       _accumulatedHiddenMs += deltaMs < 0 ? 0 : deltaMs;
-      _hiddenAt = _stopwatch.elapsed;
+      _hiddenAt = _now();
       _stopTicker();
       return;
     }
@@ -144,7 +151,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
       final hiddenAt = _hiddenAt;
       _hiddenAt = null;
       if (hiddenAt != null && _anchor.isPlaying) {
-        final hiddenDeltaMs = (_stopwatch.elapsed - hiddenAt).inMilliseconds;
+        final hiddenDeltaMs = (_now() - hiddenAt).inMilliseconds;
         _accumulatedHiddenMs += hiddenDeltaMs < 0 ? 0 : hiddenDeltaMs;
       }
       _syncTicker();
@@ -226,7 +233,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
 
   void _applyAnchor(PlaybackClockAnchor anchor, {bool notify = true}) {
     _anchor = anchor;
-    _hiddenAt = null;
+    _hiddenAt = (!_isVisible && anchor.isPlaying) ? _now() : null;
     _accumulatedHiddenMs = 0;
     _anchorTickerElapsed = _lastTickerElapsed;
     _syncTicker();

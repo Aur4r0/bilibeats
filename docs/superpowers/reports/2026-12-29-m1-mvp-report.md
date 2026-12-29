@@ -54,7 +54,7 @@
 | `grep -E '^name = "(openssl|openssl-sys|native-tls)"' rust/Cargo.lock` | **Pass** | Exit `1` — **0 matches**. |
 | `ls -1 rust/crates` | **Pass** | Exactly 3 crates: `bridge`, `core`, `engine`. |
 | `flutter gen-l10n && flutter analyze` | **Pass** | `No issues found!` (`1.5s`). |
-| `flutter test -r expanded` | **Pass** | **86 passed, 0 failed** across all 9 test files (`app_providers_test.dart`, `bridge_session_test.dart`, `fluid_glow_background_test.dart`, `library_auth_settings_test.dart`, `lyrics_clock_test.dart`, `lyrics_overlay_test.dart`, `search_page_test.dart`, `shell_and_theme_test.dart`, `widget_test.dart`). |
+| `flutter test -r expanded` | **Pass** | **88 passed, 0 failed** across all 9 test files (`app_providers_test.dart`, `bridge_session_test.dart`, `fluid_glow_background_test.dart`, `library_auth_settings_test.dart`, `lyrics_clock_test.dart`, `lyrics_overlay_test.dart`, `search_page_test.dart`, `shell_and_theme_test.dart`, `widget_test.dart`). |
 | `flutter build linux --release` | **Pass** | Built `build/linux/x64/release/bundle`. |
 | `nm -D build/linux/x64/release/bundle/lib/libbilibeats_bridge.so \| grep ' U _Unwind_'` | **Pass** | Exit `1` — **0 dynamic `U _Unwind_` matches** (private `libgcc_eh.a` isolation preserved). |
 | `nm -D build/linux/x64/release/bundle/lib/libbilibeats_bridge.so \| grep 'probe_panic'` | **Pass** | Exit `1` — **0 `probe_panic` matches**. |
