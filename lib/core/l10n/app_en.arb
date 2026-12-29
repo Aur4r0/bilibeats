@@ -125,6 +125,10 @@
   "lyricsSourceLabel": "Source: {source}",
   "lyricsOffsetLabel": "Timing Offset",
   "lyricsNoTrack": "Play a track to view synced lyrics",
+  "lyricsTranslationLabel": "Translation",
+  "lyricsShowTranslation": "Show translation",
+  "lyricsHideTranslation": "Hide translation",
+  "lyricsInstrumentalHint": "Instrumental or no synced lyrics available",
 
   "toastDismiss": "Dismiss notification",
   "errorGeneric": "Action failed. Please try again",

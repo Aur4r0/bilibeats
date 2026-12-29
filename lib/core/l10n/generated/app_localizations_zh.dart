@@ -377,6 +377,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lyricsNoTrack => '播放一首歌曲以查看同步歌词';
 
   @override
+  String get lyricsTranslationLabel => '译文';
+
+  @override
+  String get lyricsShowTranslation => '显示译文';
+
+  @override
+  String get lyricsHideTranslation => '隐藏译文';
+
+  @override
+  String get lyricsInstrumentalHint => '纯音乐或暂无同步歌词';
+
+  @override
   String get toastDismiss => '关闭提示';
 
   @override

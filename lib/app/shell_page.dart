@@ -11,6 +11,7 @@ import '../core/design_system/tokens.dart';
 import '../core/l10n/generated/app_localizations.dart';
 import '../features/auth/qr_login_dialog.dart';
 import '../features/library/library_page.dart';
+import '../features/lyrics/lyrics_overlay.dart';
 import '../features/search/search_page.dart';
 import '../features/settings/settings_page.dart';
 import '../shared/utils/local_toast.dart';
@@ -255,6 +256,9 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
         _showToast(next.event);
       }
     });
+    // Keep the lyrics broadcast stream subscribed while the shell is mounted so
+    // lyrics emitted before opening LyricsOverlay are available immediately.
+    ref.listen<AsyncValue<LyricsDocument?>>(currentLyricsProvider, (_, _) {});
 
     final tokens = BiliBeatsTokens.of(context);
     final l10n = AppLocalizations.of(context);
@@ -413,11 +417,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                                             context,
                                             _closeLyrics,
                                           ) ??
-                                          _DefaultLyricsPlaceholder(
-                                            l10n: l10n,
-                                            tokens: tokens,
-                                            onClose: _closeLyrics,
-                                          ),
+                                          LyricsOverlay(onClose: _closeLyrics),
                                     )
                                   : const SizedBox.shrink(
                                       key: ValueKey<String>(
@@ -976,61 +976,6 @@ class _AccountDialogState extends ConsumerState<_AccountDialog> {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _DefaultLyricsPlaceholder extends StatelessWidget {
-  const _DefaultLyricsPlaceholder({
-    required this.l10n,
-    required this.tokens,
-    required this.onClose,
-  });
-
-  final AppLocalizations l10n;
-  final BiliBeatsTokens tokens;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      children: <Widget>[
-        Center(
-          child: Padding(
-            padding: EdgeInsets.all(tokens.spaceXl),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Icon(
-                  Icons.lyrics_outlined,
-                  size: 48,
-                  color: tokens.textTertiary,
-                ),
-                SizedBox(height: tokens.spaceMd),
-                Text(
-                  l10n.lyricsTitle,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                SizedBox(height: tokens.spaceXs),
-                Text(
-                  l10n.lyricsNoTrack,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-        ),
-        Positioned(
-          top: tokens.spaceLg,
-          right: tokens.spaceLg,
-          child: IconButton(
-            tooltip: l10n.lyricsCollapse,
-            onPressed: onClose,
-            icon: const Icon(Icons.keyboard_arrow_down_rounded),
-          ),
-        ),
-      ],
     );
   }
 }

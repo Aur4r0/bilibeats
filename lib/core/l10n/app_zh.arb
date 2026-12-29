@@ -184,6 +184,10 @@
   },
   "lyricsOffsetLabel": "时间偏移",
   "lyricsNoTrack": "播放一首歌曲以查看同步歌词",
+  "lyricsTranslationLabel": "译文",
+  "lyricsShowTranslation": "显示译文",
+  "lyricsHideTranslation": "隐藏译文",
+  "lyricsInstrumentalHint": "纯音乐或暂无同步歌词",
 
   "toastDismiss": "关闭提示",
   "errorGeneric": "操作未能完成，请重试",

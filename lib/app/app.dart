@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge/app_providers.dart';
+import '../core/bridge/bridge_session.dart';
 import '../core/l10n/generated/app_localizations.dart';
 import '../core/theme/app_theme.dart';
 import 'shell_page.dart';
@@ -29,8 +32,9 @@ Locale? resolveAppLocale(String raw) {
 }
 
 /// Root M1 application widget configured with [BiliBeatsTheme],
-/// [AppLocalizations], and preference-driven theme/locale selection.
-class BiliBeatsApp extends ConsumerWidget {
+/// [AppLocalizations], preference-driven theme/locale selection, and
+/// best-effort session restore on startup.
+class BiliBeatsApp extends ConsumerStatefulWidget {
   const BiliBeatsApp({
     super.key,
     this.home,
@@ -54,7 +58,31 @@ class BiliBeatsApp extends ConsumerWidget {
   final ValueChanged<String>? onSearchSubmit;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BiliBeatsApp> createState() => _BiliBeatsAppState();
+}
+
+class _BiliBeatsAppState extends ConsumerState<BiliBeatsApp> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_restoreSessionSafely());
+  }
+
+  Future<void> _restoreSessionSafely() async {
+    final session = ref.read(bridgeSessionProvider);
+    if (session.isDisposed) {
+      return;
+    }
+    try {
+      await session.restoreSession();
+    } on Object {
+      // Session restore is best-effort on startup so offline launches or
+      // unavailable credentials never block rendering or escape unhandled.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final prefs = ref.watch(appPreferencesProvider).value;
     final themeMode = resolveThemeMode(prefs?.themeMode ?? 'system');
     final locale = resolveAppLocale(prefs?.locale ?? 'system');
@@ -69,15 +97,15 @@ class BiliBeatsApp extends ConsumerWidget {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home:
-          home ??
+          widget.home ??
           BiliBeatsShell(
-            initialSection: initialSection,
-            searchBuilder: searchBuilder,
-            libraryBuilder: libraryBuilder,
-            settingsBuilder: settingsBuilder,
-            lyricsOverlayBuilder: lyricsOverlayBuilder,
-            onAuthTap: onAuthTap,
-            onSearchSubmit: onSearchSubmit,
+            initialSection: widget.initialSection,
+            searchBuilder: widget.searchBuilder,
+            libraryBuilder: widget.libraryBuilder,
+            settingsBuilder: widget.settingsBuilder,
+            lyricsOverlayBuilder: widget.lyricsOverlayBuilder,
+            onAuthTap: widget.onAuthTap,
+            onSearchSubmit: widget.onSearchSubmit,
           ),
     );
   }

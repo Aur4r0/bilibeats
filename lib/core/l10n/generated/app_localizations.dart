@@ -797,6 +797,30 @@ abstract class AppLocalizations {
   /// **'播放一首歌曲以查看同步歌词'**
   String get lyricsNoTrack;
 
+  /// No description provided for @lyricsTranslationLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'译文'**
+  String get lyricsTranslationLabel;
+
+  /// No description provided for @lyricsShowTranslation.
+  ///
+  /// In zh, this message translates to:
+  /// **'显示译文'**
+  String get lyricsShowTranslation;
+
+  /// No description provided for @lyricsHideTranslation.
+  ///
+  /// In zh, this message translates to:
+  /// **'隐藏译文'**
+  String get lyricsHideTranslation;
+
+  /// No description provided for @lyricsInstrumentalHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'纯音乐或暂无同步歌词'**
+  String get lyricsInstrumentalHint;
+
   /// No description provided for @toastDismiss.
   ///
   /// In zh, this message translates to:

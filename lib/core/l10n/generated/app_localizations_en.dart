@@ -385,6 +385,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lyricsNoTrack => 'Play a track to view synced lyrics';
 
   @override
+  String get lyricsTranslationLabel => 'Translation';
+
+  @override
+  String get lyricsShowTranslation => 'Show translation';
+
+  @override
+  String get lyricsHideTranslation => 'Hide translation';
+
+  @override
+  String get lyricsInstrumentalHint =>
+      'Instrumental or no synced lyrics available';
+
+  @override
   String get toastDismiss => 'Dismiss notification';
 
   @override
