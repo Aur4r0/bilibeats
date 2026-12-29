@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderValue, REFERER, USER_AGENT as HDR_USER_AGENT};
@@ -191,7 +191,9 @@ pub fn parse_yrc(yrc: &str) -> Vec<LyricLine> {
         };
         let header = &trimmed[1..close_bracket];
         let mut header_parts = header.split(',');
-        let Some(line_start_ms) = header_parts.next().and_then(|s| s.trim().parse::<u64>().ok())
+        let Some(line_start_ms) = header_parts
+            .next()
+            .and_then(|s| s.trim().parse::<u64>().ok())
         else {
             continue;
         };
@@ -221,14 +223,15 @@ pub fn parse_yrc(yrc: &str) -> Vec<LyricLine> {
             let next_open = after_close.find('(').unwrap_or(after_close.len());
             let token = &after_close[..next_open];
             if let (Some(start_ms), Some(duration_ms)) = (start_ms, duration_ms)
-                && !token.is_empty() {
-                    full_text.push_str(token);
-                    words.push(LyricWord {
-                        start_ms,
-                        duration_ms,
-                        text: token.to_string(),
-                    });
-                }
+                && !token.is_empty()
+            {
+                full_text.push_str(token);
+                words.push(LyricWord {
+                    start_ms,
+                    duration_ms,
+                    text: token.to_string(),
+                });
+            }
             rest = &after_close[next_open..];
         }
 
@@ -252,7 +255,8 @@ pub fn active_lyric_index(lines: &[LyricLine], position_ms: u64, offset_ms: i64)
     if lines.is_empty() {
         return None;
     }
-    let effective_pos = ((position_ms as i128) + (offset_ms as i128)).clamp(0, u64::MAX as i128) as u64;
+    let effective_pos =
+        ((position_ms as i128) + (offset_ms as i128)).clamp(0, u64::MAX as i128) as u64;
     lines.iter().rposition(|line| line.time_ms <= effective_pos)
 }
 
@@ -438,8 +442,9 @@ impl LyricsService {
     fn save_cache(&self, id: &TrackId, doc: &LyricsDocument) -> Result<()> {
         fs::create_dir_all(&self.cache_dir)?;
         let target = self.cache_path(id);
-        let payload = serde_json::to_vec(doc)
-            .map_err(|err| BiliError::Internal(format!("failed to serialize lyrics cache: {err}")))?;
+        let payload = serde_json::to_vec(doc).map_err(|err| {
+            BiliError::Internal(format!("failed to serialize lyrics cache: {err}"))
+        })?;
         write_atomic(&self.cache_dir, &target, &payload)
     }
 
@@ -498,9 +503,10 @@ impl LyricsService {
             return None;
         }
         if let Some(trans_lrc) = lyric_json.pointer("/tlyric/lyric").and_then(Value::as_str)
-            && !trans_lrc.trim().is_empty() {
-                lines = merge_translations(lines, trans_lrc);
-            }
+            && !trans_lrc.trim().is_empty()
+        {
+            lines = merge_translations(lines, trans_lrc);
+        }
         Some(LyricsDocument {
             source: SOURCE_NETEASE.to_string(),
             lines,
@@ -534,7 +540,9 @@ impl LyricsService {
             .await
             .ok()?;
         let data = BiliClient::extract_data(payload).ok()?;
-        let subtitles = data.pointer("/subtitle/subtitles").and_then(Value::as_array)?;
+        let subtitles = data
+            .pointer("/subtitle/subtitles")
+            .and_then(Value::as_array)?;
         let sub_url = select_bilibili_subtitle_url(subtitles)?;
         let sub_json = self.get_json(&sub_url, bili_subtitle_headers()).await?;
         let body = sub_json.get("body").and_then(Value::as_array)?;
@@ -591,15 +599,16 @@ fn strip_noise_brackets(input: &str) -> String {
     while i < chars.len() {
         let (byte_idx, ch) = chars[i];
         if let Some(&(_, close)) = BRACKET_PAIRS.iter().find(|&&(open, _)| open == ch)
-            && let Some(end_idx) = find_matching_bracket(&chars, i, ch, close) {
-                let inner_start = byte_idx + ch.len_utf8();
-                let inner_end = chars[end_idx].0;
-                let inner = &input[inner_start..inner_end];
-                if !inner.contains('《') && contains_noise_keyword(inner) {
-                    i = end_idx + 1;
-                    continue;
-                }
+            && let Some(end_idx) = find_matching_bracket(&chars, i, ch, close)
+        {
+            let inner_start = byte_idx + ch.len_utf8();
+            let inner_end = chars[end_idx].0;
+            let inner = &input[inner_start..inner_end];
+            if !inner.contains('《') && contains_noise_keyword(inner) {
+                i = end_idx + 1;
+                continue;
             }
+        }
         out.push(ch);
         i += 1;
     }
@@ -804,7 +813,10 @@ fn pick_netease_song_id(json: &Value, title: &str, artist: &str) -> Option<Strin
             continue;
         }
 
-        if best.as_ref().is_none_or(|(best_score, _)| score > *best_score) {
+        if best
+            .as_ref()
+            .is_none_or(|(best_score, _)| score > *best_score)
+        {
             best = Some((score, id));
         }
     }
@@ -834,7 +846,10 @@ fn pick_lrclib_lines(json: &Value, title: &str, artist: &str) -> Option<Vec<Lyri
             continue;
         }
 
-        if best.as_ref().is_none_or(|(best_score, _)| score > *best_score) {
+        if best
+            .as_ref()
+            .is_none_or(|(best_score, _)| score > *best_score)
+        {
             best = Some((score, lines));
         }
     }
@@ -1281,8 +1296,7 @@ mod tests {
         .await;
         let (lrclib_base, lrclib_hits) =
             spawn_mock_server(Arc::new(|_| (500, "{}".to_string()))).await;
-        let (bili_base, bili_hits) =
-            spawn_mock_server(Arc::new(|_| (500, "{}".to_string()))).await;
+        let (bili_base, bili_hits) = spawn_mock_server(Arc::new(|_| (500, "{}".to_string()))).await;
 
         let bili = Arc::new(BiliClient::with_test_endpoints(bili_base.clone(), bili_base).unwrap());
         let service = LyricsService::with_test_endpoints(
@@ -1384,9 +1398,10 @@ mod tests {
     #[tokio::test]
     async fn falls_back_to_lrclib_when_netease_fails_or_is_empty() {
         let cache_dir = unique_temp_dir("lrclib");
-        let (netease_base, netease_hits) =
-            spawn_mock_server(Arc::new(|_| (200, r#"{"code":200,"result":{}}"#.to_string())))
-                .await;
+        let (netease_base, netease_hits) = spawn_mock_server(Arc::new(|_| {
+            (200, r#"{"code":200,"result":{}}"#.to_string())
+        }))
+        .await;
         let (lrclib_base, lrclib_hits) = spawn_mock_server(Arc::new(|path| {
             if path.starts_with("/api/search?q=") {
                 (
@@ -1405,8 +1420,7 @@ mod tests {
             }
         }))
         .await;
-        let (bili_base, bili_hits) =
-            spawn_mock_server(Arc::new(|_| (500, "{}".to_string()))).await;
+        let (bili_base, bili_hits) = spawn_mock_server(Arc::new(|_| (500, "{}".to_string()))).await;
 
         let bili = Arc::new(BiliClient::with_test_endpoints(bili_base.clone(), bili_base).unwrap());
         let service = LyricsService::with_test_endpoints(
@@ -1519,9 +1533,10 @@ mod tests {
     #[tokio::test]
     async fn all_sources_miss_triggers_cooldown_then_retries_after_expiry() {
         let cache_dir = unique_temp_dir("cooldown");
-        let (netease_base, netease_hits) =
-            spawn_mock_server(Arc::new(|_| (200, r#"{"code":200,"result":{}}"#.to_string())))
-                .await;
+        let (netease_base, netease_hits) = spawn_mock_server(Arc::new(|_| {
+            (200, r#"{"code":200,"result":{}}"#.to_string())
+        }))
+        .await;
         let (lrclib_base, lrclib_hits) =
             spawn_mock_server(Arc::new(|_| (200, "[]".to_string()))).await;
         let (bili_base, bili_hits) = spawn_mock_server(Arc::new(|_| {
@@ -1574,7 +1589,10 @@ mod tests {
                 ]
             }
         });
-        assert_eq!(pick_netease_song_id(&netease_unrelated, "东风破", "周杰伦"), None);
+        assert_eq!(
+            pick_netease_song_id(&netease_unrelated, "东风破", "周杰伦"),
+            None
+        );
 
         let netease_shorter = serde_json::json!({
             "code": 200,
@@ -1596,7 +1614,10 @@ mod tests {
                 "syncedLyrics": "[00:01.00]Wrong lyrics\n"
             }
         ]);
-        assert_eq!(pick_lrclib_lines(&lrclib_unrelated, "东风破", "周杰伦"), None);
+        assert_eq!(
+            pick_lrclib_lines(&lrclib_unrelated, "东风破", "周杰伦"),
+            None
+        );
     }
 
     #[tokio::test]

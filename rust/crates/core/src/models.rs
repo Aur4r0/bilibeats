@@ -66,9 +66,7 @@ pub struct BiliCollection {
     pub tracks: Vec<Track>,
 }
 
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AudioQuality {
     Standard,
@@ -456,7 +454,11 @@ mod tests {
         assert!(AudioQuality::High < AudioQuality::HiRes);
         assert_eq!(
             AudioQuality::all_ui_tiers(),
-            vec![AudioQuality::Standard, AudioQuality::High, AudioQuality::HiRes]
+            vec![
+                AudioQuality::Standard,
+                AudioQuality::High,
+                AudioQuality::HiRes
+            ]
         );
     }
 

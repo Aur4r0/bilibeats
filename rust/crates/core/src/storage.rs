@@ -2,7 +2,9 @@ use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 
 use crate::error::{BiliError, Result};
 use crate::models::{
@@ -117,35 +119,38 @@ pub struct LibraryStore {
 impl LibraryStore {
     pub fn open_with_backup(path: &Path) -> Result<Self> {
         if let Ok(meta) = fs::metadata(path)
-            && meta.is_file() && meta.len() > 0 {
-                let db_version = read_db_version_readonly(path)?;
-                if db_version > CURRENT_SCHEMA_VERSION {
-                    return Err(BiliError::Config(format!(
-                        "database schema version {db_version} is newer than supported version {CURRENT_SCHEMA_VERSION}; refusing to downgrade"
-                    )));
-                }
-                if db_version < CURRENT_SCHEMA_VERSION {
-                    let backup_path =
-                        std::path::PathBuf::from(format!("{}.v{db_version}.bak", path.display()));
-                    fs::copy(path, &backup_path)?;
-                    let wal_path = std::path::PathBuf::from(format!("{}-wal", path.display()));
-                    let backup_wal_path =
-                        std::path::PathBuf::from(format!("{}-wal", backup_path.display()));
-                    if fs::metadata(&wal_path).is_ok_and(|m| m.is_file() && m.len() > 0) {
-                        fs::copy(&wal_path, &backup_wal_path)?;
-                    } else if backup_wal_path.exists() {
-                        let _ = fs::remove_file(&backup_wal_path);
-                    }
+            && meta.is_file()
+            && meta.len() > 0
+        {
+            let db_version = read_db_version_readonly(path)?;
+            if db_version > CURRENT_SCHEMA_VERSION {
+                return Err(BiliError::Config(format!(
+                    "database schema version {db_version} is newer than supported version {CURRENT_SCHEMA_VERSION}; refusing to downgrade"
+                )));
+            }
+            if db_version < CURRENT_SCHEMA_VERSION {
+                let backup_path =
+                    std::path::PathBuf::from(format!("{}.v{db_version}.bak", path.display()));
+                fs::copy(path, &backup_path)?;
+                let wal_path = std::path::PathBuf::from(format!("{}-wal", path.display()));
+                let backup_wal_path =
+                    std::path::PathBuf::from(format!("{}-wal", backup_path.display()));
+                if fs::metadata(&wal_path).is_ok_and(|m| m.is_file() && m.len() > 0) {
+                    fs::copy(&wal_path, &backup_wal_path)?;
+                } else if backup_wal_path.exists() {
+                    let _ = fs::remove_file(&backup_wal_path);
                 }
             }
+        }
         Self::open(path)
     }
 
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)?;
-            }
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
+        }
         let conn = Connection::open(path).map_err(sqlite_err)?;
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
@@ -231,9 +236,7 @@ impl LibraryStore {
         }
         let trimmed = new_name.trim();
         if trimmed.is_empty() {
-            return Err(BiliError::InvalidArgument(
-                "歌单名称不能为空".into(),
-            ));
+            return Err(BiliError::InvalidArgument("歌单名称不能为空".into()));
         }
 
         let tx = self.immediate_tx()?;
@@ -272,9 +275,7 @@ impl LibraryStore {
         track: &Track,
     ) -> Result<bool> {
         if from_playlist_id == to_playlist_id {
-            return Err(BiliError::InvalidArgument(
-                "目标歌单与当前歌单相同".into(),
-            ));
+            return Err(BiliError::InvalidArgument("目标歌单与当前歌单相同".into()));
         }
         let tx = self.immediate_tx()?;
         ensure_playlist_exists(&tx, from_playlist_id)?;
@@ -464,7 +465,13 @@ impl LibraryStore {
                  track_json = excluded.track_json,
                  played_at_ms = excluded.played_at_ms,
                  seq = excluded.seq",
-            params![&track.id.bvid, &track.id.cid, track_json, now_ms(), next_seq],
+            params![
+                &track.id.bvid,
+                &track.id.cid,
+                track_json,
+                now_ms(),
+                next_seq
+            ],
         )
         .map_err(sqlite_err)?;
         tx.execute(
@@ -517,7 +524,12 @@ impl LibraryStore {
                 |row| row.get(0),
             )
             .unwrap_or(0);
-        self.record_play_event(track, listened_ms, now_ms(), local_hour.rem_euclid(24) as u8)
+        self.record_play_event(
+            track,
+            listened_ms,
+            now_ms(),
+            local_hour.rem_euclid(24) as u8,
+        )
     }
 
     pub fn get_listening_stats_now(&self) -> Result<ListeningStats> {
@@ -578,12 +590,8 @@ impl LibraryStore {
         let since_ms = now_ms_val.saturating_sub(WEEKLY_WINDOW_MS);
         let weekly_top = self.query_rank_entries(Some(since_ms), WEEKLY_TOP_LIMIT)?;
         let all_time_top = self.query_rank_entries(None, ALL_TIME_TOP_LIMIT)?;
-        let annual_tags = self.compute_annual_tags(
-            total_listened_ms,
-            total_plays,
-            unique_tracks,
-            &all_time_top,
-        )?;
+        let annual_tags =
+            self.compute_annual_tags(total_listened_ms, total_plays, unique_tracks, &all_time_top)?;
         let weekly_daily_counts = self.query_weekly_daily_counts(since_ms)?;
         let time_distribution_pct = self.query_time_distribution_pct(total_plays)?;
 
@@ -655,7 +663,8 @@ impl LibraryStore {
         let mut sum = 0u8;
         let mut max_idx = 0usize;
         for i in 0..4 {
-            let v = ((buckets[i].saturating_mul(100) + total_plays / 2) / total_plays).min(100) as u8;
+            let v =
+                ((buckets[i].saturating_mul(100) + total_plays / 2) / total_plays).min(100) as u8;
             pct[i] = v;
             sum = sum.saturating_add(v);
             if buckets[i] > buckets[max_idx] {
@@ -811,13 +820,14 @@ impl LibraryStore {
             .optional()
             .map_err(sqlite_err)?;
         if let Some((artist, cnt)) = top_artist
-            && cnt >= 2 {
-                let short: String = artist.chars().take(8).collect();
-                tags.push(AnnualTag {
-                    label: format!("{short}头号粉丝"),
-                    category: "artist".into(),
-                });
-            }
+            && cnt >= 2
+        {
+            let short: String = artist.chars().take(8).collect();
+            tags.push(AnnualTag {
+                label: format!("{short}头号粉丝"),
+                category: "artist".into(),
+            });
+        }
 
         // 4. Total listening hours milestone tag
         let hours = total_listened_ms / 3_600_000;
@@ -839,20 +849,25 @@ impl LibraryStore {
     }
 
     pub fn save_queue_snapshot(&self, snapshot: &QueueSnapshot) -> Result<()> {
-        let current_index = match snapshot.current_index {
-            Some(idx) => Some(
-                i64::try_from(idx)
-                    .map_err(|_| BiliError::InvalidArgument("queue current_index overflow".into()))?,
-            ),
-            None => None,
-        };
+        let current_index =
+            match snapshot.current_index {
+                Some(idx) => Some(i64::try_from(idx).map_err(|_| {
+                    BiliError::InvalidArgument("queue current_index overflow".into())
+                })?),
+                None => None,
+            };
         let position_ms = i64::try_from(snapshot.position_ms)
             .map_err(|_| BiliError::InvalidArgument("queue position_ms overflow".into()))?;
         let mut encoded_items = Vec::with_capacity(snapshot.items.len());
         for (idx, track) in snapshot.items.iter().enumerate() {
             let position = i64::try_from(idx)
                 .map_err(|_| BiliError::InvalidArgument("queue item index overflow".into()))?;
-            encoded_items.push((position, &track.id.bvid, &track.id.cid, encode_track(track)?));
+            encoded_items.push((
+                position,
+                &track.id.bvid,
+                &track.id.cid,
+                encode_track(track)?,
+            ));
         }
 
         let tx = self.immediate_tx()?;
@@ -911,13 +926,13 @@ impl LibraryStore {
             return Ok(None);
         };
 
-        let current_index = match current_index {
-            Some(idx) => Some(
-                usize::try_from(idx)
-                    .map_err(|_| BiliError::Internal("negative queue current_index in db".into()))?,
-            ),
-            None => None,
-        };
+        let current_index =
+            match current_index {
+                Some(idx) => Some(usize::try_from(idx).map_err(|_| {
+                    BiliError::Internal("negative queue current_index in db".into())
+                })?),
+                None => None,
+            };
         let position_ms = u64::try_from(position_ms)
             .map_err(|_| BiliError::Internal("negative queue position_ms in db".into()))?;
         let play_mode = play_mode_from_str(&play_mode_raw)?;
@@ -1163,8 +1178,8 @@ fn now_ms() -> i64 {
 }
 
 fn read_db_version_readonly(path: &Path) -> Result<i64> {
-    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(sqlite_err)?;
+    let conn =
+        Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(sqlite_err)?;
     let user_version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(sqlite_err)?;
@@ -1344,8 +1359,16 @@ mod tests {
         let tracks = store.playlist_tracks(pl.id).unwrap();
         assert_eq!(tracks, vec![t1.clone(), t2.clone(), t3.clone()]);
 
-        assert!(store.remove_from_playlist(pl.id, "BV1multi", "102").unwrap());
-        assert!(!store.remove_from_playlist(pl.id, "BV1multi", "102").unwrap());
+        assert!(
+            store
+                .remove_from_playlist(pl.id, "BV1multi", "102")
+                .unwrap()
+        );
+        assert!(
+            !store
+                .remove_from_playlist(pl.id, "BV1multi", "102")
+                .unwrap()
+        );
         let tracks = store.playlist_tracks(pl.id).unwrap();
         assert_eq!(tracks, vec![t1, t3]);
 

@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
-use reqwest::header::{ACCEPT_LANGUAGE, HeaderMap, HeaderValue, REFERER, USER_AGENT as HDR_USER_AGENT};
+use reqwest::header::{
+    ACCEPT_LANGUAGE, HeaderMap, HeaderValue, REFERER, USER_AGENT as HDR_USER_AGENT,
+};
 use sha2::{Digest, Sha256};
 
 use crate::bili::api::normalize_cover_url;
@@ -270,7 +272,8 @@ mod tests {
     #[test]
     fn cover_cache_path_uses_sha256_jpg_and_normalizes_protocol_relative_urls() {
         let root = unique_temp_dir("path");
-        let cache = CoverCache::with_max_bytes(root.clone(), DEFAULT_COVER_CACHE_MAX_BYTES).unwrap();
+        let cache =
+            CoverCache::with_max_bytes(root.clone(), DEFAULT_COVER_CACHE_MAX_BYTES).unwrap();
         let p1 = cache.cache_path_for("//i0.hdslb.com/bfs/archive/abc.jpg");
         let p2 = cache.cache_path_for("https://i0.hdslb.com/bfs/archive/abc.jpg");
         assert_eq!(p1, p2);
@@ -278,7 +281,10 @@ mod tests {
         assert_eq!(p1.extension().and_then(|e| e.to_str()), Some("jpg"));
         let stem = p1.file_stem().and_then(|s| s.to_str()).unwrap();
         assert_eq!(stem.len(), 64);
-        assert!(stem.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert!(
+            stem.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
     }
 
     #[tokio::test]

@@ -16,10 +16,8 @@ use crate::config::AppPaths;
 use crate::error::{BiliError, Result};
 
 pub const KEYRING_LABEL: &str = "BiliBeats Bilibili Session";
-pub const KEYRING_ATTRIBUTES: [(&str, &str); 2] = [
-    ("application", "bilibeats"),
-    ("kind", "bilibili-session"),
-];
+pub const KEYRING_ATTRIBUTES: [(&str, &str); 2] =
+    [("application", "bilibeats"), ("kind", "bilibili-session")];
 
 const ENC_HEADER_MAGIC: &[u8] = b"BBENC\x01";
 const ENC_NONCE_LEN: usize = 12;
@@ -190,9 +188,7 @@ impl CredentialStore for EncryptedFileStore {
                     aad: ENC_HEADER_MAGIC,
                 },
             )
-            .map_err(|_| {
-                BiliError::Keyring("failed to decrypt stored credentials".into())
-            })?;
+            .map_err(|_| BiliError::Keyring("failed to decrypt stored credentials".into()))?;
 
         let text = String::from_utf8(plaintext).map_err(|_| {
             BiliError::Keyring("decrypted credential payload is not valid UTF-8".into())
@@ -216,7 +212,8 @@ impl CredentialStore for EncryptedFileStore {
             )
             .map_err(|_| BiliError::Keyring("failed to encrypt credentials".into()))?;
 
-        let mut blob = Vec::with_capacity(ENC_HEADER_MAGIC.len() + ENC_NONCE_LEN + ciphertext.len());
+        let mut blob =
+            Vec::with_capacity(ENC_HEADER_MAGIC.len() + ENC_NONCE_LEN + ciphertext.len());
         blob.extend_from_slice(ENC_HEADER_MAGIC);
         blob.extend_from_slice(&nonce);
         blob.extend_from_slice(&ciphertext);
@@ -233,7 +230,59 @@ impl CredentialStore for EncryptedFileStore {
     }
 }
 
+/// Parse `IOPlatformUUID` from the output of `ioreg -rd1 -c IOPlatformExpertDevice`.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn parse_ioplatform_uuid(ioreg_output: &str) -> Option<String> {
+    for line in ioreg_output.lines() {
+        let Some((key, raw_value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim().trim_matches('"') != "IOPlatformUUID" {
+            continue;
+        }
+        let value = raw_value.trim().trim_matches('"').trim();
+        if !value.is_empty() && value.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+            return Some(value.to_string());
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn read_machine_id() -> Option<String> {
+    let output = std::process::Command::new("ioreg")
+        .args(["-rd1", "-c", "IOPlatformExpertDevice"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_ioplatform_uuid(&stdout)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn read_machine_id() -> Option<String> {
+    for candidate in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
+        if let Ok(raw) = fs::read_to_string(candidate) {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
 fn derive_local_salt(paths: &AppPaths) -> Result<Vec<u8>> {
+    let machine_id = read_machine_id();
+    #[cfg(target_os = "macos")]
+    let machine_id = machine_id.ok_or_else(|| {
+        BiliError::CredentialStoreUnavailable(
+            "unable to read macOS IOPlatformUUID for credential encryption".into(),
+        )
+    })?;
+
     let mut hasher = Sha256::new();
     hasher.update(b"bilibeats-local-salt-v1\0");
     if let Ok(user) = std::env::var("USER").or_else(|_| std::env::var("LOGNAME")) {
@@ -246,8 +295,11 @@ fn derive_local_salt(paths: &AppPaths) -> Result<Vec<u8>> {
     hasher.update(b"\0");
     hasher.update(paths.data_dir.to_string_lossy().as_bytes());
     hasher.update(b"\0");
-    if let Ok(machine_id) = fs::read_to_string("/etc/machine-id") {
-        hasher.update(machine_id.trim().as_bytes());
+    #[cfg(target_os = "macos")]
+    hasher.update(machine_id.as_bytes());
+    #[cfg(not(target_os = "macos"))]
+    if let Some(id) = machine_id {
+        hasher.update(id.as_bytes());
     }
     let digest = hasher.finalize();
     if digest.is_empty() {
@@ -354,9 +406,7 @@ impl CredentialStore for SecretServiceStore {
             return Ok(None);
         };
         if item.is_locked().await.map_err(|err| {
-            BiliError::CredentialStoreUnavailable(format!(
-                "failed to query item lock state: {err}"
-            ))
+            BiliError::CredentialStoreUnavailable(format!("failed to query item lock state: {err}"))
         })? {
             item.unlock().await.map_err(|err| {
                 BiliError::CredentialStoreUnavailable(format!(
@@ -449,7 +499,8 @@ mod tests {
 
     #[test]
     fn encrypted_file_store_debug_redacts_salt() {
-        let store = EncryptedFileStore::new(PathBuf::from("/tmp/c.enc"), b"top-secret-salt".to_vec());
+        let store =
+            EncryptedFileStore::new(PathBuf::from("/tmp/c.enc"), b"top-secret-salt".to_vec());
         let dbg = format!("{store:?}");
         assert!(!dbg.contains("top-secret-salt"));
         assert!(dbg.contains("<redacted>"));
@@ -465,6 +516,27 @@ mod tests {
 
         let empty_salt = EncryptedFileStore::new(dir.path().join("other.enc"), Vec::new());
         assert!(empty_salt.save("secret").await.is_err());
+    }
+
+    #[test]
+    fn parse_ioplatform_uuid_extracts_valid_uuid_and_rejects_malformed() {
+        let sample = r#"
++-o Root  <class IORegistryEntry, id 0x100000100, retain 30>
+  {
+    "IOPlatformSerialNumber" = "C02XYZ123456"
+    "IOPlatformUUID" = "12345678-1234-5678-9ABC-DEF012345678"
+  }
+"#;
+        assert_eq!(
+            parse_ioplatform_uuid(sample).as_deref(),
+            Some("12345678-1234-5678-9ABC-DEF012345678")
+        );
+        assert_eq!(parse_ioplatform_uuid(r#""IOPlatformUUID" = """#), None);
+        assert_eq!(
+            parse_ioplatform_uuid(r#""IOPlatformUUID" = "not a uuid!""#),
+            None
+        );
+        assert_eq!(parse_ioplatform_uuid("no uuid here"), None);
     }
 
     #[test]

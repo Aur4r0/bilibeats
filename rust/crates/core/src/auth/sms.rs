@@ -1,6 +1,6 @@
 use std::fmt;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -9,9 +9,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, mpsc};
 
-use crate::auth::credential_store::{
-    CredentialStore, StoredCredentials, save_stored_credentials,
-};
+use crate::auth::credential_store::{CredentialStore, StoredCredentials, save_stored_credentials};
 use crate::auth::qr::{nav_data_to_auth_status, required_non_empty_str};
 use crate::bili::client::BiliClient;
 use crate::bili::wbi::to_lower_hex;
@@ -441,31 +439,31 @@ async fn handle_connection(
     claimed: &AtomicBool,
     tx: mpsc::Sender<GeetestResult>,
 ) -> std::io::Result<()> {
-    let req = match tokio::time::timeout(PER_CONN_READ_TIMEOUT, read_http_request(&mut stream)).await
-    {
-        Ok(Ok(req)) => req,
-        Ok(Err(ReadRequestError::BadRequest)) => {
-            return write_response(
-                &mut stream,
-                400,
-                "Bad Request",
-                "text/plain; charset=utf-8",
-                b"bad request",
-            )
-            .await;
-        }
-        Ok(Err(ReadRequestError::PayloadTooLarge)) => {
-            return write_response(
-                &mut stream,
-                413,
-                "Payload Too Large",
-                "text/plain; charset=utf-8",
-                b"payload too large",
-            )
-            .await;
-        }
-        Ok(Err(ReadRequestError::Io)) | Err(_) => return Ok(()),
-    };
+    let req =
+        match tokio::time::timeout(PER_CONN_READ_TIMEOUT, read_http_request(&mut stream)).await {
+            Ok(Ok(req)) => req,
+            Ok(Err(ReadRequestError::BadRequest)) => {
+                return write_response(
+                    &mut stream,
+                    400,
+                    "Bad Request",
+                    "text/plain; charset=utf-8",
+                    b"bad request",
+                )
+                .await;
+            }
+            Ok(Err(ReadRequestError::PayloadTooLarge)) => {
+                return write_response(
+                    &mut stream,
+                    413,
+                    "Payload Too Large",
+                    "text/plain; charset=utf-8",
+                    b"payload too large",
+                )
+                .await;
+            }
+            Ok(Err(ReadRequestError::Io)) | Err(_) => return Ok(()),
+        };
 
     let (path, query) = match req.target.split_once('?') {
         Some((p, q)) => (p, q),
@@ -495,7 +493,14 @@ async fn handle_connection(
             .await
         }
         ("GET", "/favicon.ico") => {
-            write_response(&mut stream, 204, "No Content", "text/plain; charset=utf-8", b"").await
+            write_response(
+                &mut stream,
+                204,
+                "No Content",
+                "text/plain; charset=utf-8",
+                b"",
+            )
+            .await
         }
         ("POST", "/callback") => {
             let Ok(payload) = serde_json::from_slice::<GeetestCallbackPayload>(&req.body) else {
@@ -578,7 +583,10 @@ async fn read_http_request(
     let mut chunk = [0u8; 1024];
 
     let header_end = loop {
-        let n = stream.read(&mut chunk).await.map_err(|_| ReadRequestError::Io)?;
+        let n = stream
+            .read(&mut chunk)
+            .await
+            .map_err(|_| ReadRequestError::Io)?;
         if n == 0 {
             return Err(ReadRequestError::Io);
         }
@@ -599,19 +607,26 @@ async fn read_http_request(
     let mut lines = header_text.split("\r\n");
     let request_line = lines.next().ok_or(ReadRequestError::BadRequest)?;
     let mut parts = request_line.split_whitespace();
-    let method = parts.next().ok_or(ReadRequestError::BadRequest)?.to_string();
-    let target = parts.next().ok_or(ReadRequestError::BadRequest)?.to_string();
+    let method = parts
+        .next()
+        .ok_or(ReadRequestError::BadRequest)?
+        .to_string();
+    let target = parts
+        .next()
+        .ok_or(ReadRequestError::BadRequest)?
+        .to_string();
     let _version = parts.next().ok_or(ReadRequestError::BadRequest)?;
 
     let mut content_len = 0usize;
     for line in lines {
         if let Some((name, value)) = line.split_once(':')
-            && name.trim().eq_ignore_ascii_case("content-length") {
-                content_len = value
-                    .trim()
-                    .parse::<usize>()
-                    .map_err(|_| ReadRequestError::BadRequest)?;
-            }
+            && name.trim().eq_ignore_ascii_case("content-length")
+        {
+            content_len = value
+                .trim()
+                .parse::<usize>()
+                .map_err(|_| ReadRequestError::BadRequest)?;
+        }
     }
     if content_len > MAX_BODY_BYTES {
         return Err(ReadRequestError::PayloadTooLarge);
@@ -619,7 +634,10 @@ async fn read_http_request(
 
     let mut body = buf[header_end + 4..].to_vec();
     while body.len() < content_len {
-        let n = stream.read(&mut chunk).await.map_err(|_| ReadRequestError::Io)?;
+        let n = stream
+            .read(&mut chunk)
+            .await
+            .map_err(|_| ReadRequestError::Io)?;
         if n == 0 {
             return Err(ReadRequestError::BadRequest);
         }
@@ -982,12 +1000,18 @@ mod tests {
         let url = url_rx.await.unwrap();
         let (addr, state) = parse_callback_url(&url);
         assert_eq!(state.len(), 32);
-        assert!(state.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert!(
+            state
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
 
         // GET with wrong state -> 403, server stays alive.
-        let (status, _, _) =
-            raw_http_request(&addr, "GET /?state=wrong HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
-                .await;
+        let (status, _, _) = raw_http_request(
+            &addr,
+            "GET /?state=wrong HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        )
+        .await;
         assert_eq!(status, 403);
 
         // GET /favicon.ico -> 204, server stays alive.
@@ -999,12 +1023,14 @@ mod tests {
         assert_eq!(status, 204);
 
         // GET with valid state -> 200 Simplified Chinese HTML page.
-        let get_req = format!(
-            "GET /?state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
-        );
+        let get_req =
+            format!("GET /?state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
         let (status, head, body) = raw_http_request(&addr, &get_req).await;
         assert_eq!(status, 200);
-        assert!(head.to_ascii_lowercase().contains("content-type: text/html; charset=utf-8"));
+        assert!(
+            head.to_ascii_lowercase()
+                .contains("content-type: text/html; charset=utf-8")
+        );
         assert!(body.contains("https://static.geetest.com/static/js/gt.0.4.9.js"));
         assert!(body.contains("gt_demo"));
         assert!(body.contains("chl_demo"));
@@ -1316,14 +1342,15 @@ mod tests {
         client.set_session_cookies([("buvid3", "keep_device")]);
         let sms = SmsAuthService::new(client.clone(), Arc::new(FailingSaveStore));
 
-        let err = sms
-            .submit_sms("86", "13800138000", "123456", "ck_1")
-            .await;
+        let err = sms.submit_sms("86", "13800138000", "123456", "ck_1").await;
         assert!(matches!(err, Err(BiliError::Keyring(_))));
         assert_eq!(client.cookie_value("SESSDATA"), None);
         assert_eq!(client.cookie_value("bili_jct"), None);
         assert_eq!(client.cookie_value("DedeUserID"), None);
-        assert_eq!(client.cookie_value("buvid3").as_deref(), Some("keep_device"));
+        assert_eq!(
+            client.cookie_value("buvid3").as_deref(),
+            Some("keep_device")
+        );
     }
 
     #[tokio::test]
@@ -1369,7 +1396,10 @@ mod tests {
         let (passport_base, _) = spawn_mock_server(|_, _| MockResponse {
             status: 200,
             headers: vec![
-                ("Set-Cookie", "SESSDATA=new_sms_sess; Path=/; HttpOnly".into()),
+                (
+                    "Set-Cookie",
+                    "SESSDATA=new_sms_sess; Path=/; HttpOnly".into(),
+                ),
                 ("Set-Cookie", "bili_jct=new_sms_csrf; Path=/".into()),
                 ("Set-Cookie", "DedeUserID=999; Path=/".into()),
             ],
@@ -1588,7 +1618,10 @@ mod tests {
         assert_eq!(client.cookie_value("bili_jct").as_deref(), Some("old_csrf"));
         assert_eq!(client.cookie_value("DedeUserID").as_deref(), Some("111222"));
         assert_eq!(client.cookie_value("sid"), None);
-        assert_eq!(client.cookie_value("buvid3").as_deref(), Some("keep_device"));
+        assert_eq!(
+            client.cookie_value("buvid3").as_deref(),
+            Some("keep_device")
+        );
         assert_eq!(sms.auth_epoch(), initial_epoch);
 
         // 2. Missing SESSDATA after partial Set-Cookie headers also restores prior session.
@@ -1624,11 +1657,23 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err2, BiliError::Upstream(_)));
-        assert_eq!(client2.cookie_value("SESSDATA").as_deref(), Some("old_sess_2"));
-        assert_eq!(client2.cookie_value("bili_jct").as_deref(), Some("old_csrf_2"));
-        assert_eq!(client2.cookie_value("DedeUserID").as_deref(), Some("333444"));
+        assert_eq!(
+            client2.cookie_value("SESSDATA").as_deref(),
+            Some("old_sess_2")
+        );
+        assert_eq!(
+            client2.cookie_value("bili_jct").as_deref(),
+            Some("old_csrf_2")
+        );
+        assert_eq!(
+            client2.cookie_value("DedeUserID").as_deref(),
+            Some("333444")
+        );
         assert_eq!(client2.cookie_value("sid"), None);
-        assert_eq!(client2.cookie_value("buvid3").as_deref(), Some("keep_device_2"));
+        assert_eq!(
+            client2.cookie_value("buvid3").as_deref(),
+            Some("keep_device_2")
+        );
         assert_eq!(sms2.auth_epoch(), 0);
         assert_eq!(store2.load().await.unwrap(), None);
     }

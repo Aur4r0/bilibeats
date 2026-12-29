@@ -5,7 +5,9 @@ use serde_json::{Map, Value};
 
 use crate::bili::client::{BiliClient, BiliHeaders, redact_sensitive};
 use crate::error::{BiliError, Result};
-use crate::models::{Artist, AudioQuality, BiliCollection, CollectionKind, PageInfo, Track, TrackId};
+use crate::models::{
+    Artist, AudioQuality, BiliCollection, CollectionKind, PageInfo, Track, TrackId,
+};
 
 pub const QUALITY_STANDARD: u32 = 30216;
 const QUALITY_K132: u32 = 30232;
@@ -114,12 +116,13 @@ impl BiliApi {
                 false,
             )
             .await
-            && let Ok(data) = BiliClient::extract_data(json) {
-                let tracks = parse_search_tracks(&data);
-                if !tracks.is_empty() {
-                    return Ok(tracks);
-                }
+            && let Ok(data) = BiliClient::extract_data(json)
+        {
+            let tracks = parse_search_tracks(&data);
+            if !tracks.is_empty() {
+                return Ok(tracks);
             }
+        }
 
         let json = self
             .client
@@ -238,9 +241,7 @@ impl BiliApi {
         let bvid = bvid.trim();
         let cid = cid.trim();
         if bvid.is_empty() {
-            return Err(BiliError::InvalidArgument(
-                "bvid must not be empty".into(),
-            ));
+            return Err(BiliError::InvalidArgument("bvid must not be empty".into()));
         }
 
         let resolved_cid = if cid.is_empty() {
@@ -253,9 +254,7 @@ impl BiliApi {
                     let c = details.id.cid.trim();
                     (!c.is_empty()).then_some(c)
                 })
-                .ok_or_else(|| {
-                    BiliError::Upstream(format!("video {bvid} has no playable cid"))
-                })?
+                .ok_or_else(|| BiliError::Upstream(format!("video {bvid} has no playable cid")))?
                 .to_string()
         } else {
             cid.to_string()
@@ -310,11 +309,7 @@ impl BiliApi {
     async fn check_charge_only(&self, bvid: &str, cid: &str) -> Option<String> {
         let json = self
             .client
-            .get_json(
-                "/x/player/v2",
-                &[("bvid", bvid), ("cid", cid)],
-                false,
-            )
+            .get_json("/x/player/v2", &[("bvid", bvid), ("cid", cid)], false)
             .await
             .ok()?;
         let data = BiliClient::extract_data(json).ok()?;
@@ -472,9 +467,10 @@ fn push_stream_entries(raw: Option<&Value>, default_id: Option<u32>, out: &mut V
         Some(Value::Array(items)) => {
             for item in items {
                 if let Some(obj) = item.as_object()
-                    && let Some(candidate) = parse_dash_candidate(obj, default_id) {
-                        out.push(candidate);
-                    }
+                    && let Some(candidate) = parse_dash_candidate(obj, default_id)
+                {
+                    out.push(candidate);
+                }
             }
         }
         _ => {}
@@ -493,9 +489,7 @@ fn is_mcdn_or_p2p_url(url: &str) -> bool {
         .next()
         .unwrap_or("")
         .to_ascii_lowercase();
-    host.contains(".mcdn.bilivideo.")
-        || host.contains(".szbdyd.com")
-        || host.contains(".pcdn.")
+    host.contains(".mcdn.bilivideo.") || host.contains(".szbdyd.com") || host.contains(".pcdn.")
 }
 
 fn prioritize_cdn_urls(base_url: String, raw_backups: Vec<String>) -> (String, Vec<String>) {
@@ -507,9 +501,8 @@ fn prioritize_cdn_urls(base_url: String, raw_backups: Vec<String>) -> (String, V
         }
     }
 
-    let (mut preferred, mut fallback): (Vec<String>, Vec<String>) = deduped
-        .into_iter()
-        .partition(|u| !is_mcdn_or_p2p_url(u));
+    let (mut preferred, mut fallback): (Vec<String>, Vec<String>) =
+        deduped.into_iter().partition(|u| !is_mcdn_or_p2p_url(u));
     preferred.append(&mut fallback);
 
     let mut iter = preferred.into_iter();
@@ -518,7 +511,10 @@ fn prioritize_cdn_urls(base_url: String, raw_backups: Vec<String>) -> (String, V
     (primary, backups)
 }
 
-fn parse_dash_candidate(obj: &Map<String, Value>, default_id: Option<u32>) -> Option<DashCandidate> {
+fn parse_dash_candidate(
+    obj: &Map<String, Value>,
+    default_id: Option<u32>,
+) -> Option<DashCandidate> {
     let base_url = obj
         .get("baseUrl")
         .or_else(|| obj.get("base_url"))
@@ -528,13 +524,14 @@ fn parse_dash_candidate(obj: &Map<String, Value>, default_id: Option<u32>) -> Op
         .to_string();
     let parsed_id = obj
         .get("id")
-        .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+        .and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        })
         .and_then(|v| u32::try_from(v).ok())
         .filter(|&v| v > 0);
     let id = parsed_id.or(default_id)?;
-    let raw_backups = parse_string_array(
-        obj.get("backupUrl").or_else(|| obj.get("backup_url")),
-    );
+    let raw_backups = parse_string_array(obj.get("backupUrl").or_else(|| obj.get("backup_url")));
     let (url, backup_urls) = prioritize_cdn_urls(base_url, raw_backups);
     let mime_type = obj
         .get("mimeType")
@@ -560,11 +557,11 @@ fn parse_dash_candidate(obj: &Map<String, Value>, default_id: Option<u32>) -> Op
     })
 }
 
-fn select_dash_candidate(candidates: &[DashCandidate], preferred: AudioQuality) -> Option<&DashCandidate> {
-    let pairs: Vec<(u32, &str)> = candidates
-        .iter()
-        .map(|c| (c.id, c.url.as_str()))
-        .collect();
+fn select_dash_candidate(
+    candidates: &[DashCandidate],
+    preferred: AudioQuality,
+) -> Option<&DashCandidate> {
+    let pairs: Vec<(u32, &str)> = candidates.iter().map(|c| (c.id, c.url.as_str())).collect();
     if let Some((picked_id, picked_url)) = pick_dash_audio(&pairs, preferred) {
         return candidates
             .iter()
@@ -577,7 +574,10 @@ fn select_dash_candidate(candidates: &[DashCandidate], preferred: AudioQuality) 
         .map(|(_, c)| c)
 }
 
-fn parse_single_durl_fallback(data: &Value, headers: BiliHeaders) -> Result<Option<ResolvedStream>> {
+fn parse_single_durl_fallback(
+    data: &Value,
+    headers: BiliHeaders,
+) -> Result<Option<ResolvedStream>> {
     let Some(durl) = data.get("durl").and_then(Value::as_array) else {
         return Ok(None);
     };
@@ -751,7 +751,10 @@ fn parse_video_details(data: &Value, fallback_bvid: &str) -> Result<(Track, Vec<
             .max(1)
     };
     let part_title = if pages.len() > 1 {
-        pages.first().map(|p| p.part.clone()).filter(|s| !s.is_empty())
+        pages
+            .first()
+            .map(|p| p.part.clone())
+            .filter(|s| !s.is_empty())
     } else {
         None
     };
@@ -835,12 +838,7 @@ pub fn extract_collections_from_view(data: &Value, fallback_bvid: &str) -> Vec<B
 
     if let Some(season) = data.get("ugc_season").and_then(Value::as_object) {
         let season_id = json_id_to_string(season.get("id"));
-        let title = clean_search_title(
-            season
-                .get("title")
-                .and_then(Value::as_str)
-                .unwrap_or(""),
-        );
+        let title = clean_search_title(season.get("title").and_then(Value::as_str).unwrap_or(""));
         let cover_url = normalize_cover_url(
             season
                 .get("cover")
@@ -863,9 +861,7 @@ pub fn extract_collections_from_view(data: &Value, fallback_bvid: &str) -> Vec<B
                     if bvid.is_empty() {
                         continue;
                     }
-                    let cid = json_id_to_string(ep.get("cid"))
-                        .trim()
-                        .to_string();
+                    let cid = json_id_to_string(ep.get("cid")).trim().to_string();
                     let ep_title = clean_search_title(
                         ep.get("title")
                             .and_then(Value::as_str)
@@ -924,37 +920,38 @@ pub fn extract_collections_from_view(data: &Value, fallback_bvid: &str) -> Vec<B
     }
 
     if let Ok((base_track, pages)) = parse_video_details(data, fallback_bvid)
-        && pages.len() >= 2 {
-            let total = pages.len() as u32;
-            let tracks: Vec<Track> = pages
-                .into_iter()
-                .map(|p| Track {
-                    id: TrackId::new(&base_track.id.bvid, p.cid),
-                    title: if p.part.trim().is_empty() {
-                        format!("{} (P{})", base_track.title, p.page)
-                    } else {
-                        p.part.trim().to_string()
-                    },
-                    artist: base_track.artist.clone(),
-                    duration_secs: if p.duration_secs > 0 {
-                        p.duration_secs
-                    } else {
-                        base_track.duration_secs
-                    },
-                    cover_url: base_track.cover_url.clone(),
-                    page_count: total,
-                    part_title: Some(p.part),
-                })
-                .collect();
-            out.push(BiliCollection {
-                id: format!("multip:{}", base_track.id.bvid),
-                kind: CollectionKind::MultiP,
-                title: base_track.title,
-                owner: base_track.artist,
-                cover_url: base_track.cover_url,
-                tracks,
-            });
-        }
+        && pages.len() >= 2
+    {
+        let total = pages.len() as u32;
+        let tracks: Vec<Track> = pages
+            .into_iter()
+            .map(|p| Track {
+                id: TrackId::new(&base_track.id.bvid, p.cid),
+                title: if p.part.trim().is_empty() {
+                    format!("{} (P{})", base_track.title, p.page)
+                } else {
+                    p.part.trim().to_string()
+                },
+                artist: base_track.artist.clone(),
+                duration_secs: if p.duration_secs > 0 {
+                    p.duration_secs
+                } else {
+                    base_track.duration_secs
+                },
+                cover_url: base_track.cover_url.clone(),
+                page_count: total,
+                part_title: Some(p.part),
+            })
+            .collect();
+        out.push(BiliCollection {
+            id: format!("multip:{}", base_track.id.bvid),
+            kind: CollectionKind::MultiP,
+            title: base_track.title,
+            owner: base_track.artist,
+            cover_url: base_track.cover_url,
+            tracks,
+        });
+    }
 
     out
 }
@@ -1013,10 +1010,11 @@ fn strip_em_tags(raw: &str) -> String {
         out.push_str(&rest[..lt]);
         let after_lt = &rest[lt..];
         if is_em_tag_prefix(after_lt)
-            && let Some(gt) = after_lt.find('>') {
-                rest = &after_lt[gt + 1..];
-                continue;
-            }
+            && let Some(gt) = after_lt.find('>')
+        {
+            rest = &after_lt[gt + 1..];
+            continue;
+        }
         out.push('<');
         rest = &after_lt[1..];
     }
@@ -1054,14 +1052,15 @@ fn decode_html_entities(raw: &str) -> String {
         let next_semi = after_amp.find(';');
         let next_amp = after_amp.find('&');
         if let Some(semi) = next_semi
-            && next_amp.is_none_or(|a| semi < a) {
-                let entity = &after_amp[..semi];
-                if let Some(decoded) = decode_entity_body(entity) {
-                    out.push_str(&decoded);
-                    rest = &after_amp[semi + 1..];
-                    continue;
-                }
+            && next_amp.is_none_or(|a| semi < a)
+        {
+            let entity = &after_amp[..semi];
+            if let Some(decoded) = decode_entity_body(entity) {
+                out.push_str(&decoded);
+                rest = &after_amp[semi + 1..];
+                continue;
             }
+        }
         out.push('&');
         rest = after_amp;
     }
@@ -1083,7 +1082,10 @@ fn decode_entity_body(body: &str) -> Option<String> {
 }
 
 fn decode_numeric_entity(digits: &str) -> Option<String> {
-    let code = if let Some(hex) = digits.strip_prefix('x').or_else(|| digits.strip_prefix('X')) {
+    let code = if let Some(hex) = digits
+        .strip_prefix('x')
+        .or_else(|| digits.strip_prefix('X'))
+    {
         if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
@@ -1124,7 +1126,9 @@ mod tests {
         body: String,
     }
 
-    async fn spawn_mock_server<F>(handler: F) -> (String, Arc<std::sync::Mutex<Vec<RecordedRequest>>>)
+    async fn spawn_mock_server<F>(
+        handler: F,
+    ) -> (String, Arc<std::sync::Mutex<Vec<RecordedRequest>>>)
     where
         F: Fn(&RecordedRequest, usize) -> MockResponse + Send + Sync + 'static,
     {
@@ -1161,7 +1165,11 @@ mod tests {
                     };
 
                     let header_text = String::from_utf8_lossy(&buf[..header_end]).into_owned();
-                    let request_line = header_text.split("\r\n").next().unwrap_or_default().to_string();
+                    let request_line = header_text
+                        .split("\r\n")
+                        .next()
+                        .unwrap_or_default()
+                        .to_string();
 
                     let req = RecordedRequest { request_line };
                     let idx = counter.fetch_add(1, Ordering::SeqCst);
@@ -1213,7 +1221,10 @@ mod tests {
     #[test]
     fn parse_duration_secs_handles_strings_and_numbers() {
         assert_eq!(parse_duration_secs(Some(&serde_json::json!("4:23"))), 263);
-        assert_eq!(parse_duration_secs(Some(&serde_json::json!("1:02:03"))), 3723);
+        assert_eq!(
+            parse_duration_secs(Some(&serde_json::json!("1:02:03"))),
+            3723
+        );
         assert_eq!(parse_duration_secs(Some(&serde_json::json!(185))), 185);
         assert_eq!(parse_duration_secs(Some(&serde_json::json!("90"))), 90);
         assert_eq!(parse_duration_secs(None), 0);
@@ -1239,8 +1250,14 @@ mod tests {
             (30250, "https://a/dolby"),
             (30251, "https://a/hires"),
         ];
-        assert_eq!(pick_dash_audio(&streams, AudioQuality::High).unwrap().0, 30280);
-        assert_eq!(pick_dash_audio(&streams, AudioQuality::HiRes).unwrap().0, 30251);
+        assert_eq!(
+            pick_dash_audio(&streams, AudioQuality::High).unwrap().0,
+            30280
+        );
+        assert_eq!(
+            pick_dash_audio(&streams, AudioQuality::HiRes).unwrap().0,
+            30251
+        );
         assert_eq!(pick_dash_audio(&streams, AudioQuality::Standard), None);
         assert_eq!(quality_from_code(30250), None);
     }
@@ -1291,13 +1308,20 @@ mod tests {
         assert_eq!(track.artist.id.as_deref(), Some("42"));
         assert_eq!(track.artist.name, "UP & Co");
         assert_eq!(track.duration_secs, 225);
-        assert_eq!(track.cover_url, "https://i0.hdslb.com/bfs/archive/cover.jpg");
+        assert_eq!(
+            track.cover_url,
+            "https://i0.hdslb.com/bfs/archive/cover.jpg"
+        );
         assert_eq!(track.page_count, 2);
         assert_eq!(track.part_title, None);
 
         let reqs = recorded.lock().unwrap().clone();
         assert_eq!(reqs.len(), 1);
-        assert!(reqs[0].request_line.starts_with("GET /x/web-interface/search/type?"));
+        assert!(
+            reqs[0]
+                .request_line
+                .starts_with("GET /x/web-interface/search/type?")
+        );
         assert!(reqs[0].request_line.contains("search_type=video"));
         assert!(reqs[0].request_line.contains("page=2"));
         assert!(reqs[0].request_line.contains("page_size=42"));
@@ -1336,7 +1360,10 @@ mod tests {
         assert_eq!(track.artist.id.as_deref(), Some("99"));
         assert_eq!(track.artist.name, "Band");
         assert_eq!(track.duration_secs, 200);
-        assert_eq!(track.cover_url, "https://i0.hdslb.com/bfs/archive/album.jpg");
+        assert_eq!(
+            track.cover_url,
+            "https://i0.hdslb.com/bfs/archive/album.jpg"
+        );
         assert_eq!(track.page_count, 2);
         assert_eq!(track.part_title.as_deref(), Some("Track One"));
 
@@ -1352,7 +1379,11 @@ mod tests {
 
         let reqs = recorded.lock().unwrap().clone();
         assert_eq!(reqs.len(), 1);
-        assert!(reqs[0].request_line.contains("/x/web-interface/view?bvid=BV1multi"));
+        assert!(
+            reqs[0]
+                .request_line
+                .contains("/x/web-interface/view?bvid=BV1multi")
+        );
     }
 
     #[tokio::test]
@@ -1518,7 +1549,10 @@ mod tests {
         assert_eq!(resolved.url, "https://cdn.example/fallback.mp4");
         assert!(!resolved.is_dash);
         assert_eq!(resolved.mime_type, "video/mp4");
-        assert_eq!(resolved.backup_urls, vec!["https://cdn2.example/fallback.mp4"]);
+        assert_eq!(
+            resolved.backup_urls,
+            vec!["https://cdn2.example/fallback.mp4"]
+        );
         assert_eq!(resolved.size_bytes, Some(4321));
         assert_eq!(resolved.quality_code, 0);
     }
@@ -1652,7 +1686,11 @@ mod tests {
         assert_eq!(stream.quality, AudioQuality::High);
         let reqs = recorded.lock().unwrap().clone();
         assert_eq!(reqs.len(), 2);
-        assert!(reqs[0].request_line.contains("/x/web-interface/view?bvid=BV1search"));
+        assert!(
+            reqs[0]
+                .request_line
+                .contains("/x/web-interface/view?bvid=BV1search")
+        );
         assert!(reqs[1].request_line.contains("cid=888999"));
     }
 

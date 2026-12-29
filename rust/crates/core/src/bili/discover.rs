@@ -1,6 +1,8 @@
 use serde_json::Value;
 
-use crate::bili::api::{BiliApi, json_id_to_string, json_mid_to_option, normalize_cover_url, parse_duration_secs};
+use crate::bili::api::{
+    BiliApi, json_id_to_string, json_mid_to_option, normalize_cover_url, parse_duration_secs,
+};
 use crate::bili::client::BiliClient;
 use crate::error::{BiliError, Result};
 use crate::models::{Artist, FavFolder, Track, TrackId};
@@ -21,9 +23,10 @@ impl BiliApi {
     /// music region ranking (capped at 30 tracks) when empty or unavailable.
     pub async fn fetch_toplist(&self) -> Result<Vec<Track>> {
         if let Ok(tracks) = self.fetch_copyright_toplist().await
-            && !tracks.is_empty() {
-                return Ok(tracks);
-            }
+            && !tracks.is_empty()
+        {
+            return Ok(tracks);
+        }
         self.fetch_music_ranking(MUSIC_RANKING_LIMIT).await
     }
 
@@ -134,9 +137,10 @@ impl BiliApi {
         let mut tracks = Vec::new();
         for item in items {
             if let Some(tid) = item.get("tid").and_then(Value::as_i64)
-                && !is_music_category(tid) {
-                    continue;
-                }
+                && !is_music_category(tid)
+            {
+                continue;
+            }
             if let Some(track) = parse_archive_card(item) {
                 tracks.push(track);
             }
@@ -603,11 +607,7 @@ fn parse_season_items(
 
 fn normalize_cid(value: Option<&Value>) -> String {
     let cid = json_id_to_string(value);
-    if cid == "0" {
-        String::new()
-    } else {
-        cid
-    }
+    if cid == "0" { String::new() } else { cid }
 }
 
 fn trimmed_str(value: Option<&Value>) -> &str {
@@ -639,11 +639,11 @@ fn parse_page_count(value: Option<&Value>) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Value, json};
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
-    use serde_json::{json, Value};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -659,7 +659,9 @@ mod tests {
         body: String,
     }
 
-    async fn spawn_mock_server<F>(handler: F) -> (String, Arc<std::sync::Mutex<Vec<RecordedRequest>>>)
+    async fn spawn_mock_server<F>(
+        handler: F,
+    ) -> (String, Arc<std::sync::Mutex<Vec<RecordedRequest>>>)
     where
         F: Fn(&RecordedRequest, usize) -> MockResponse + Send + Sync + 'static,
     {
@@ -933,7 +935,10 @@ mod tests {
     #[tokio::test]
     async fn fetch_region_rcmd_clamps_params_parses_author_shapes_and_normalizes_cid() {
         let (base, recorded) = spawn_mock_server(|req, _| {
-            assert!(req.request_line.contains("/x/web-interface/region/feed/rcmd"));
+            assert!(
+                req.request_line
+                    .contains("/x/web-interface/region/feed/rcmd")
+            );
             assert!(req.request_line.contains("display_id=1"));
             assert!(req.request_line.contains("request_cnt=20"));
             assert!(req.request_line.contains("from_region=1003"));
@@ -1005,10 +1010,9 @@ mod tests {
 
     #[tokio::test]
     async fn fetch_region_rcmd_propagates_other_errors() {
-        let (base, _) = spawn_mock_server(|_, _| {
-            json_resp(json!({ "code": -101, "message": "账号未登录" }))
-        })
-        .await;
+        let (base, _) =
+            spawn_mock_server(|_, _| json_resp(json!({ "code": -101, "message": "账号未登录" })))
+                .await;
 
         let api = api_for(&base);
         let err = api.fetch_region_rcmd(1, 10).await.unwrap_err();
@@ -1018,7 +1022,10 @@ mod tests {
     #[tokio::test]
     async fn fetch_related_tracks_validates_bvid_and_filters_non_music_tid() {
         let (base, recorded) = spawn_mock_server(|req, _| {
-            assert!(req.request_line.contains("/x/web-interface/archive/related"));
+            assert!(
+                req.request_line
+                    .contains("/x/web-interface/archive/related")
+            );
             assert!(req.request_line.contains("bvid=BV1seed"));
             json_resp(json!({
                 "code": 0,
@@ -1096,10 +1103,7 @@ mod tests {
                         ]
                     }
                 }))
-            } else if req
-                .request_line
-                .contains("/x/v3/fav/folder/collected/list")
-            {
+            } else if req.request_line.contains("/x/v3/fav/folder/collected/list") {
                 assert!(req.request_line.contains("up_mid=12345"));
                 assert!(req.request_line.contains("platform=web"));
                 assert!(req.request_line.contains("ps=20"));

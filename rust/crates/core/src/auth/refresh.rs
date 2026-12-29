@@ -622,12 +622,8 @@ mod tests {
         .await;
 
         let client = Arc::new(
-            BiliClient::with_test_passport_endpoint(
-                passport_base.clone(),
-                www_base,
-                passport_base,
-            )
-            .unwrap(),
+            BiliClient::with_test_passport_endpoint(passport_base.clone(), www_base, passport_base)
+                .unwrap(),
         );
         client.set_session_cookies([
             ("buvid3", "keep_buvid3"),
@@ -789,12 +785,8 @@ mod tests {
         .await;
 
         let client = Arc::new(
-            BiliClient::with_test_passport_endpoint(
-                passport_base.clone(),
-                www_base,
-                passport_base,
-            )
-            .unwrap(),
+            BiliClient::with_test_passport_endpoint(passport_base.clone(), www_base, passport_base)
+                .unwrap(),
         );
         client.set_session_cookies([
             ("buvid3", "keep_buvid3"),

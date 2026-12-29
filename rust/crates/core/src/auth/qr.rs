@@ -1,6 +1,6 @@
 use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -47,7 +47,10 @@ impl QrAuthService {
     /// Shared epoch counter and mutation lock for coordinating sibling auth flows
     /// (such as SMS login) with session restore and logout.
     pub fn shared_sync(&self) -> (Arc<AtomicU64>, Arc<Mutex<()>>) {
-        (Arc::clone(&self.auth_epoch), Arc::clone(&self.mutation_lock))
+        (
+            Arc::clone(&self.auth_epoch),
+            Arc::clone(&self.mutation_lock),
+        )
     }
 
     /// Request a new web QR login code from `passport.bilibili.com`.
@@ -392,9 +395,9 @@ mod tests {
 
             let status = svc.poll("qr_key_1").await.unwrap();
             assert_eq!(status, expected);
-        assert_eq!(load_stored_credentials(store.as_ref()).await.unwrap(), None);
+            assert_eq!(load_stored_credentials(store.as_ref()).await.unwrap(), None);
 
-        let reqs = recorded.lock().unwrap();
+            let reqs = recorded.lock().unwrap();
             assert!(
                 reqs[0]
                     .request_line
@@ -442,12 +445,15 @@ mod tests {
 
         let status = svc.poll("ok_key").await.unwrap();
         assert_eq!(status, QrPollStatus::Success);
-        assert_eq!(client.cookie_value("SESSDATA").as_deref(), Some("sess_live"));
-        assert_eq!(client.cookie_value("bili_jct").as_deref(), Some("csrf_live"));
         assert_eq!(
-            client.cookie_value("DedeUserID").as_deref(),
-            Some("777888")
+            client.cookie_value("SESSDATA").as_deref(),
+            Some("sess_live")
         );
+        assert_eq!(
+            client.cookie_value("bili_jct").as_deref(),
+            Some("csrf_live")
+        );
+        assert_eq!(client.cookie_value("DedeUserID").as_deref(), Some("777888"));
         assert_eq!(
             load_stored_credentials(store.as_ref()).await.unwrap(),
             Some(StoredCredentials {
@@ -550,12 +556,8 @@ mod tests {
         .await;
 
         let client = Arc::new(
-            BiliClient::with_test_passport_endpoint(
-                api_base.clone(),
-                api_base.clone(),
-                api_base,
-            )
-            .unwrap(),
+            BiliClient::with_test_passport_endpoint(api_base.clone(), api_base.clone(), api_base)
+                .unwrap(),
         );
         let store = Arc::new(MemoryCredentialStore::new());
         let creds = StoredCredentials {
@@ -564,12 +566,17 @@ mod tests {
             dede_user_id: "1".into(),
             refresh_token: "keep_rt".into(),
         };
-        save_stored_credentials(store.as_ref(), &creds).await.unwrap();
+        save_stored_credentials(store.as_ref(), &creds)
+            .await
+            .unwrap();
         let svc = QrAuthService::new(client, store.clone());
 
         let err = svc.restore_session().await;
         assert!(matches!(err, Err(BiliError::Network(_))));
-        assert_eq!(load_stored_credentials(store.as_ref()).await.unwrap(), Some(creds));
+        assert_eq!(
+            load_stored_credentials(store.as_ref()).await.unwrap(),
+            Some(creds)
+        );
     }
 
     #[tokio::test]
@@ -609,7 +616,9 @@ mod tests {
             ("DedeUserID", "100"),
         ]);
         let store_fail = Arc::new(MemoryCredentialStore::new());
-        save_stored_credentials(store_fail.as_ref(), &creds).await.unwrap();
+        save_stored_credentials(store_fail.as_ref(), &creds)
+            .await
+            .unwrap();
         let svc_fail = QrAuthService::new(client_fail.clone(), store_fail.clone());
 
         assert!(svc_fail.logout().await.is_err());
@@ -617,7 +626,10 @@ mod tests {
             client_fail.cookie_value("SESSDATA").as_deref(),
             Some("sess_out")
         );
-        assert_eq!(load_stored_credentials(store_fail.as_ref()).await.unwrap(), Some(creds.clone()));
+        assert_eq!(
+            load_stored_credentials(store_fail.as_ref()).await.unwrap(),
+            Some(creds.clone())
+        );
         {
             let reqs = fail_reqs.lock().unwrap();
             let req = &reqs[0];
@@ -640,7 +652,9 @@ mod tests {
         );
         client_ok.set_session_cookies([("buvid3", "keep_device")]);
         let store_ok = Arc::new(MemoryCredentialStore::new());
-        save_stored_credentials(store_ok.as_ref(), &creds).await.unwrap();
+        save_stored_credentials(store_ok.as_ref(), &creds)
+            .await
+            .unwrap();
         let svc_ok = QrAuthService::new(client_ok.clone(), store_ok.clone());
 
         // Logout when credentials are only in store (not yet loaded in jar) still logs out server-side.
@@ -651,7 +665,10 @@ mod tests {
             client_ok.cookie_value("buvid3").as_deref(),
             Some("keep_device")
         );
-        assert_eq!(load_stored_credentials(store_ok.as_ref()).await.unwrap(), None);
+        assert_eq!(
+            load_stored_credentials(store_ok.as_ref()).await.unwrap(),
+            None
+        );
         {
             let reqs = ok_reqs.lock().unwrap();
             let ok_req = &reqs[0];
@@ -710,12 +727,8 @@ mod tests {
         })
         .await;
         let client = Arc::new(
-            BiliClient::with_test_passport_endpoint(
-                api_base.clone(),
-                api_base.clone(),
-                api_base,
-            )
-            .unwrap(),
+            BiliClient::with_test_passport_endpoint(api_base.clone(), api_base.clone(), api_base)
+                .unwrap(),
         );
         let store = Arc::new(MemoryCredentialStore::new());
         save_stored_credentials(
@@ -797,7 +810,10 @@ mod tests {
         assert_eq!(client.cookie_value("SESSDATA"), None);
         assert_eq!(client.cookie_value("bili_jct"), None);
         assert_eq!(client.cookie_value("DedeUserID"), None);
-        assert_eq!(client.cookie_value("buvid3").as_deref(), Some("keep_device"));
+        assert_eq!(
+            client.cookie_value("buvid3").as_deref(),
+            Some("keep_device")
+        );
     }
 
     #[tokio::test]
@@ -832,14 +848,19 @@ mod tests {
             ("DedeUserID", "100"),
         ]);
         let store = Arc::new(MemoryCredentialStore::new());
-        save_stored_credentials(store.as_ref(), &creds).await.unwrap();
+        save_stored_credentials(store.as_ref(), &creds)
+            .await
+            .unwrap();
         let svc = QrAuthService::new(client.clone(), store.clone());
 
         svc.logout().await.unwrap();
         assert_eq!(recorded.lock().unwrap().len(), 1);
         assert_eq!(client.cookie_value("SESSDATA"), None);
         assert_eq!(client.cookie_value("bili_jct"), None);
-        assert_eq!(client.cookie_value("buvid3").as_deref(), Some("keep_device"));
+        assert_eq!(
+            client.cookie_value("buvid3").as_deref(),
+            Some("keep_device")
+        );
         assert_eq!(store.load().await.unwrap(), None);
     }
 

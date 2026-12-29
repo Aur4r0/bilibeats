@@ -7,8 +7,7 @@ use bilibeats_core::storage::{CURRENT_SCHEMA_VERSION, LibraryStore};
 
 #[test]
 fn rejects_legacy_non_dash_flv_with_explicit_error() {
-    let err = validate_supported_stream("https://upos.bilivideo.com/old.flv", false)
-        .unwrap_err();
+    let err = validate_supported_stream("https://upos.bilivideo.com/old.flv", false).unwrap_err();
     assert!(matches!(err, BiliError::UnsupportedLegacyFormat(_)));
 }
 
@@ -30,7 +29,11 @@ fn audio_quality_tiers_exclude_dolby() {
     let tiers = AudioQuality::all_ui_tiers();
     assert_eq!(
         tiers,
-        vec![AudioQuality::Standard, AudioQuality::High, AudioQuality::HiRes]
+        vec![
+            AudioQuality::Standard,
+            AudioQuality::High,
+            AudioQuality::HiRes
+        ]
     );
 }
 
@@ -39,7 +42,10 @@ async fn encrypted_file_store_roundtrips_without_plaintext_on_disk() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("credentials.enc");
     let store = EncryptedFileStore::new(path.clone(), b"test-machine-salt".to_vec());
-    store.save("SESSDATA=super_secret_cookie_123").await.unwrap();
+    store
+        .save("SESSDATA=super_secret_cookie_123")
+        .await
+        .unwrap();
     let raw = std::fs::read(&path).unwrap();
     assert!(!String::from_utf8_lossy(&raw).contains("super_secret_cookie_123"));
     assert_eq!(
@@ -55,7 +61,10 @@ async fn encrypted_file_store_roundtrips_without_plaintext_on_disk() {
     }
 
     // Re-saving must use a fresh nonce and produce different ciphertext.
-    store.save("SESSDATA=super_secret_cookie_123").await.unwrap();
+    store
+        .save("SESSDATA=super_secret_cookie_123")
+        .await
+        .unwrap();
     let raw2 = std::fs::read(&path).unwrap();
     assert_ne!(raw, raw2, "each save must use a random nonce");
 
@@ -94,14 +103,37 @@ fn open_with_backup_backs_up_old_schema_and_refuses_downgrade() {
     drop(store);
 
     let backup_path = dir.path().join("bilibeats.db.v1.bak");
-    assert!(backup_path.is_file(), "expected backup at {}", backup_path.display());
+    assert!(
+        backup_path.is_file(),
+        "expected backup at {}",
+        backup_path.display()
+    );
 
     let migrated_conn = rusqlite::Connection::open(&db_path).unwrap();
     let user_ver: i64 = migrated_conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(user_ver, CURRENT_SCHEMA_VERSION);
+    let preserved: String = migrated_conn
+        .query_row("SELECT body FROM legacy_note WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(preserved, "keep me");
     drop(migrated_conn);
+
+    let backup_conn = rusqlite::Connection::open(&backup_path).unwrap();
+    let backup_ver: i64 = backup_conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(backup_ver, 1);
+    let backup_body: String = backup_conn
+        .query_row("SELECT body FROM legacy_note WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(backup_body, "keep me");
+    drop(backup_conn);
 
     // A future DB version (> CURRENT_SCHEMA_VERSION) must be refused without downgrade.
     let future_db = dir.path().join("future.db");

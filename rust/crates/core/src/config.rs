@@ -184,10 +184,30 @@ mod tests {
         assert!(paths.config_dir.ends_with(APP_DIR_NAME));
         assert!(paths.data_dir.ends_with(APP_DIR_NAME));
         assert!(paths.cache_dir.ends_with(APP_DIR_NAME));
-        assert!(paths.config_file().ends_with(format!("{APP_DIR_NAME}/config.toml")));
-        assert!(paths.db_file().ends_with(format!("{APP_DIR_NAME}/bilibeats.db")));
-        assert!(paths.credentials_file().ends_with(format!("{APP_DIR_NAME}/credentials.enc")));
-        assert!(paths.covers_dir().ends_with(format!("{APP_DIR_NAME}/covers")));
-        assert!(paths.lyrics_dir().ends_with(format!("{APP_DIR_NAME}/lyrics")));
+        assert!(
+            paths
+                .config_file()
+                .ends_with(format!("{APP_DIR_NAME}/config.toml"))
+        );
+        assert!(
+            paths
+                .db_file()
+                .ends_with(format!("{APP_DIR_NAME}/bilibeats.db"))
+        );
+        assert!(
+            paths
+                .credentials_file()
+                .ends_with(format!("{APP_DIR_NAME}/credentials.enc"))
+        );
+        assert!(
+            paths
+                .covers_dir()
+                .ends_with(format!("{APP_DIR_NAME}/covers"))
+        );
+        assert!(
+            paths
+                .lyrics_dir()
+                .ends_with(format!("{APP_DIR_NAME}/lyrics"))
+        );
     }
 }

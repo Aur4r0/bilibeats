@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hmac::{Hmac, Mac};
@@ -68,57 +68,57 @@ pub fn redact_sensitive(input: &str) -> String {
     while i < bytes.len() {
         // JSON format: "key":"value" or "key": "value"
         if bytes[i] == b'"'
-            && let Some(key_len) = match_sensitive_key_at(bytes, i + 1, b'"') {
-                let mut j = i + 1 + key_len + 1;
+            && let Some(key_len) = match_sensitive_key_at(bytes, i + 1, b'"')
+        {
+            let mut j = i + 1 + key_len + 1;
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b':' {
+                j += 1;
                 while j < bytes.len() && bytes[j].is_ascii_whitespace() {
                     j += 1;
                 }
-                if j < bytes.len() && bytes[j] == b':' {
-                    j += 1;
-                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                        j += 1;
-                    }
-                    if j < bytes.len() && bytes[j] == b'"' {
-                        out.push_str(&input[i..=j]);
-                        let mut k = j + 1;
-                        while k < bytes.len() {
-                            if bytes[k] == b'\\' && k + 1 < bytes.len() {
-                                k += 2;
-                            } else if bytes[k] == b'"' {
-                                break;
-                            } else {
-                                k += 1;
-                            }
-                        }
-                        out.push_str("<redacted>");
-                        if k < bytes.len() && bytes[k] == b'"' {
-                            out.push('"');
-                            i = k + 1;
+                if j < bytes.len() && bytes[j] == b'"' {
+                    out.push_str(&input[i..=j]);
+                    let mut k = j + 1;
+                    while k < bytes.len() {
+                        if bytes[k] == b'\\' && k + 1 < bytes.len() {
+                            k += 2;
+                        } else if bytes[k] == b'"' {
+                            break;
                         } else {
-                            i = k;
+                            k += 1;
                         }
-                        continue;
                     }
+                    out.push_str("<redacted>");
+                    if k < bytes.len() && bytes[k] == b'"' {
+                        out.push('"');
+                        i = k + 1;
+                    } else {
+                        i = k;
+                    }
+                    continue;
                 }
             }
+        }
 
         // Cookie / query format: key=value (up to ';', '&', whitespace, quotes, or end)
         let left_boundary =
             i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
-        if left_boundary
-            && let Some(key_len) = match_sensitive_key_at(bytes, i, b'=') {
-                out.push_str(&input[i..i + key_len + 1]);
-                let mut k = i + key_len + 1;
-                while k < bytes.len()
-                    && !matches!(bytes[k], b';' | b'&' | b'"' | b'\'')
-                    && !bytes[k].is_ascii_whitespace()
-                {
-                    k += 1;
-                }
-                out.push_str("<redacted>");
-                i = k;
-                continue;
+        if left_boundary && let Some(key_len) = match_sensitive_key_at(bytes, i, b'=') {
+            out.push_str(&input[i..i + key_len + 1]);
+            let mut k = i + key_len + 1;
+            while k < bytes.len()
+                && !matches!(bytes[k], b';' | b'&' | b'"' | b'\'')
+                && !bytes[k].is_ascii_whitespace()
+            {
+                k += 1;
             }
+            out.push_str("<redacted>");
+            i = k;
+            continue;
+        }
 
         let ch = input[i..].chars().next().unwrap();
         out.push(ch);
@@ -158,9 +158,10 @@ impl BiliHeaders {
             ("Accept-Language", self.accept_language.as_str()),
         ];
         if let Some(cookie) = self.cookie.as_deref()
-            && !cookie.is_empty() {
-                pairs.push(("Cookie", cookie));
-            }
+            && !cookie.is_empty()
+        {
+            pairs.push(("Cookie", cookie));
+        }
         pairs
     }
 }
@@ -198,7 +199,11 @@ pub struct BiliClient {
 impl fmt::Debug for BiliClient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let jar = self.jar.read().unwrap_or_else(|e| e.into_inner());
-        let has_wbi = self.wbi_keys.read().unwrap_or_else(|e| e.into_inner()).is_some();
+        let has_wbi = self
+            .wbi_keys
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some();
         f.debug_struct("BiliClient")
             .field("api_base", &self.api_base)
             .field("web_base", &self.web_base)
@@ -242,7 +247,10 @@ impl BiliClient {
             builder = builder.no_proxy();
         }
         let http = builder.build().map_err(|err| {
-            BiliError::Network(format!("failed to build HTTP client: {}", err.without_url()))
+            BiliError::Network(format!(
+                "failed to build HTTP client: {}",
+                err.without_url()
+            ))
         })?;
         Ok(Self {
             http,
@@ -387,7 +395,10 @@ impl BiliClient {
         };
         self.ingest_response_cookies(&url, response.headers());
         let bytes = response.bytes().await.map_err(|err| {
-            BiliError::Network(format!("failed to read response body: {}", err.without_url()))
+            BiliError::Network(format!(
+                "failed to read response body: {}",
+                err.without_url()
+            ))
         })?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
@@ -428,7 +439,8 @@ impl BiliClient {
     }
 
     fn encode_form_body(&self, form: &[(&str, &str)], include_csrf: bool) -> String {
-        let mut fields: Vec<(&str, String)> = Vec::with_capacity(form.len() + usize::from(include_csrf));
+        let mut fields: Vec<(&str, String)> =
+            Vec::with_capacity(form.len() + usize::from(include_csrf));
         for &(key, value) in form {
             if !include_csrf || key != "csrf" {
                 fields.push((key, value.to_string()));
@@ -585,10 +597,9 @@ impl BiliClient {
             .await?;
         let status = response.status();
         self.ingest_response_cookies(&url, response.headers());
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|err| BiliError::Network(format!("finger/spi read failed: {}", err.without_url())))?;
+        let bytes = response.bytes().await.map_err(|err| {
+            BiliError::Network(format!("finger/spi read failed: {}", err.without_url()))
+        })?;
 
         if status != StatusCode::OK {
             return Err(BiliError::Network(format!(
@@ -643,10 +654,9 @@ impl BiliClient {
             .await?;
         let status = response.status();
         self.ingest_response_cookies(&url, response.headers());
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|err| BiliError::Network(format!("GenWebTicket read failed: {}", err.without_url())))?;
+        let bytes = response.bytes().await.map_err(|err| {
+            BiliError::Network(format!("GenWebTicket read failed: {}", err.without_url()))
+        })?;
 
         if status != StatusCode::OK {
             return Err(BiliError::Network(format!(
@@ -688,10 +698,10 @@ impl BiliClient {
         if let (Some(img), Some(sub)) = (
             data.pointer("/nav/img").and_then(Value::as_str),
             data.pointer("/nav/sub").and_then(Value::as_str),
-        )
-            && let Ok(keys) = WbiKeys::from_urls(img, sub) {
-                *self.wbi_keys.write().unwrap_or_else(|e| e.into_inner()) = Some(keys);
-            }
+        ) && let Ok(keys) = WbiKeys::from_urls(img, sub)
+        {
+            *self.wbi_keys.write().unwrap_or_else(|e| e.into_inner()) = Some(keys);
+        }
 
         Ok(())
     }
@@ -721,9 +731,10 @@ impl BiliClient {
                 .read()
                 .unwrap_or_else(|e| e.into_inner())
                 .as_ref()
-                && keys.is_fresh(DEFAULT_WBI_TTL) {
-                    return Ok(keys.clone());
-                }
+            && keys.is_fresh(DEFAULT_WBI_TTL)
+        {
+            return Ok(keys.clone());
+        }
 
         let _guard = self.wbi_refresh_lock.lock().await;
         if !force
@@ -732,9 +743,10 @@ impl BiliClient {
                 .read()
                 .unwrap_or_else(|e| e.into_inner())
                 .as_ref()
-                && keys.is_fresh(DEFAULT_WBI_TTL) {
-                    return Ok(keys.clone());
-                }
+            && keys.is_fresh(DEFAULT_WBI_TTL)
+        {
+            return Ok(keys.clone());
+        }
 
         let url = self.build_url(&self.api_base, "/x/web-interface/nav", None)?;
         let response = self
@@ -827,7 +839,10 @@ impl BiliClient {
 
             self.ingest_response_cookies(&url, response.headers());
             let bytes = response.bytes().await.map_err(|err| {
-                BiliError::Network(format!("failed to read response body: {}", err.without_url()))
+                BiliError::Network(format!(
+                    "failed to read response body: {}",
+                    err.without_url()
+                ))
             })?;
             let json: Value = serde_json::from_slice(&bytes)
                 .map_err(|err| BiliError::Upstream(format!("invalid JSON response: {err}")))?;
@@ -901,13 +916,17 @@ impl BiliClient {
     ) -> Result<Response> {
         let is_post = method == Method::POST;
         let headers = self.build_request_headers(url, is_post);
-        let mut req = self.http.request(method, url.clone()).headers(headers).timeout(timeout);
+        let mut req = self
+            .http
+            .request(method, url.clone())
+            .headers(headers)
+            .timeout(timeout);
         if let Some(body) = form_body {
             req = req.body(body.to_string());
         }
-        req.send()
-            .await
-            .map_err(|err| BiliError::Network(format!("HTTP request failed: {}", err.without_url())))
+        req.send().await.map_err(|err| {
+            BiliError::Network(format!("HTTP request failed: {}", err.without_url()))
+        })
     }
 
     fn build_request_headers(&self, url: &Url, is_post: bool) -> HeaderMap {
@@ -937,9 +956,10 @@ impl BiliClient {
             .unwrap_or_else(|e| e.into_inner())
             .cookie_header_for(url, unix_seconds());
         if let Some(cookie) = cookie
-            && let Ok(value) = HeaderValue::from_str(&cookie) {
-                headers.insert(COOKIE, value);
-            }
+            && let Ok(value) = HeaderValue::from_str(&cookie)
+        {
+            headers.insert(COOKIE, value);
+        }
 
         headers
     }
@@ -999,7 +1019,9 @@ fn check_envelope(payload: &Value) -> Result<()> {
         .and_then(Value::as_str)
         .unwrap_or("unknown error");
     match code_num {
-        -352 | -412 | -799 => Err(BiliError::RiskControl(format!("code {code_num}: {message}"))),
+        -352 | -412 | -799 => Err(BiliError::RiskControl(format!(
+            "code {code_num}: {message}"
+        ))),
         -101 => Err(BiliError::NotAuthenticated(format!(
             "code {code_num}: {message}"
         ))),
@@ -1172,7 +1194,12 @@ impl BiliCookie {
     }
 
     fn storage_key(&self) -> String {
-        format!("{}|{}|{}", self.domain.to_ascii_lowercase(), self.path, self.name)
+        format!(
+            "{}|{}|{}",
+            self.domain.to_ascii_lowercase(),
+            self.path,
+            self.name
+        )
     }
 }
 
@@ -1195,7 +1222,8 @@ impl fmt::Debug for CookieJar {
 
 impl CookieJar {
     fn set_replace(&mut self, cookie: BiliCookie) {
-        self.cookies.retain(|_, existing| existing.name != cookie.name);
+        self.cookies
+            .retain(|_, existing| existing.name != cookie.name);
         self.cookies.insert(cookie.storage_key(), cookie);
     }
 
@@ -1242,7 +1270,12 @@ impl CookieJar {
         if matched.is_empty() {
             return None;
         }
-        matched.sort_by(|a, b| b.path.len().cmp(&a.path.len()).then_with(|| a.name.cmp(&b.name)));
+        matched.sort_by(|a, b| {
+            b.path
+                .len()
+                .cmp(&a.path.len())
+                .then_with(|| a.name.cmp(&b.name))
+        });
         Some(
             matched
                 .into_iter()
@@ -1269,7 +1302,12 @@ impl CookieJar {
             return None;
         }
         let mut matched: Vec<&BiliCookie> = selected.into_values().collect();
-        matched.sort_by(|a, b| b.path.len().cmp(&a.path.len()).then_with(|| a.name.cmp(&b.name)));
+        matched.sort_by(|a, b| {
+            b.path
+                .len()
+                .cmp(&a.path.len())
+                .then_with(|| a.name.cmp(&b.name))
+        });
         Some(
             matched
                 .into_iter()
@@ -1393,7 +1431,8 @@ fn parse_set_cookie(header: &str, request_host: &str, now_secs: u64) -> Option<B
     }
 
     if !host_only {
-        let matches = host == domain || (host.ends_with(&format!(".{domain}")) && !looks_like_ip(&host));
+        let matches =
+            host == domain || (host.ends_with(&format!(".{domain}")) && !looks_like_ip(&host));
         if !matches {
             return None;
         }
@@ -1435,7 +1474,10 @@ fn parse_http_date(raw: &str) -> Option<u64> {
         .filter(|t| !t.is_empty())
         .collect();
     // Skip optional weekday token.
-    let rest = if tokens.len() >= 5 && parse_month(tokens[0]).is_none() && tokens[0].bytes().all(|b| b.is_ascii_alphabetic()) {
+    let rest = if tokens.len() >= 5
+        && parse_month(tokens[0]).is_none()
+        && tokens[0].bytes().all(|b| b.is_ascii_alphabetic())
+    {
         &tokens[1..]
     } else {
         &tokens[..]
@@ -1472,11 +1514,7 @@ fn parse_http_date(raw: &str) -> Option<u64> {
     }
 
     let normalized_year = if (0..100).contains(&year) {
-        if year < 70 {
-            2000 + year
-        } else {
-            1900 + year
-        }
+        if year < 70 { 2000 + year } else { 1900 + year }
     } else {
         year
     };
@@ -1671,10 +1709,16 @@ pub(crate) mod tests {
     #[test]
     fn extract_data_maps_bilibili_error_codes() {
         let risk = serde_json::json!({"code": -352, "message": "risk"});
-        assert!(matches!(BiliClient::extract_data(risk), Err(BiliError::RiskControl(_))));
+        assert!(matches!(
+            BiliClient::extract_data(risk),
+            Err(BiliError::RiskControl(_))
+        ));
 
         let blocked = serde_json::json!({"code": -412, "message": "blocked"});
-        assert!(matches!(BiliClient::extract_data(blocked), Err(BiliError::RiskControl(_))));
+        assert!(matches!(
+            BiliClient::extract_data(blocked),
+            Err(BiliError::RiskControl(_))
+        ));
 
         let unauth = serde_json::json!({"code": -101, "message": "not logged in"});
         assert!(matches!(
@@ -1710,7 +1754,10 @@ pub(crate) mod tests {
         // HMAC-SHA256("XgwSnGZ1p", "ts1702204169")
         let sig = ticket_hex_sign(1702204169);
         assert_eq!(sig.len(), 64);
-        assert!(sig.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert!(
+            sig.bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
     }
 
     #[test]
@@ -1726,7 +1773,13 @@ pub(crate) mod tests {
         ]);
 
         let headers = client.stream_headers();
-        assert!(headers.cookie.as_deref().unwrap().contains("SESSDATA=super_secret_sess"));
+        assert!(
+            headers
+                .cookie
+                .as_deref()
+                .unwrap()
+                .contains("SESSDATA=super_secret_sess")
+        );
 
         let headers_dbg = format!("{headers:?}");
         assert!(!headers_dbg.contains("super_secret_sess"));
@@ -1799,8 +1852,7 @@ pub(crate) mod tests {
         assert!(redacted_json.contains(r#""title":"keep""#));
 
         // Escaped quotes inside JSON value and adjacent non-ASCII UTF-8 text.
-        let escaped_and_utf8 =
-            r#"日志：{"SESSDATA":"abc\"def\\ghi","title":"稻香"} 结束 SESSDATA=中文后_secret; 完毕"#;
+        let escaped_and_utf8 = r#"日志：{"SESSDATA":"abc\"def\\ghi","title":"稻香"} 结束 SESSDATA=中文后_secret; 完毕"#;
         let redacted_utf8 = redact_sensitive(escaped_and_utf8);
         assert!(!redacted_utf8.contains("abc"));
         assert!(!redacted_utf8.contains("def"));
@@ -1909,17 +1961,40 @@ pub(crate) mod tests {
 
         let headers = client.stream_headers();
         let cookie = headers.cookie.unwrap();
-        for expected in ["_uuid=", "b_lsid=", "b_nut=", "buvid3=B3_TEST", "buvid4=B4_TEST", "bili_ticket=jwt_ticket", "b_nut_server=1"] {
-            assert!(cookie.contains(expected), "missing {expected} in cookie header");
+        for expected in [
+            "_uuid=",
+            "b_lsid=",
+            "b_nut=",
+            "buvid3=B3_TEST",
+            "buvid4=B4_TEST",
+            "bili_ticket=jwt_ticket",
+            "b_nut_server=1",
+        ] {
+            assert!(
+                cookie.contains(expected),
+                "missing {expected} in cookie header"
+            );
         }
 
         let reqs = recorded.lock().unwrap().clone();
         assert_eq!(reqs.len(), 3);
-        assert!(reqs[0].headers.get("user-agent").unwrap().contains("Firefox/153.0"));
+        assert!(
+            reqs[0]
+                .headers
+                .get("user-agent")
+                .unwrap()
+                .contains("Firefox/153.0")
+        );
         assert!(!reqs[0].headers.contains_key("origin"));
         assert!(reqs[1].headers.contains_key("origin"));
         assert!(reqs[1].request_line.contains("hexsign="));
-        assert!(reqs[2].headers.get("cookie").unwrap().contains("buvid3=B3_TEST"));
+        assert!(
+            reqs[2]
+                .headers
+                .get("cookie")
+                .unwrap()
+                .contains("buvid3=B3_TEST")
+        );
         assert!(client.wbi_keys.read().unwrap().is_some());
     }
 
@@ -1981,7 +2056,10 @@ pub(crate) mod tests {
                 .get_json("/x/web-interface/view", &[("bvid", "BV1xx411c7mD")], false)
                 .await
                 .unwrap();
-            assert_eq!(BiliClient::extract_data(resp).unwrap(), serde_json::json!({"ok": true}));
+            assert_eq!(
+                BiliClient::extract_data(resp).unwrap(),
+                serde_json::json!({"ok": true})
+            );
             assert_eq!(nav_hits.load(Ordering::SeqCst), 1, "mode={mode}");
             assert_eq!(target_hits.load(Ordering::SeqCst), 2, "mode={mode}");
 
@@ -1990,8 +2068,14 @@ pub(crate) mod tests {
                 .iter()
                 .filter(|r| r.request_line.contains("/x/web-interface/view"))
                 .collect();
-            assert!(!target_reqs[0].request_line.contains("w_rid="), "mode={mode}");
-            assert!(target_reqs[1].request_line.contains("w_rid="), "mode={mode}");
+            assert!(
+                !target_reqs[0].request_line.contains("w_rid="),
+                "mode={mode}"
+            );
+            assert!(
+                target_reqs[1].request_line.contains("w_rid="),
+                "mode={mode}"
+            );
         }
     }
 
@@ -2015,7 +2099,10 @@ pub(crate) mod tests {
 
         let reqs = recorded.lock().unwrap().clone();
         assert_eq!(reqs.len(), 1);
-        assert_eq!(reqs[0].headers.get("origin").map(String::as_str), Some(base.as_str()));
+        assert_eq!(
+            reqs[0].headers.get("origin").map(String::as_str),
+            Some(base.as_str())
+        );
         assert_eq!(
             reqs[0].headers.get("content-type").map(String::as_str),
             Some("application/x-www-form-urlencoded")
@@ -2023,7 +2110,13 @@ pub(crate) mod tests {
         assert!(reqs[0].body.contains("rid=42"));
         assert!(reqs[0].body.contains("type=2"));
         assert!(reqs[0].body.contains("csrf=csrf_tok"));
-        assert!(reqs[0].headers.get("cookie").unwrap().contains("SESSDATA=sess_tok"));
+        assert!(
+            reqs[0]
+                .headers
+                .get("cookie")
+                .unwrap()
+                .contains("SESSDATA=sess_tok")
+        );
     }
 
     #[tokio::test]
