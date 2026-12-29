@@ -670,7 +670,7 @@ fn handle_seek(
             Ok(())
         }
         Err(SymphoniaError::IoError(err)) if err.kind() == ErrorKind::Interrupted => Ok(()),
-        Err(SymphoniaError::SeekError(_)) | Err(SymphoniaError::IoError(_)) => {
+        Err(SymphoniaError::SeekError(_)) => {
             // Seeking past the actual end when container duration was missing transitions cleanly to EOS.
             decoder.reset();
             if let Some(rs) = resampler {
@@ -683,6 +683,22 @@ fn handle_seek(
                 *pending_cmd = Some(cmd);
             }
             Ok(())
+        }
+        Err(SymphoniaError::IoError(err)) if err.kind() == ErrorKind::UnexpectedEof => {
+            decoder.reset();
+            if let Some(rs) = resampler {
+                rs.reset();
+            }
+            *at_eos = true;
+            if let SendOutcome::Interrupted(cmd) =
+                send_or_abort(runtime, event_tx, cmd_rx, cancel, DecoderEvent::EndOfStream)
+            {
+                *pending_cmd = Some(cmd);
+            }
+            Ok(())
+        }
+        Err(SymphoniaError::IoError(err)) => {
+            Err(BiliError::Network(format!("seek I/O failed: {err}")))
         }
         Err(err) => Err(BiliError::Playback(format!("seek failed: {err}"))),
     }
@@ -895,5 +911,204 @@ impl PcmResampler {
             sample_rate: self.output_sample_rate,
             position_ms,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use symphonia::core::audio::{
+        AudioBuffer, AudioSpec, Channels, GenericAudioBufferRef, Position,
+    };
+    use symphonia::core::codecs::audio::{AudioCodecParameters, FinalizeResult};
+    use symphonia::core::errors::SeekErrorKind;
+    use symphonia::core::formats::{FORMAT_ID_NULL, FormatInfo, MediaInfo, SeekedTo, Track};
+    use symphonia::core::meta::Metadata;
+    use symphonia::core::packet::{Packet, PacketRef};
+
+    struct StubFormatReader {
+        seek_error: fn() -> SymphoniaError,
+        format_info: FormatInfo,
+        media_info: MediaInfo,
+        tracks: Vec<Track>,
+    }
+
+    impl StubFormatReader {
+        fn new(seek_error: fn() -> SymphoniaError) -> Self {
+            Self {
+                seek_error,
+                format_info: FormatInfo {
+                    format: FORMAT_ID_NULL,
+                    short_name: "stub",
+                    long_name: "stub",
+                },
+                media_info: MediaInfo::default(),
+                tracks: Vec::new(),
+            }
+        }
+    }
+
+    impl FormatReader for StubFormatReader {
+        fn format_info(&self) -> &FormatInfo {
+            &self.format_info
+        }
+
+        fn media_info(&self) -> &MediaInfo {
+            &self.media_info
+        }
+
+        fn metadata(&mut self) -> Metadata<'_> {
+            unimplemented!("not used in handle_seek tests")
+        }
+
+        fn seek(
+            &mut self,
+            _mode: SeekMode,
+            _to: SeekTo,
+        ) -> symphonia::core::errors::Result<SeekedTo> {
+            Err((self.seek_error)())
+        }
+
+        fn tracks(&self) -> &[Track] {
+            &self.tracks
+        }
+
+        fn next_packet(&mut self) -> symphonia::core::errors::Result<Option<Packet>> {
+            Ok(None)
+        }
+
+        fn into_inner<'s>(self: Box<Self>) -> MediaSourceStream<'s>
+        where
+            Self: 's,
+        {
+            unimplemented!("not used in handle_seek tests")
+        }
+    }
+
+    struct StubAudioDecoder {
+        params: AudioCodecParameters,
+        empty_buf: AudioBuffer<f32>,
+    }
+
+    impl StubAudioDecoder {
+        fn new() -> Self {
+            let spec = AudioSpec::new(
+                44_100,
+                Channels::Positioned(Position::FRONT_LEFT | Position::FRONT_RIGHT),
+            );
+            Self {
+                params: AudioCodecParameters::new(),
+                empty_buf: AudioBuffer::new(spec, 0),
+            }
+        }
+    }
+
+    impl AudioDecoder for StubAudioDecoder {
+        fn reset(&mut self) {}
+
+        fn codec_info(&self) -> &symphonia::core::codecs::CodecInfo {
+            unimplemented!("not used in handle_seek tests")
+        }
+
+        fn codec_params(&self) -> &AudioCodecParameters {
+            &self.params
+        }
+
+        fn decode_ref(
+            &mut self,
+            _packet: &PacketRef<'_>,
+        ) -> symphonia::core::errors::Result<GenericAudioBufferRef<'_>> {
+            Ok(GenericAudioBufferRef::F32(&self.empty_buf))
+        }
+
+        fn finalize(&mut self) -> FinalizeResult {
+            FinalizeResult::default()
+        }
+
+        fn last_decoded(&self) -> GenericAudioBufferRef<'_> {
+            GenericAudioBufferRef::F32(&self.empty_buf)
+        }
+    }
+
+    #[test]
+    fn handle_seek_surfaces_network_io_error_instead_of_eos() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (_cmd_tx, mut cmd_rx) = mpsc::channel(4);
+        let (event_tx, mut event_rx) = mpsc::channel(4);
+        let cancel = CancellationToken::new();
+        let mut format = StubFormatReader::new(|| {
+            SymphoniaError::IoError(std::io::Error::other("HTTP 500 for Range bytes=0-4095"))
+        });
+        let mut decoder = StubAudioDecoder::new();
+        let mut pos = 0;
+        let mut at_eos = false;
+        let mut pending = None;
+
+        let err = handle_seek(
+            1_000,
+            None,
+            0,
+            None,
+            &mut format,
+            &mut decoder,
+            None,
+            &mut pos,
+            &mut at_eos,
+            rt.handle(),
+            &event_tx,
+            &mut cmd_rx,
+            &cancel,
+            &mut pending,
+        )
+        .expect_err("non-EOF seek IO error must return Err");
+
+        assert!(matches!(err, BiliError::Network(_)), "got {err:?}");
+        assert!(!at_eos);
+        assert!(event_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn handle_seek_maps_out_of_range_and_unexpected_eof_to_eos() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        for seek_err in [
+            (|| SymphoniaError::SeekError(SeekErrorKind::OutOfRange)) as fn() -> SymphoniaError,
+            || SymphoniaError::IoError(std::io::Error::from(ErrorKind::UnexpectedEof)),
+        ] {
+            let (_cmd_tx, mut cmd_rx) = mpsc::channel(4);
+            let (event_tx, mut event_rx) = mpsc::channel(4);
+            let cancel = CancellationToken::new();
+            let mut format = StubFormatReader::new(seek_err);
+            let mut decoder = StubAudioDecoder::new();
+            let mut pos = 0;
+            let mut at_eos = false;
+            let mut pending = None;
+
+            handle_seek(
+                5_000,
+                None,
+                0,
+                Some(TimeBase::try_from_recip(44_100).unwrap()),
+                &mut format,
+                &mut decoder,
+                None,
+                &mut pos,
+                &mut at_eos,
+                rt.handle(),
+                &event_tx,
+                &mut cmd_rx,
+                &cancel,
+                &mut pending,
+            )
+            .expect("EOF/OutOfRange seek should transition cleanly to EOS");
+
+            assert!(at_eos);
+            assert!(matches!(event_rx.try_recv(), Ok(DecoderEvent::EndOfStream)));
+        }
     }
 }

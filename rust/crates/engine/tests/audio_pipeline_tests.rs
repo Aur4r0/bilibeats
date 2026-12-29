@@ -40,12 +40,21 @@ struct MockServerState {
     recorded_headers: Arc<Mutex<Vec<String>>>,
     delay_ms: u64,
     hold_forever: Arc<AtomicBool>,
+    ignore_range: bool,
+    oversized_206: bool,
+    fail_range_start_ge: Option<(u64, u16)>,
+    hold_range_start_ge: Option<u64>,
+    stream_chunk_size: Option<usize>,
 }
 
 impl MockServerState {
     fn new(payload: &'static [u8], content_type: &'static str) -> Self {
+        Self::from_vec(payload.to_vec(), content_type)
+    }
+
+    fn from_vec(payload: Vec<u8>, content_type: &'static str) -> Self {
         Self {
-            payload: Arc::new(payload.to_vec()),
+            payload: Arc::new(payload),
             content_type,
             fail_503_count: Arc::new(AtomicUsize::new(0)),
             request_count: Arc::new(AtomicUsize::new(0)),
@@ -53,6 +62,11 @@ impl MockServerState {
             recorded_headers: Arc::new(Mutex::new(Vec::new())),
             delay_ms: 0,
             hold_forever: Arc::new(AtomicBool::new(false)),
+            ignore_range: false,
+            oversized_206: false,
+            fail_range_start_ge: None,
+            hold_range_start_ge: None,
+            stream_chunk_size: None,
         }
     }
 }
@@ -118,9 +132,26 @@ async fn handle_mock_conn(mut stream: TcpStream, state: MockServerState) -> std:
     }
 
     let total = state.payload.len();
-    if let Some(range) = range_hdr.as_deref().and_then(|r| r.strip_prefix("bytes=")) {
+    if !state.ignore_range
+        && let Some(range) = range_hdr.as_deref().and_then(|r| r.strip_prefix("bytes="))
+    {
         let (start_s, end_s) = range.split_once('-').unwrap_or(("0", ""));
         let start = start_s.parse::<usize>().unwrap_or(0);
+        if let Some(hold_start) = state.hold_range_start_ge
+            && (start as u64) >= hold_start
+        {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            return Ok(());
+        }
+        if let Some((fail_start, status)) = state.fail_range_start_ge
+            && (start as u64) >= fail_start
+        {
+            let resp = format!(
+                "HTTP/1.1 {status} Error\r\nContent-Length: 5\r\nConnection: close\r\n\r\nerror"
+            );
+            stream.write_all(resp.as_bytes()).await?;
+            return stream.flush().await;
+        }
         if start >= total {
             let resp = format!(
                 "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -128,7 +159,7 @@ async fn handle_mock_conn(mut stream: TcpStream, state: MockServerState) -> std:
             stream.write_all(resp.as_bytes()).await?;
             return stream.flush().await;
         }
-        let end = if end_s.is_empty() {
+        let end = if state.oversized_206 || end_s.is_empty() {
             total - 1
         } else {
             end_s.parse::<usize>().unwrap_or(total - 1).min(total - 1)
@@ -144,11 +175,17 @@ async fn handle_mock_conn(mut stream: TcpStream, state: MockServerState) -> std:
         stream.flush().await
     } else {
         let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nAccept-Ranges: bytes\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nAccept-Ranges: none\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n",
             state.content_type
         );
         stream.write_all(header.as_bytes()).await?;
-        stream.write_all(&state.payload).await?;
+        if let Some(chunk_sz) = state.stream_chunk_size {
+            for chunk in state.payload.chunks(chunk_sz.max(1)) {
+                stream.write_all(chunk).await?;
+            }
+        } else {
+            stream.write_all(&state.payload).await?;
+        }
         stream.flush().await
     }
 }
@@ -507,6 +544,153 @@ async fn decoder_rejects_flv_payload_with_unsupported_legacy_format() {
     }
     handle2.join().await;
     server.abort();
+}
+
+#[tokio::test]
+async fn http_range_source_streams_large_200_ok_without_redownload_or_unbounded_cache() {
+    let payload: Vec<u8> = (0..2_097_152usize).map(|i| (i % 251) as u8).collect();
+    let mut state = MockServerState::from_vec(payload.clone(), "audio/mp4");
+    state.ignore_range = true;
+    state.stream_chunk_size = Some(4096);
+    let (url, server) = spawn_mock_range_server(state.clone()).await;
+
+    let cancel = CancellationToken::new();
+    let cfg = HttpRangeSourceConfig::new(url, test_headers(), cancel)
+        .with_cache_limits(4096, 512 * 1024)
+        .with_retry_delays(vec![Duration::from_millis(20)]);
+
+    let mut src = tokio::task::spawn_blocking(move || HttpRangeSource::connect(cfg))
+        .await
+        .unwrap()
+        .expect("200 OK fallback should connect");
+
+    assert!(!src.is_seekable());
+    assert_eq!(src.byte_len(), Some(payload.len() as u64));
+
+    let expected_len = payload.len();
+    let (received, max_cached, backward_err) = tokio::task::spawn_blocking(move || {
+        let mut received = Vec::with_capacity(expected_len);
+        let mut buf = [0u8; 4096];
+        let mut max_cached = src.cached_bytes();
+        loop {
+            let n = src.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            received.extend_from_slice(&buf[..n]);
+            max_cached = max_cached.max(src.cached_bytes());
+        }
+        src.seek(SeekFrom::Start(0)).unwrap();
+        let backward_err = src.read(&mut buf);
+        (received, max_cached, backward_err)
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(received.len(), payload.len());
+    assert_eq!(received, payload);
+    assert!(
+        max_cached <= 512 * 1024,
+        "200 OK stream cache exceeded cap: {max_cached}"
+    );
+    assert_eq!(
+        state.request_count.load(Ordering::SeqCst),
+        1,
+        "200 OK stream must not re-download"
+    );
+    assert!(backward_err.is_err(), "backward seek on 200 OK must error");
+    server.abort();
+
+    // Also verify oversized 206 Partial Content is sliced cleanly rather than dropped to EOF.
+    let mut oversized = MockServerState::new(AAC_FRAG_M4S, "audio/mp4");
+    oversized.oversized_206 = true;
+    let (ov_url, ov_server) = spawn_mock_range_server(oversized).await;
+    let cfg_ov = HttpRangeSourceConfig::new(ov_url, test_headers(), CancellationToken::new())
+        .with_cache_limits(4096, 8192)
+        .with_retry_delays(vec![Duration::from_millis(20)]);
+    let mut ov_src = tokio::task::spawn_blocking(move || HttpRangeSource::connect(cfg_ov))
+        .await
+        .unwrap()
+        .expect("oversized 206 probe should succeed");
+    let (ov_bytes, ov_cached) = tokio::task::spawn_blocking(move || {
+        let mut out = vec![0u8; AAC_FRAG_M4S.len()];
+        ov_src.read_exact(&mut out).unwrap();
+        (out, ov_src.cached_bytes())
+    })
+    .await
+    .unwrap();
+    assert_eq!(&ov_bytes[..], AAC_FRAG_M4S);
+    assert!(
+        ov_cached <= 8192,
+        "oversized 206 cache exceeded cap: {ov_cached}"
+    );
+    ov_server.abort();
+}
+
+#[tokio::test]
+async fn http_range_source_updates_network_state_on_mid_stream_error_and_cancel() {
+    // Part A: mid-stream fatal 403 transitions network_state_tx to Exhausted.
+    let mut state_403 = MockServerState::new(AAC_FRAG_M4S, "audio/mp4");
+    state_403.fail_range_start_ge = Some((8192, 403));
+    let (url_403, srv_403) = spawn_mock_range_server(state_403).await;
+    let (tx_403, rx_403) = tokio::sync::watch::channel(NetworkState::Disconnected);
+    let cfg_403 = HttpRangeSourceConfig::new(url_403, test_headers(), CancellationToken::new())
+        .with_cache_limits(4096, 8192)
+        .with_retry_delays(vec![Duration::from_millis(20)])
+        .with_network_state_tx(tx_403);
+    let mut src_403 = tokio::task::spawn_blocking(move || HttpRangeSource::connect(cfg_403))
+        .await
+        .unwrap()
+        .expect("initial probe should succeed");
+    assert_eq!(*rx_403.borrow(), NetworkState::Streaming);
+    let err_403 = tokio::task::spawn_blocking(move || {
+        src_403.seek(SeekFrom::Start(8192)).unwrap();
+        let mut buf = [0u8; 1024];
+        src_403.read(&mut buf)
+    })
+    .await
+    .unwrap();
+    assert!(err_403.is_err(), "mid-stream 403 must fail");
+    assert_eq!(*rx_403.borrow(), NetworkState::Exhausted);
+    srv_403.abort();
+
+    // Part B: mid-stream cancel transitions network_state_tx to Disconnected.
+    let mut state_hold = MockServerState::new(AAC_FRAG_M4S, "audio/mp4");
+    state_hold.hold_range_start_ge = Some(8192);
+    let (url_hold, srv_hold) = spawn_mock_range_server(state_hold).await;
+    let (tx_hold, rx_hold) = tokio::sync::watch::channel(NetworkState::Disconnected);
+    let cancel = CancellationToken::new();
+    let cfg_hold = HttpRangeSourceConfig::new(url_hold, test_headers(), cancel.clone())
+        .with_cache_limits(4096, 8192)
+        .with_retry_delays(vec![Duration::from_secs(1), Duration::from_secs(3)])
+        .with_network_state_tx(tx_hold);
+    let mut src_hold = tokio::task::spawn_blocking(move || HttpRangeSource::connect(cfg_hold))
+        .await
+        .unwrap()
+        .expect("initial probe should succeed");
+    assert_eq!(*rx_hold.borrow(), NetworkState::Streaming);
+
+    let trigger = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        trigger.cancel();
+    });
+    let started = Instant::now();
+    let err_cancel = tokio::task::spawn_blocking(move || {
+        src_hold.seek(SeekFrom::Start(8192)).unwrap();
+        let mut buf = [0u8; 1024];
+        src_hold.read(&mut buf)
+    })
+    .await
+    .unwrap();
+    assert!(err_cancel.is_err(), "mid-stream cancel must fail");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "mid-stream cancel took too long: {:?}",
+        started.elapsed()
+    );
+    assert_eq!(*rx_hold.borrow(), NetworkState::Disconnected);
+    srv_hold.abort();
 }
 
 #[tokio::test]

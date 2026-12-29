@@ -106,7 +106,22 @@ pub struct HttpRangeSource {
     blocks: HashMap<u64, Vec<u8>>,
     block_order: VecDeque<u64>,
     cached_block_bytes: usize,
+    full_stream: Option<FullResponseStream>,
     network_state_tx: Option<watch::Sender<NetworkState>>,
+}
+
+struct FullResponseStream {
+    response: reqwest::Response,
+    leftover: Vec<u8>,
+    leftover_offset: usize,
+    next_pos: u64,
+    eof: bool,
+}
+
+impl FullResponseStream {
+    fn buffered_bytes(&self) -> usize {
+        self.leftover.len().saturating_sub(self.leftover_offset)
+    }
 }
 
 impl HttpRangeSource {
@@ -140,7 +155,6 @@ impl HttpRangeSource {
 
         let client = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
             .build()
             .map_err(|err| {
                 BiliError::Network(format!(
@@ -169,6 +183,7 @@ impl HttpRangeSource {
             blocks: HashMap::new(),
             block_order: VecDeque::new(),
             cached_block_bytes: 0,
+            full_stream: None,
             network_state_tx: config.network_state_tx,
         };
 
@@ -176,9 +191,15 @@ impl HttpRangeSource {
         Ok(source)
     }
 
-    /// Total bytes currently held in the probe prefix plus sliding block cache.
+    /// Total bytes currently held in the probe prefix, sliding block cache, and any
+    /// active non-range sequential response buffer.
     pub fn cached_bytes(&self) -> usize {
-        self.probe_prefix.len() + self.cached_block_bytes
+        self.probe_prefix.len()
+            + self.cached_block_bytes
+            + self
+                .full_stream
+                .as_ref()
+                .map_or(0, FullResponseStream::buffered_bytes)
     }
 
     fn set_network_state(&self, state: NetworkState) {
@@ -209,10 +230,19 @@ impl HttpRangeSource {
                 self.set_network_state(NetworkState::Streaming);
                 Ok(())
             }
-            RangeFetch::Full { bytes, total_len } => {
-                self.total_len = total_len.or(Some(bytes.len() as u64));
+            RangeFetch::Full {
+                response,
+                total_len,
+            } => {
+                self.total_len = total_len;
                 self.seekable = false;
-                self.store_probe_bytes(bytes);
+                self.full_stream = Some(FullResponseStream {
+                    response,
+                    leftover: Vec::new(),
+                    leftover_offset: 0,
+                    next_pos: 0,
+                    eof: false,
+                });
                 self.set_network_state(NetworkState::Streaming);
                 Ok(())
             }
@@ -274,6 +304,11 @@ impl HttpRangeSource {
     }
 
     fn fetch_block(&mut self, block_idx: u64) -> io::Result<()> {
+        if self.cancel.is_cancelled() {
+            self.set_network_state(NetworkState::Disconnected);
+            return Err(cancelled_io_error());
+        }
+
         let start = block_idx.saturating_mul(self.block_size as u64);
         let mut end = start
             .saturating_add(self.block_size as u64)
@@ -297,19 +332,13 @@ impl HttpRangeSource {
                 self.insert_block(block_idx, bytes);
                 Ok(())
             }
-            RangeFetch::Full { bytes, total_len } => {
-                if self.total_len.is_none() {
-                    self.total_len = total_len;
-                }
-                let start_usize = usize::try_from(start).unwrap_or(bytes.len());
-                if start_usize < bytes.len() {
-                    let end_usize = usize::try_from(end.saturating_add(1))
-                        .unwrap_or(bytes.len())
-                        .min(bytes.len());
-                    self.insert_block(block_idx, bytes[start_usize..end_usize].to_vec());
-                }
-                self.set_network_state(NetworkState::Streaming);
-                Ok(())
+            RangeFetch::Full { .. } => {
+                // Server unexpectedly ignored Range mid-stream; avoid O(N^2) full-body re-downloads.
+                self.set_network_state(NetworkState::Exhausted);
+                Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "server ignored HTTP Range header mid-stream",
+                ))
             }
             RangeFetch::OutOfRange { total_len } => {
                 if let Some(total) = total_len {
@@ -320,12 +349,135 @@ impl HttpRangeSource {
         }
     }
 
+    fn read_from_full_stream(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let Some(mut stream) = self.full_stream.take() else {
+            return Ok(0);
+        };
+
+        let result = (|| -> io::Result<usize> {
+            if self.position < stream.next_pos {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "cannot seek backward on non-range HTTP 200 stream",
+                ));
+            }
+
+            // Skip forward sequentially if caller seeked ahead, without retaining skipped bytes.
+            while self.position > stream.next_pos {
+                let skip_remaining = (self.position - stream.next_pos) as usize;
+                let buffered = stream.buffered_bytes();
+                if buffered > 0 {
+                    let drop_n = buffered.min(skip_remaining);
+                    stream.leftover_offset += drop_n;
+                    stream.next_pos += drop_n as u64;
+                    if stream.leftover_offset >= stream.leftover.len() {
+                        stream.leftover.clear();
+                        stream.leftover_offset = 0;
+                    }
+                    continue;
+                }
+                if stream.eof {
+                    return Ok(0);
+                }
+                match self.next_full_chunk(&mut stream)? {
+                    Some(chunk) => {
+                        let drop_n = chunk.len().min(skip_remaining);
+                        stream.next_pos += drop_n as u64;
+                        if drop_n < chunk.len() {
+                            stream.leftover = chunk[drop_n..].to_vec();
+                            stream.leftover_offset = 0;
+                        }
+                    }
+                    None => {
+                        stream.eof = true;
+                        return Ok(0);
+                    }
+                }
+            }
+
+            if stream.buffered_bytes() > 0 {
+                let avail = stream.buffered_bytes();
+                let to_copy = avail.min(buf.len());
+                let start = stream.leftover_offset;
+                buf[..to_copy].copy_from_slice(&stream.leftover[start..start + to_copy]);
+                stream.leftover_offset += to_copy;
+                stream.next_pos += to_copy as u64;
+                self.position += to_copy as u64;
+                if stream.leftover_offset >= stream.leftover.len() {
+                    stream.leftover.clear();
+                    stream.leftover_offset = 0;
+                }
+                return Ok(to_copy);
+            }
+
+            if stream.eof {
+                return Ok(0);
+            }
+
+            match self.next_full_chunk(&mut stream)? {
+                Some(chunk) => {
+                    let to_copy = chunk.len().min(buf.len());
+                    buf[..to_copy].copy_from_slice(&chunk[..to_copy]);
+                    if to_copy < chunk.len() {
+                        stream.leftover = chunk[to_copy..].to_vec();
+                        stream.leftover_offset = 0;
+                    }
+                    stream.next_pos += to_copy as u64;
+                    self.position += to_copy as u64;
+                    self.set_network_state(NetworkState::Streaming);
+                    Ok(to_copy)
+                }
+                None => {
+                    stream.eof = true;
+                    Ok(0)
+                }
+            }
+        })();
+
+        self.full_stream = Some(stream);
+        result
+    }
+
+    fn next_full_chunk(&self, stream: &mut FullResponseStream) -> io::Result<Option<Vec<u8>>> {
+        let cancel = &self.cancel;
+        let res = self.runtime.block_on(async {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => Err(FetchAttemptError::Cancelled),
+                chunk = tokio::time::timeout(REQUEST_TIMEOUT, stream.response.chunk()) => {
+                    match chunk {
+                        Ok(Ok(opt)) => Ok(opt.map(|b| b.to_vec())),
+                        Ok(Err(err)) => Err(FetchAttemptError::Transient(BiliError::Network(format!(
+                            "HTTP 200 stream read failed: {}",
+                            redact_sensitive(&err.without_url().to_string())
+                        )))),
+                        Err(_) => Err(FetchAttemptError::Transient(BiliError::Network(
+                            "HTTP 200 stream read timed out".into(),
+                        ))),
+                    }
+                }
+            }
+        });
+        match res {
+            Ok(opt) => Ok(opt),
+            Err(FetchAttemptError::Cancelled) => {
+                self.set_network_state(NetworkState::Disconnected);
+                Err(cancelled_io_error())
+            }
+            Err(FetchAttemptError::Transient(err)) | Err(FetchAttemptError::Fatal(err)) => {
+                self.set_network_state(NetworkState::Exhausted);
+                Err(bili_err_to_io(err))
+            }
+        }
+    }
+
     fn fetch_range_with_retry(&mut self, start: u64, end: u64) -> Result<RangeFetch> {
         let max_retries = self.retry_delays.len();
         let mut last_err: Option<BiliError> = None;
 
         for attempt in 0..=max_retries {
             if self.cancel.is_cancelled() {
+                self.set_network_state(NetworkState::Disconnected);
                 return Err(cancelled_bili_error());
             }
 
@@ -336,7 +488,10 @@ impl HttpRangeSource {
 
             match attempt_res {
                 Ok(fetch) => return Ok(fetch),
-                Err(FetchAttemptError::Cancelled) => return Err(cancelled_bili_error()),
+                Err(FetchAttemptError::Cancelled) => {
+                    self.set_network_state(NetworkState::Disconnected);
+                    return Err(cancelled_bili_error());
+                }
                 Err(FetchAttemptError::Fatal(err)) => {
                     // Rotate to a backup CDN once per attempt budget on non-transient node failures.
                     if self.urls.len() > 1 && attempt < max_retries {
@@ -349,6 +504,7 @@ impl HttpRangeSource {
                         last_err = Some(err);
                         continue;
                     }
+                    self.set_network_state(NetworkState::Exhausted);
                     return Err(err);
                 }
                 Err(FetchAttemptError::Transient(err)) => {
@@ -375,6 +531,7 @@ impl HttpRangeSource {
                         }
                     });
                     if cancelled {
+                        self.set_network_state(NetworkState::Disconnected);
                         return Err(cancelled_bili_error());
                     }
                 }
@@ -413,12 +570,20 @@ impl HttpRangeSource {
         let response = tokio::select! {
             biased;
             _ = self.cancel.cancelled() => return Err(FetchAttemptError::Cancelled),
-            res = req.send() => res.map_err(|err| {
-                FetchAttemptError::Transient(BiliError::Network(format!(
-                    "HTTP Range request failed: {}",
-                    redact_sensitive(&err.without_url().to_string())
-                )))
-            })?,
+            res = tokio::time::timeout(REQUEST_TIMEOUT, req.send()) => match res {
+                Ok(Ok(resp)) => resp,
+                Ok(Err(err)) => {
+                    return Err(FetchAttemptError::Transient(BiliError::Network(format!(
+                        "HTTP Range request failed: {}",
+                        redact_sensitive(&err.without_url().to_string())
+                    ))));
+                }
+                Err(_) => {
+                    return Err(FetchAttemptError::Transient(BiliError::Network(
+                        "HTTP Range request timed out".into(),
+                    )));
+                }
+            },
         };
 
         let status = response.status();
@@ -456,29 +621,54 @@ impl HttpRangeSource {
             .and_then(|v| v.to_str().ok())
             .and_then(|s| s.trim().parse::<u64>().ok());
 
-        let bytes = tokio::select! {
-            biased;
-            _ = self.cancel.cancelled() => return Err(FetchAttemptError::Cancelled),
-            res = response.bytes() => res.map_err(|err| {
-                FetchAttemptError::Transient(BiliError::Network(format!(
-                    "HTTP Range body read failed: {}",
-                    redact_sensitive(&err.without_url().to_string())
-                )))
-            })?,
-        };
-
         if status == StatusCode::PARTIAL_CONTENT {
+            let requested_len = end.saturating_sub(start).saturating_add(1);
+            let max_body_bytes = requested_len.min(self.max_cache_bytes as u64) as usize;
+            let bytes = self.read_bounded_body(response, max_body_bytes).await?;
             let total_len = content_range.and_then(|r| r.total_len);
-            Ok(RangeFetch::Partial {
-                bytes: bytes.to_vec(),
-                total_len,
-            })
+            Ok(RangeFetch::Partial { bytes, total_len })
         } else {
             Ok(RangeFetch::Full {
-                bytes: bytes.to_vec(),
+                response,
                 total_len: content_length,
             })
         }
+    }
+
+    async fn read_bounded_body(
+        &self,
+        mut response: reqwest::Response,
+        max_bytes: usize,
+    ) -> std::result::Result<Vec<u8>, FetchAttemptError> {
+        let mut out = Vec::with_capacity(max_bytes.min(64 * 1024));
+        while out.len() < max_bytes {
+            let chunk = tokio::select! {
+                biased;
+                _ = self.cancel.cancelled() => return Err(FetchAttemptError::Cancelled),
+                res = tokio::time::timeout(REQUEST_TIMEOUT, response.chunk()) => match res {
+                    Ok(Ok(Some(c))) => c,
+                    Ok(Ok(None)) => break,
+                    Ok(Err(err)) => {
+                        return Err(FetchAttemptError::Transient(BiliError::Network(format!(
+                            "HTTP Range body read failed: {}",
+                            redact_sensitive(&err.without_url().to_string())
+                        ))));
+                    }
+                    Err(_) => {
+                        return Err(FetchAttemptError::Transient(BiliError::Network(
+                            "HTTP Range body read timed out".into(),
+                        )));
+                    }
+                },
+            };
+            let remaining = max_bytes - out.len();
+            let take = chunk.len().min(remaining);
+            out.extend_from_slice(&chunk[..take]);
+            if take < chunk.len() {
+                break;
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -488,12 +678,17 @@ impl Read for HttpRangeSource {
             return Ok(0);
         }
         if self.cancel.is_cancelled() {
+            self.set_network_state(NetworkState::Disconnected);
             return Err(cancelled_io_error());
         }
         if let Some(total) = self.total_len
             && self.position >= total
         {
             return Ok(0);
+        }
+
+        if self.full_stream.is_some() {
+            return self.read_from_full_stream(buf);
         }
 
         // Fast path: serve from cached initial probe prefix (zero network round-trip).
@@ -531,6 +726,7 @@ impl Read for HttpRangeSource {
 impl Seek for HttpRangeSource {
     fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
         if self.cancel.is_cancelled() {
+            self.set_network_state(NetworkState::Disconnected);
             return Err(cancelled_io_error());
         }
         let next: i128 = match pos {
@@ -590,7 +786,7 @@ enum RangeFetch {
         total_len: Option<u64>,
     },
     Full {
-        bytes: Vec<u8>,
+        response: reqwest::Response,
         total_len: Option<u64>,
     },
     OutOfRange {
