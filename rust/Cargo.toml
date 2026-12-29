@@ -14,6 +14,7 @@ license = "MIT"
 [workspace.dependencies]
 aes-gcm = "0.10"
 async-trait = "0.1"
+cpal = "0.18.2"
 dirs = "6"
 getrandom = "0.2"
 hkdf = "0.12"
@@ -22,6 +23,7 @@ md-5 = "0.10"
 oo7 = { version = "0.6", default-features = false, features = ["native_crypto", "tokio"] }
 rand_core = { version = "0.6", default-features = false, features = ["getrandom"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+ringbuf = "0.6.1"
 rsa = { version = "0.9", default-features = false, features = ["sha2", "pem"] }
 rubato = "5.2"
 rusqlite = { version = "0.32", features = ["bundled"] }

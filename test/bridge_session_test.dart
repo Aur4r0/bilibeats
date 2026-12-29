@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:bilibeats/core/bridge/api.dart';
 import 'package:bilibeats/core/bridge/bridge_session.dart';
 import 'package:bilibeats/core/bridge/frb_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +31,27 @@ class _CountingRustLibApi implements RustLibApi {
     subscribeCalls++;
     return controller.stream;
   }
+
+  @override
+  Future<void> crateApiPlayBvid({required String bvid}) async {}
+
+  @override
+  Future<void> crateApiSeekMs({required BigInt positionMs}) async {}
+
+  @override
+  Future<void> crateApiSetVolume({required double volume}) async {}
+
+  @override
+  Future<void> crateApiStopPlayback() async {}
+
+  @override
+  Future<void> crateApiTogglePause() async {}
+
+  @override
+  Stream<PlaybackClockAnchor> crateApiSubscribeClock() => const Stream.empty();
+
+  @override
+  Stream<EngineStates> crateApiSubscribeStates() => const Stream.empty();
 }
 
 void main() {

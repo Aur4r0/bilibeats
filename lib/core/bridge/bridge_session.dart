@@ -6,11 +6,7 @@ import 'frb_generated.dart';
 /// Manages the FRB v2 runtime lifecycle and tracks active Rust event streams
 /// so every subscription is cancelled deterministically on teardown.
 class BridgeSession {
-  BridgeSession({
-    this.manageRuntime = true,
-    this._onInit,
-    this._onDispose,
-  });
+  BridgeSession({this.manageRuntime = true, this._onInit, this._onDispose});
 
   final bool manageRuntime;
   final Future<void> Function()? _onInit;
@@ -64,6 +60,46 @@ class BridgeSession {
     return bridge_api.ping(input: input);
   }
 
+  Future<void> playBvid(String bvid) async {
+    await ensureInitialized();
+    if (_disposed) {
+      throw StateError('BridgeSession has already been disposed');
+    }
+    return bridge_api.playBvid(bvid: bvid);
+  }
+
+  Future<void> togglePause() async {
+    await ensureInitialized();
+    if (_disposed) {
+      throw StateError('BridgeSession has already been disposed');
+    }
+    return bridge_api.togglePause();
+  }
+
+  Future<void> seekMs(int positionMs) async {
+    await ensureInitialized();
+    if (_disposed) {
+      throw StateError('BridgeSession has already been disposed');
+    }
+    return bridge_api.seekMs(positionMs: BigInt.from(positionMs));
+  }
+
+  Future<void> setVolume(double volume) async {
+    await ensureInitialized();
+    if (_disposed) {
+      throw StateError('BridgeSession has already been disposed');
+    }
+    return bridge_api.setVolume(volume: volume);
+  }
+
+  Future<void> stopPlayback() async {
+    await ensureInitialized();
+    if (_disposed) {
+      throw StateError('BridgeSession has already been disposed');
+    }
+    return bridge_api.stopPlayback();
+  }
+
   /// Registers any stream subscription so [cancelAllSubscriptions] and
   /// [dispose] will cancel it cleanly.
   StreamSubscription<T> trackSubscription<T>(
@@ -77,7 +113,9 @@ class BridgeSession {
     return subscription;
   }
 
-  Future<void> untrackAndCancel(StreamSubscription<Object?>? subscription) async {
+  Future<void> untrackAndCancel(
+    StreamSubscription<Object?>? subscription,
+  ) async {
     if (subscription == null) {
       return;
     }
@@ -85,8 +123,9 @@ class BridgeSession {
     await subscription.cancel();
   }
 
-  Future<StreamSubscription<BigInt>> subscribeHeartbeat({
-    required void Function(BigInt sequence) onData,
+  Future<StreamSubscription<T>> _subscribe<T>({
+    required Stream<T> Function() openStream,
+    required void Function(T event) onData,
     void Function(Object error, StackTrace stackTrace)? onError,
     void Function()? onDone,
   }) async {
@@ -94,8 +133,8 @@ class BridgeSession {
     if (_disposed) {
       throw StateError('BridgeSession has already been disposed');
     }
-    late final StreamSubscription<BigInt> subscription;
-    subscription = bridge_api.subscribeHeartbeat().listen(
+    late final StreamSubscription<T> subscription;
+    subscription = openStream().listen(
       onData,
       onError: onError,
       onDone: () {
@@ -105,6 +144,45 @@ class BridgeSession {
       cancelOnError: false,
     );
     return trackSubscription(subscription);
+  }
+
+  Future<StreamSubscription<BigInt>> subscribeHeartbeat({
+    required void Function(BigInt sequence) onData,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    void Function()? onDone,
+  }) {
+    return _subscribe(
+      openStream: bridge_api.subscribeHeartbeat,
+      onData: onData,
+      onError: onError,
+      onDone: onDone,
+    );
+  }
+
+  Future<StreamSubscription<bridge_api.PlaybackClockAnchor>> subscribeClock({
+    required void Function(bridge_api.PlaybackClockAnchor anchor) onData,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    void Function()? onDone,
+  }) {
+    return _subscribe(
+      openStream: bridge_api.subscribeClock,
+      onData: onData,
+      onError: onError,
+      onDone: onDone,
+    );
+  }
+
+  Future<StreamSubscription<bridge_api.EngineStates>> subscribeStates({
+    required void Function(bridge_api.EngineStates state) onData,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    void Function()? onDone,
+  }) {
+    return _subscribe(
+      openStream: bridge_api.subscribeStates,
+      onData: onData,
+      onError: onError,
+      onDone: onDone,
+    );
   }
 
   Future<void> cancelAllSubscriptions() async {

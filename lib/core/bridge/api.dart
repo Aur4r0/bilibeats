@@ -7,6 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These functions are ignored because they are not marked as `pub`: `get_or_init_controller`, `map_bili_error`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `guarded_call`, `run_heartbeat_loop`
 
@@ -15,6 +16,25 @@ Future<String> ping({required String input}) =>
 
 Stream<BigInt> subscribeHeartbeat() =>
     RustLib.instance.api.crateApiSubscribeHeartbeat();
+
+Future<void> playBvid({required String bvid}) =>
+    RustLib.instance.api.crateApiPlayBvid(bvid: bvid);
+
+Future<void> togglePause() => RustLib.instance.api.crateApiTogglePause();
+
+Future<void> seekMs({required BigInt positionMs}) =>
+    RustLib.instance.api.crateApiSeekMs(positionMs: positionMs);
+
+Future<void> setVolume({required double volume}) =>
+    RustLib.instance.api.crateApiSetVolume(volume: volume);
+
+Future<void> stopPlayback() => RustLib.instance.api.crateApiStopPlayback();
+
+Stream<PlaybackClockAnchor> subscribeClock() =>
+    RustLib.instance.api.crateApiSubscribeClock();
+
+Stream<EngineStates> subscribeStates() =>
+    RustLib.instance.api.crateApiSubscribeStates();
 
 class BridgeError implements FrbException {
   final String code;
@@ -32,4 +52,85 @@ class BridgeError implements FrbException {
           runtimeType == other.runtimeType &&
           code == other.code &&
           message == other.message;
+}
+
+class EngineStates {
+  final PlaybackState playback;
+  final NetworkState network;
+  final OutputDeviceState outputDevice;
+
+  const EngineStates({
+    required this.playback,
+    required this.network,
+    required this.outputDevice,
+  });
+
+  @override
+  int get hashCode =>
+      playback.hashCode ^ network.hashCode ^ outputDevice.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EngineStates &&
+          runtimeType == other.runtimeType &&
+          playback == other.playback &&
+          network == other.network &&
+          outputDevice == other.outputDevice;
+}
+
+enum NetworkState { disconnected, connecting, streaming, retrying, exhausted }
+
+enum OutputDeviceState {
+  uninitialized,
+  ready,
+  switching,
+  unavailable,
+  recovering,
+}
+
+class PlaybackClockAnchor {
+  final BigInt positionMs;
+  final BigInt? durationMs;
+  final BigInt monotonicAnchorMs;
+  final bool isPlaying;
+  final double playbackRate;
+
+  const PlaybackClockAnchor({
+    required this.positionMs,
+    this.durationMs,
+    required this.monotonicAnchorMs,
+    required this.isPlaying,
+    required this.playbackRate,
+  });
+
+  @override
+  int get hashCode =>
+      positionMs.hashCode ^
+      durationMs.hashCode ^
+      monotonicAnchorMs.hashCode ^
+      isPlaying.hashCode ^
+      playbackRate.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlaybackClockAnchor &&
+          runtimeType == other.runtimeType &&
+          positionMs == other.positionMs &&
+          durationMs == other.durationMs &&
+          monotonicAnchorMs == other.monotonicAnchorMs &&
+          isPlaying == other.isPlaying &&
+          playbackRate == other.playbackRate;
+}
+
+enum PlaybackState {
+  idle,
+  loading,
+  buffering,
+  playing,
+  paused,
+  seeking,
+  recovering,
+  failed,
 }

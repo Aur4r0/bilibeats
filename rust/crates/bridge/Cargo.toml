@@ -8,6 +8,8 @@ license.workspace = true
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [dependencies]
+bilibeats-core = { path = "../core" }
+bilibeats-engine = { path = "../engine" }
 flutter_rust_bridge = "=2.13.0"
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "sync", "time"] }
 
