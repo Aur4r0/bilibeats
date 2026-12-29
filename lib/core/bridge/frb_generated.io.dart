@@ -25,13 +25,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  RustStreamSink<AuthStatus> dco_decode_StreamSink_auth_status_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<EngineStates> dco_decode_StreamSink_engine_states_Sse(
     dynamic raw,
   );
 
   @protected
+  RustStreamSink<LyricsDocument?>
+  dco_decode_StreamSink_opt_box_autoadd_lyrics_document_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<PlaybackClockAnchor>
   dco_decode_StreamSink_playback_clock_anchor_Sse(dynamic raw);
+
+  @protected
+  RustStreamSink<QueueSnapshot> dco_decode_StreamSink_queue_snapshot_Sse(
+    dynamic raw,
+  );
+
+  @protected
+  RustStreamSink<ToastEvent> dco_decode_StreamSink_toast_event_Sse(dynamic raw);
 
   @protected
   RustStreamSink<BigInt> dco_decode_StreamSink_u_64_Sse(dynamic raw);
@@ -40,13 +55,40 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  AppPreferences dco_decode_app_preferences(dynamic raw);
+
+  @protected
+  Artist dco_decode_artist(dynamic raw);
+
+  @protected
+  AudioQuality dco_decode_audio_quality(dynamic raw);
+
+  @protected
+  AuthStatus dco_decode_auth_status(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
+
+  @protected
+  AppPreferences dco_decode_box_autoadd_app_preferences(dynamic raw);
+
+  @protected
+  LyricsDocument dco_decode_box_autoadd_lyrics_document(dynamic raw);
+
+  @protected
+  Track dco_decode_box_autoadd_track(dynamic raw);
 
   @protected
   BigInt dco_decode_box_autoadd_u_64(dynamic raw);
 
   @protected
+  BigInt dco_decode_box_autoadd_usize(dynamic raw);
+
+  @protected
   BridgeError dco_decode_bridge_error(dynamic raw);
+
+  @protected
+  BvidLookupResult dco_decode_bvid_lookup_result(dynamic raw);
 
   @protected
   EngineStates dco_decode_engine_states(dynamic raw);
@@ -58,22 +100,88 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_i_32(dynamic raw);
 
   @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
+  List<LyricLine> dco_decode_list_lyric_line(dynamic raw);
+
+  @protected
+  List<LyricWord> dco_decode_list_lyric_word(dynamic raw);
+
+  @protected
+  List<PageInfo> dco_decode_list_page_info(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<Track> dco_decode_list_track(dynamic raw);
+
+  @protected
+  LyricLine dco_decode_lyric_line(dynamic raw);
+
+  @protected
+  LyricWord dco_decode_lyric_word(dynamic raw);
+
+  @protected
+  LyricsDocument dco_decode_lyrics_document(dynamic raw);
 
   @protected
   NetworkState dco_decode_network_state(dynamic raw);
 
   @protected
+  String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  LyricsDocument? dco_decode_opt_box_autoadd_lyrics_document(dynamic raw);
+
+  @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
 
   @protected
+  BigInt? dco_decode_opt_box_autoadd_usize(dynamic raw);
+
+  @protected
   OutputDeviceState dco_decode_output_device_state(dynamic raw);
+
+  @protected
+  PageInfo dco_decode_page_info(dynamic raw);
+
+  @protected
+  PlayMode dco_decode_play_mode(dynamic raw);
 
   @protected
   PlaybackClockAnchor dco_decode_playback_clock_anchor(dynamic raw);
 
   @protected
   PlaybackState dco_decode_playback_state(dynamic raw);
+
+  @protected
+  QrLoginInfo dco_decode_qr_login_info(dynamic raw);
+
+  @protected
+  QrPollResult dco_decode_qr_poll_result(dynamic raw);
+
+  @protected
+  QrPollStatus dco_decode_qr_poll_status(dynamic raw);
+
+  @protected
+  QueueSnapshot dco_decode_queue_snapshot(dynamic raw);
+
+  @protected
+  ToastEvent dco_decode_toast_event(dynamic raw);
+
+  @protected
+  ToastLevel dco_decode_toast_level(dynamic raw);
+
+  @protected
+  Track dco_decode_track(dynamic raw);
+
+  @protected
+  TrackId dco_decode_track_id(dynamic raw);
+
+  @protected
+  int dco_decode_u_32(dynamic raw);
 
   @protected
   BigInt dco_decode_u_64(dynamic raw);
@@ -85,7 +193,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  BigInt dco_decode_usize(dynamic raw);
+
+  @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<AuthStatus> sse_decode_StreamSink_auth_status_Sse(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RustStreamSink<EngineStates> sse_decode_StreamSink_engine_states_Sse(
@@ -93,8 +209,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  RustStreamSink<LyricsDocument?>
+  sse_decode_StreamSink_opt_box_autoadd_lyrics_document_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   RustStreamSink<PlaybackClockAnchor>
   sse_decode_StreamSink_playback_clock_anchor_Sse(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<QueueSnapshot> sse_decode_StreamSink_queue_snapshot_Sse(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RustStreamSink<ToastEvent> sse_decode_StreamSink_toast_event_Sse(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RustStreamSink<BigInt> sse_decode_StreamSink_u_64_Sse(
@@ -105,13 +237,44 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  AppPreferences sse_decode_app_preferences(SseDeserializer deserializer);
+
+  @protected
+  Artist sse_decode_artist(SseDeserializer deserializer);
+
+  @protected
+  AudioQuality sse_decode_audio_quality(SseDeserializer deserializer);
+
+  @protected
+  AuthStatus sse_decode_auth_status(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  AppPreferences sse_decode_box_autoadd_app_preferences(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  LyricsDocument sse_decode_box_autoadd_lyrics_document(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Track sse_decode_box_autoadd_track(SseDeserializer deserializer);
 
   @protected
   BigInt sse_decode_box_autoadd_u_64(SseDeserializer deserializer);
 
   @protected
+  BigInt sse_decode_box_autoadd_usize(SseDeserializer deserializer);
+
+  @protected
   BridgeError sse_decode_bridge_error(SseDeserializer deserializer);
+
+  @protected
+  BvidLookupResult sse_decode_bvid_lookup_result(SseDeserializer deserializer);
 
   @protected
   EngineStates sse_decode_engine_states(SseDeserializer deserializer);
@@ -123,18 +286,59 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  List<LyricLine> sse_decode_list_lyric_line(SseDeserializer deserializer);
+
+  @protected
+  List<LyricWord> sse_decode_list_lyric_word(SseDeserializer deserializer);
+
+  @protected
+  List<PageInfo> sse_decode_list_page_info(SseDeserializer deserializer);
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<Track> sse_decode_list_track(SseDeserializer deserializer);
+
+  @protected
+  LyricLine sse_decode_lyric_line(SseDeserializer deserializer);
+
+  @protected
+  LyricWord sse_decode_lyric_word(SseDeserializer deserializer);
+
+  @protected
+  LyricsDocument sse_decode_lyrics_document(SseDeserializer deserializer);
 
   @protected
   NetworkState sse_decode_network_state(SseDeserializer deserializer);
 
   @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  LyricsDocument? sse_decode_opt_box_autoadd_lyrics_document(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  BigInt? sse_decode_opt_box_autoadd_usize(SseDeserializer deserializer);
 
   @protected
   OutputDeviceState sse_decode_output_device_state(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PageInfo sse_decode_page_info(SseDeserializer deserializer);
+
+  @protected
+  PlayMode sse_decode_play_mode(SseDeserializer deserializer);
 
   @protected
   PlaybackClockAnchor sse_decode_playback_clock_anchor(
@@ -143,6 +347,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PlaybackState sse_decode_playback_state(SseDeserializer deserializer);
+
+  @protected
+  QrLoginInfo sse_decode_qr_login_info(SseDeserializer deserializer);
+
+  @protected
+  QrPollResult sse_decode_qr_poll_result(SseDeserializer deserializer);
+
+  @protected
+  QrPollStatus sse_decode_qr_poll_status(SseDeserializer deserializer);
+
+  @protected
+  QueueSnapshot sse_decode_queue_snapshot(SseDeserializer deserializer);
+
+  @protected
+  ToastEvent sse_decode_toast_event(SseDeserializer deserializer);
+
+  @protected
+  ToastLevel sse_decode_toast_level(SseDeserializer deserializer);
+
+  @protected
+  Track sse_decode_track(SseDeserializer deserializer);
+
+  @protected
+  TrackId sse_decode_track_id(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
   BigInt sse_decode_u_64(SseDeserializer deserializer);
@@ -154,8 +385,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
+  BigInt sse_decode_usize(SseDeserializer deserializer);
+
+  @protected
   void sse_encode_AnyhowException(
     AnyhowException self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_auth_status_Sse(
+    RustStreamSink<AuthStatus> self,
     SseSerializer serializer,
   );
 
@@ -166,8 +406,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_opt_box_autoadd_lyrics_document_Sse(
+    RustStreamSink<LyricsDocument?> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_StreamSink_playback_clock_anchor_Sse(
     RustStreamSink<PlaybackClockAnchor> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_queue_snapshot_Sse(
+    RustStreamSink<QueueSnapshot> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_toast_event_Sse(
+    RustStreamSink<ToastEvent> self,
     SseSerializer serializer,
   );
 
@@ -181,13 +439,52 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_app_preferences(
+    AppPreferences self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_artist(Artist self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_audio_quality(AudioQuality self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_auth_status(AuthStatus self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_app_preferences(
+    AppPreferences self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_lyrics_document(
+    LyricsDocument self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_track(Track self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_u_64(BigInt self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_usize(BigInt self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_error(BridgeError self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bvid_lookup_result(
+    BvidLookupResult self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_engine_states(EngineStates self, SseSerializer serializer);
@@ -199,8 +496,41 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_lyric_line(
+    List<LyricLine> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_lyric_word(
+    List<LyricWord> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_page_info(List<PageInfo> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_track(List<Track> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_lyric_line(LyricLine self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_lyric_word(LyricWord self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_lyrics_document(
+    LyricsDocument self,
     SseSerializer serializer,
   );
 
@@ -208,13 +538,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_network_state(NetworkState self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_lyrics_document(
+    LyricsDocument? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_usize(BigInt? self, SseSerializer serializer);
 
   @protected
   void sse_encode_output_device_state(
     OutputDeviceState self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_page_info(PageInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_play_mode(PlayMode self, SseSerializer serializer);
 
   @protected
   void sse_encode_playback_clock_anchor(
@@ -226,6 +574,33 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_playback_state(PlaybackState self, SseSerializer serializer);
 
   @protected
+  void sse_encode_qr_login_info(QrLoginInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_qr_poll_result(QrPollResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_qr_poll_status(QrPollStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_queue_snapshot(QueueSnapshot self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_toast_event(ToastEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_toast_level(ToastLevel self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_track(Track self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_track_id(TrackId self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_32(int self, SseSerializer serializer);
+
+  @protected
   void sse_encode_u_64(BigInt self, SseSerializer serializer);
 
   @protected
@@ -233,6 +608,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_usize(BigInt self, SseSerializer serializer);
 }
 
 // Section: wire_class

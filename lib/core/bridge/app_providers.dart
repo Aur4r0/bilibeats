@@ -1,0 +1,144 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'api.dart';
+import 'bridge_session.dart';
+
+/// Canonical deduplication key combining `bvid` and `cid`.
+String trackIdKey(TrackId id) => '${id.bvid}:${id.cid}';
+
+final engineStatesProvider = StreamProvider<EngineStates>((ref) {
+  return ref.watch(bridgeSessionProvider).statesStream();
+});
+
+final clockAnchorProvider = StreamProvider<PlaybackClockAnchor>((ref) {
+  return ref.watch(bridgeSessionProvider).clockStream();
+});
+
+final queueSnapshotProvider = StreamProvider<QueueSnapshot>((ref) {
+  return ref.watch(bridgeSessionProvider).queueStream();
+});
+
+final currentLyricsProvider = StreamProvider<LyricsDocument?>((ref) {
+  return ref.watch(bridgeSessionProvider).lyricsStream();
+});
+
+final authStatusProvider = StreamProvider<AuthStatus>((ref) {
+  return ref.watch(bridgeSessionProvider).authStream();
+});
+
+final toastStreamProvider = StreamProvider<ToastEvent>((ref) {
+  return ref.watch(bridgeSessionProvider).toastsStream();
+});
+
+class LikedTracksNotifier extends AsyncNotifier<List<Track>> {
+  @override
+  Future<List<Track>> build() {
+    return ref.watch(bridgeSessionProvider).listLiked();
+  }
+
+  Future<bool> toggleLike(Track track) async {
+    final session = ref.read(bridgeSessionProvider);
+    final liked = await session.toggleLike(track);
+    final updated = await session.listLiked();
+    if (ref.mounted) {
+      state = AsyncData(updated);
+    }
+    return liked;
+  }
+
+  Future<void> refresh() async {
+    final session = ref.read(bridgeSessionProvider);
+    final tracks = await session.listLiked();
+    if (!ref.mounted) {
+      return;
+    }
+    state = AsyncData(tracks);
+  }
+}
+
+final likedTracksProvider =
+    AsyncNotifierProvider<LikedTracksNotifier, List<Track>>(
+      LikedTracksNotifier.new,
+    );
+
+final likedIdsProvider = Provider<Set<String>>((ref) {
+  final tracks = ref.watch(likedTracksProvider).value;
+  if (tracks == null) {
+    return const <String>{};
+  }
+  return {for (final track in tracks) trackIdKey(track.id)};
+});
+
+class RecentTracksNotifier extends AsyncNotifier<List<Track>> {
+  String? _lastTrackKey;
+
+  @override
+  Future<List<Track>> build() {
+    ref.listen<AsyncValue<QueueSnapshot>>(queueSnapshotProvider, (prev, next) {
+      final snapshot = next.value;
+      if (snapshot == null) {
+        return;
+      }
+      final idx = snapshot.currentIndex?.toInt();
+      if (idx == null || idx < 0 || idx >= snapshot.items.length) {
+        _lastTrackKey = null;
+        return;
+      }
+      final key = trackIdKey(snapshot.items[idx].id);
+      if (key != _lastTrackKey) {
+        final hadPrevious = _lastTrackKey != null;
+        _lastTrackKey = key;
+        if (hadPrevious || prev?.hasValue == true) {
+          unawaited(refresh());
+        }
+      }
+    });
+    return ref.watch(bridgeSessionProvider).listRecent();
+  }
+
+  Future<void> refresh({int limit = 50}) async {
+    final session = ref.read(bridgeSessionProvider);
+    final tracks = await session.listRecent(limit: limit);
+    if (!ref.mounted) {
+      return;
+    }
+    state = AsyncData(tracks);
+  }
+}
+
+final recentTracksProvider =
+    AsyncNotifierProvider<RecentTracksNotifier, List<Track>>(
+      RecentTracksNotifier.new,
+    );
+
+class AppPreferencesNotifier extends AsyncNotifier<AppPreferences> {
+  @override
+  Future<AppPreferences> build() {
+    return ref.watch(bridgeSessionProvider).preferences();
+  }
+
+  Future<AppPreferences> updatePreferences(AppPreferences prefs) async {
+    final session = ref.read(bridgeSessionProvider);
+    final saved = await session.updatePreferences(prefs);
+    if (ref.mounted) {
+      state = AsyncData(saved);
+    }
+    return saved;
+  }
+
+  Future<void> refresh() async {
+    final session = ref.read(bridgeSessionProvider);
+    final prefs = await session.preferences();
+    if (!ref.mounted) {
+      return;
+    }
+    state = AsyncData(prefs);
+  }
+}
+
+final appPreferencesProvider =
+    AsyncNotifierProvider<AppPreferencesNotifier, AppPreferences>(
+      AppPreferencesNotifier.new,
+    );

@@ -53,6 +53,33 @@ class _FakeRustLibApi implements RustLibApi {
   }
 
   @override
+  Future<void> crateApiPlayTrack({required Track track}) async {}
+
+  @override
+  Future<void> crateApiPlayQueue({
+    required List<Track> tracks,
+    required BigInt startIndex,
+  }) async {}
+
+  @override
+  Future<void> crateApiEnqueueTrack({required Track track}) async {}
+
+  @override
+  Future<void> crateApiPlayQueueIndex({required BigInt index}) async {}
+
+  @override
+  Future<void> crateApiRemoveQueueIndex({required BigInt index}) async {}
+
+  @override
+  Future<void> crateApiClearQueue() async {}
+
+  @override
+  Future<void> crateApiNextTrack() async {}
+
+  @override
+  Future<void> crateApiPrevTrack() async {}
+
+  @override
   Future<void> crateApiSeekMs({required BigInt positionMs}) async {
     lastSeekMs = positionMs;
   }
@@ -61,6 +88,9 @@ class _FakeRustLibApi implements RustLibApi {
   Future<void> crateApiSetVolume({required double volume}) async {
     lastVolume = volume;
   }
+
+  @override
+  Future<void> crateApiSetPlayMode({required PlayMode mode}) async {}
 
   @override
   Future<void> crateApiStopPlayback() async {
@@ -73,10 +103,83 @@ class _FakeRustLibApi implements RustLibApi {
   }
 
   @override
+  Future<List<Track>> crateApiSearchTracks({
+    required String keyword,
+    required int page,
+  }) async => const [];
+
+  @override
+  Future<BvidLookupResult> crateApiLookupBvid({required String bvid}) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<QrLoginInfo> crateApiStartQrLogin() async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<QrPollResult> crateApiPollQrLogin({required String qrcodeKey}) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<AuthStatus> crateApiRestoreSession() async =>
+      const AuthStatus(loggedIn: false);
+
+  @override
+  Future<AuthStatus> crateApiLogout() async =>
+      const AuthStatus(loggedIn: false);
+
+  @override
+  Future<AuthStatus> crateApiAuthStatus() async =>
+      const AuthStatus(loggedIn: false);
+
+  @override
+  Future<List<Track>> crateApiListLiked() async => const [];
+
+  @override
+  Future<bool> crateApiToggleLike({required Track track}) async => false;
+
+  @override
+  Future<List<Track>> crateApiListRecent({required BigInt limit}) async =>
+      const [];
+
+  @override
+  Future<LyricsDocument?> crateApiCurrentLyrics() async => null;
+
+  @override
+  Future<AppPreferences> crateApiPreferences() async => const AppPreferences(
+    themeMode: 'system',
+    locale: 'system',
+    motionMode: 'immersive',
+    audioQuality: AudioQuality.high,
+    volume: 1.0,
+    playMode: PlayMode.sequential,
+  );
+
+  @override
+  Future<AppPreferences> crateApiUpdatePreferences({
+    required AppPreferences prefs,
+  }) async => prefs;
+
+  @override
   Stream<PlaybackClockAnchor> crateApiSubscribeClock() => clockController.stream;
 
   @override
   Stream<EngineStates> crateApiSubscribeStates() => statesController.stream;
+
+  @override
+  Stream<QueueSnapshot> crateApiSubscribeQueue() => const Stream.empty();
+
+  @override
+  Stream<LyricsDocument?> crateApiSubscribeLyrics() => const Stream.empty();
+
+  @override
+  Stream<AuthStatus> crateApiSubscribeAuth() => const Stream.empty();
+
+  @override
+  Stream<ToastEvent> crateApiSubscribeToasts() => const Stream.empty();
 
   Future<void> close() async {
     await statesController.close();

@@ -7,9 +7,9 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `get_or_init_controller`, `map_bili_error`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`, `fmt`
-// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `guarded_call`, `run_heartbeat_loop`
+// These functions are ignored because they are not marked as `pub`: `existing_service`, `get_or_init_service`, `guarded_async_call`, `map_bili_error`, `panic_payload_message`, `redact_auth_status`, `redact_toast`, `spawn_stream_forward`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `guarded_async_on`, `guarded_call`, `run_heartbeat_loop`
 
 Future<String> ping({required String input}) =>
     RustLib.instance.api.crateApiPing(input: input);
@@ -20,6 +20,32 @@ Stream<BigInt> subscribeHeartbeat() =>
 Future<void> playBvid({required String bvid}) =>
     RustLib.instance.api.crateApiPlayBvid(bvid: bvid);
 
+Future<void> playTrack({required Track track}) =>
+    RustLib.instance.api.crateApiPlayTrack(track: track);
+
+Future<void> playQueue({
+  required List<Track> tracks,
+  required BigInt startIndex,
+}) => RustLib.instance.api.crateApiPlayQueue(
+  tracks: tracks,
+  startIndex: startIndex,
+);
+
+Future<void> enqueueTrack({required Track track}) =>
+    RustLib.instance.api.crateApiEnqueueTrack(track: track);
+
+Future<void> playQueueIndex({required BigInt index}) =>
+    RustLib.instance.api.crateApiPlayQueueIndex(index: index);
+
+Future<void> removeQueueIndex({required BigInt index}) =>
+    RustLib.instance.api.crateApiRemoveQueueIndex(index: index);
+
+Future<void> clearQueue() => RustLib.instance.api.crateApiClearQueue();
+
+Future<void> nextTrack() => RustLib.instance.api.crateApiNextTrack();
+
+Future<void> prevTrack() => RustLib.instance.api.crateApiPrevTrack();
+
 Future<void> togglePause() => RustLib.instance.api.crateApiTogglePause();
 
 Future<void> seekMs({required BigInt positionMs}) =>
@@ -28,13 +54,160 @@ Future<void> seekMs({required BigInt positionMs}) =>
 Future<void> setVolume({required double volume}) =>
     RustLib.instance.api.crateApiSetVolume(volume: volume);
 
+Future<void> setPlayMode({required PlayMode mode}) =>
+    RustLib.instance.api.crateApiSetPlayMode(mode: mode);
+
 Future<void> stopPlayback() => RustLib.instance.api.crateApiStopPlayback();
+
+Future<List<Track>> searchTracks({
+  required String keyword,
+  required int page,
+}) => RustLib.instance.api.crateApiSearchTracks(keyword: keyword, page: page);
+
+Future<BvidLookupResult> lookupBvid({required String bvid}) =>
+    RustLib.instance.api.crateApiLookupBvid(bvid: bvid);
+
+Future<QrLoginInfo> startQrLogin() =>
+    RustLib.instance.api.crateApiStartQrLogin();
+
+Future<QrPollResult> pollQrLogin({required String qrcodeKey}) =>
+    RustLib.instance.api.crateApiPollQrLogin(qrcodeKey: qrcodeKey);
+
+Future<AuthStatus> restoreSession() =>
+    RustLib.instance.api.crateApiRestoreSession();
+
+Future<AuthStatus> logout() => RustLib.instance.api.crateApiLogout();
+
+Future<AuthStatus> authStatus() => RustLib.instance.api.crateApiAuthStatus();
+
+Future<List<Track>> listLiked() => RustLib.instance.api.crateApiListLiked();
+
+Future<bool> toggleLike({required Track track}) =>
+    RustLib.instance.api.crateApiToggleLike(track: track);
+
+Future<List<Track>> listRecent({required BigInt limit}) =>
+    RustLib.instance.api.crateApiListRecent(limit: limit);
+
+Future<LyricsDocument?> currentLyrics() =>
+    RustLib.instance.api.crateApiCurrentLyrics();
+
+Future<AppPreferences> preferences() =>
+    RustLib.instance.api.crateApiPreferences();
+
+Future<AppPreferences> updatePreferences({required AppPreferences prefs}) =>
+    RustLib.instance.api.crateApiUpdatePreferences(prefs: prefs);
+
+Stream<EngineStates> subscribeStates() =>
+    RustLib.instance.api.crateApiSubscribeStates();
 
 Stream<PlaybackClockAnchor> subscribeClock() =>
     RustLib.instance.api.crateApiSubscribeClock();
 
-Stream<EngineStates> subscribeStates() =>
-    RustLib.instance.api.crateApiSubscribeStates();
+Stream<QueueSnapshot> subscribeQueue() =>
+    RustLib.instance.api.crateApiSubscribeQueue();
+
+Stream<LyricsDocument?> subscribeLyrics() =>
+    RustLib.instance.api.crateApiSubscribeLyrics();
+
+Stream<AuthStatus> subscribeAuth() =>
+    RustLib.instance.api.crateApiSubscribeAuth();
+
+Stream<ToastEvent> subscribeToasts() =>
+    RustLib.instance.api.crateApiSubscribeToasts();
+
+class AppPreferences {
+  final String themeMode;
+  final String locale;
+  final String motionMode;
+  final AudioQuality audioQuality;
+  final double volume;
+  final PlayMode playMode;
+
+  const AppPreferences({
+    required this.themeMode,
+    required this.locale,
+    required this.motionMode,
+    required this.audioQuality,
+    required this.volume,
+    required this.playMode,
+  });
+
+  @override
+  int get hashCode =>
+      themeMode.hashCode ^
+      locale.hashCode ^
+      motionMode.hashCode ^
+      audioQuality.hashCode ^
+      volume.hashCode ^
+      playMode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AppPreferences &&
+          runtimeType == other.runtimeType &&
+          themeMode == other.themeMode &&
+          locale == other.locale &&
+          motionMode == other.motionMode &&
+          audioQuality == other.audioQuality &&
+          volume == other.volume &&
+          playMode == other.playMode;
+}
+
+class Artist {
+  final String? id;
+  final String name;
+
+  const Artist({this.id, required this.name});
+
+  @override
+  int get hashCode => id.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Artist &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name;
+}
+
+enum AudioQuality { standard, high, hiRes }
+
+class AuthStatus {
+  final bool loggedIn;
+  final String? uid;
+  final String? username;
+  final String? avatarUrl;
+  final String? degradedReason;
+
+  const AuthStatus({
+    required this.loggedIn,
+    this.uid,
+    this.username,
+    this.avatarUrl,
+    this.degradedReason,
+  });
+
+  @override
+  int get hashCode =>
+      loggedIn.hashCode ^
+      uid.hashCode ^
+      username.hashCode ^
+      avatarUrl.hashCode ^
+      degradedReason.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AuthStatus &&
+          runtimeType == other.runtimeType &&
+          loggedIn == other.loggedIn &&
+          uid == other.uid &&
+          username == other.username &&
+          avatarUrl == other.avatarUrl &&
+          degradedReason == other.degradedReason;
+}
 
 class BridgeError implements FrbException {
   final String code;
@@ -52,6 +225,24 @@ class BridgeError implements FrbException {
           runtimeType == other.runtimeType &&
           code == other.code &&
           message == other.message;
+}
+
+class BvidLookupResult {
+  final Track track;
+  final List<PageInfo> pages;
+
+  const BvidLookupResult({required this.track, required this.pages});
+
+  @override
+  int get hashCode => track.hashCode ^ pages.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BvidLookupResult &&
+          runtimeType == other.runtimeType &&
+          track == other.track &&
+          pages == other.pages;
 }
 
 class EngineStates {
@@ -79,6 +270,82 @@ class EngineStates {
           outputDevice == other.outputDevice;
 }
 
+class LyricLine {
+  final BigInt timeMs;
+  final String text;
+  final String? translation;
+  final List<LyricWord> words;
+
+  const LyricLine({
+    required this.timeMs,
+    required this.text,
+    this.translation,
+    required this.words,
+  });
+
+  @override
+  int get hashCode =>
+      timeMs.hashCode ^ text.hashCode ^ translation.hashCode ^ words.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LyricLine &&
+          runtimeType == other.runtimeType &&
+          timeMs == other.timeMs &&
+          text == other.text &&
+          translation == other.translation &&
+          words == other.words;
+}
+
+class LyricWord {
+  final BigInt startMs;
+  final BigInt durationMs;
+  final String text;
+
+  const LyricWord({
+    required this.startMs,
+    required this.durationMs,
+    required this.text,
+  });
+
+  @override
+  int get hashCode => startMs.hashCode ^ durationMs.hashCode ^ text.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LyricWord &&
+          runtimeType == other.runtimeType &&
+          startMs == other.startMs &&
+          durationMs == other.durationMs &&
+          text == other.text;
+}
+
+class LyricsDocument {
+  final String source;
+  final List<LyricLine> lines;
+  final PlatformInt64 offsetMs;
+
+  const LyricsDocument({
+    required this.source,
+    required this.lines,
+    required this.offsetMs,
+  });
+
+  @override
+  int get hashCode => source.hashCode ^ lines.hashCode ^ offsetMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LyricsDocument &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          lines == other.lines &&
+          offsetMs == other.offsetMs;
+}
+
 enum NetworkState { disconnected, connecting, streaming, retrying, exhausted }
 
 enum OutputDeviceState {
@@ -88,6 +355,36 @@ enum OutputDeviceState {
   unavailable,
   recovering,
 }
+
+class PageInfo {
+  final int page;
+  final String cid;
+  final String part_;
+  final BigInt durationSecs;
+
+  const PageInfo({
+    required this.page,
+    required this.cid,
+    required this.part_,
+    required this.durationSecs,
+  });
+
+  @override
+  int get hashCode =>
+      page.hashCode ^ cid.hashCode ^ part_.hashCode ^ durationSecs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PageInfo &&
+          runtimeType == other.runtimeType &&
+          page == other.page &&
+          cid == other.cid &&
+          part_ == other.part_ &&
+          durationSecs == other.durationSecs;
+}
+
+enum PlayMode { sequential, loopAll, loopOne, shuffle }
 
 class PlaybackClockAnchor {
   final BigInt positionMs;
@@ -133,4 +430,154 @@ enum PlaybackState {
   seeking,
   recovering,
   failed,
+}
+
+class QrLoginInfo {
+  final String url;
+  final String qrcodeKey;
+
+  const QrLoginInfo({required this.url, required this.qrcodeKey});
+
+  @override
+  int get hashCode => url.hashCode ^ qrcodeKey.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QrLoginInfo &&
+          runtimeType == other.runtimeType &&
+          url == other.url &&
+          qrcodeKey == other.qrcodeKey;
+}
+
+class QrPollResult {
+  final QrPollStatus status;
+  final AuthStatus auth;
+
+  const QrPollResult({required this.status, required this.auth});
+
+  @override
+  int get hashCode => status.hashCode ^ auth.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QrPollResult &&
+          runtimeType == other.runtimeType &&
+          status == other.status &&
+          auth == other.auth;
+}
+
+enum QrPollStatus { waiting, scanned, success, expired, unknown }
+
+class QueueSnapshot {
+  final List<Track> items;
+  final BigInt? currentIndex;
+  final BigInt positionMs;
+  final PlayMode playMode;
+
+  const QueueSnapshot({
+    required this.items,
+    this.currentIndex,
+    required this.positionMs,
+    required this.playMode,
+  });
+
+  @override
+  int get hashCode =>
+      items.hashCode ^
+      currentIndex.hashCode ^
+      positionMs.hashCode ^
+      playMode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is QueueSnapshot &&
+          runtimeType == other.runtimeType &&
+          items == other.items &&
+          currentIndex == other.currentIndex &&
+          positionMs == other.positionMs &&
+          playMode == other.playMode;
+}
+
+class ToastEvent {
+  final ToastLevel level;
+  final String message;
+
+  const ToastEvent({required this.level, required this.message});
+
+  @override
+  int get hashCode => level.hashCode ^ message.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ToastEvent &&
+          runtimeType == other.runtimeType &&
+          level == other.level &&
+          message == other.message;
+}
+
+enum ToastLevel { info, warning, error }
+
+class Track {
+  final TrackId id;
+  final String title;
+  final Artist artist;
+  final BigInt durationSecs;
+  final String coverUrl;
+  final int pageCount;
+  final String? partTitle;
+
+  const Track({
+    required this.id,
+    required this.title,
+    required this.artist,
+    required this.durationSecs,
+    required this.coverUrl,
+    required this.pageCount,
+    this.partTitle,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      title.hashCode ^
+      artist.hashCode ^
+      durationSecs.hashCode ^
+      coverUrl.hashCode ^
+      pageCount.hashCode ^
+      partTitle.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Track &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          title == other.title &&
+          artist == other.artist &&
+          durationSecs == other.durationSecs &&
+          coverUrl == other.coverUrl &&
+          pageCount == other.pageCount &&
+          partTitle == other.partTitle;
+}
+
+class TrackId {
+  final String bvid;
+  final String cid;
+
+  const TrackId({required this.bvid, required this.cid});
+
+  @override
+  int get hashCode => bvid.hashCode ^ cid.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TrackId &&
+          runtimeType == other.runtimeType &&
+          bvid == other.bvid &&
+          cid == other.cid;
 }

@@ -1,17 +1,20 @@
 use std::fmt;
+use std::future::Future;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use bilibeats_core::bili::api::BiliApi;
-use bilibeats_core::bili::client::{BiliClient, redact_sensitive};
+use bilibeats_core::bili::client::redact_sensitive;
+use bilibeats_core::config::AppPaths;
 use bilibeats_core::error::BiliError;
-use bilibeats_core::models::AudioQuality;
-use bilibeats_engine::controller::M0PlaybackController;
-use bilibeats_engine::output::CpalOutput;
 use flutter_rust_bridge::for_generated::BaseAsyncRuntime;
 use flutter_rust_bridge::frb;
 
+pub use bilibeats_core::models::{
+    Artist, AudioQuality, AuthStatus, LyricLine, LyricWord, LyricsDocument, PageInfo, PlayMode,
+    QrLoginInfo, QrPollStatus, QueueSnapshot, Track, TrackId,
+};
+pub use bilibeats_engine::app_service::{AppPreferences, AppService, ToastEvent, ToastLevel};
 pub use bilibeats_engine::controller::PlaybackClockAnchor;
 pub use bilibeats_engine::state::{EngineStates, NetworkState, OutputDeviceState, PlaybackState};
 
@@ -63,7 +66,156 @@ pub struct _PlaybackClockAnchor {
     pub playback_rate: f32,
 }
 
-static CONTROLLER: OnceLock<Mutex<Option<Arc<M0PlaybackController>>>> = OnceLock::new();
+#[frb(mirror(TrackId))]
+pub struct _TrackId {
+    pub bvid: String,
+    pub cid: String,
+}
+
+#[frb(mirror(Artist))]
+pub struct _Artist {
+    pub id: Option<String>,
+    pub name: String,
+}
+
+#[frb(mirror(PageInfo))]
+pub struct _PageInfo {
+    pub page: u32,
+    pub cid: String,
+    pub part: String,
+    pub duration_secs: u64,
+}
+
+#[frb(mirror(Track))]
+pub struct _Track {
+    pub id: TrackId,
+    pub title: String,
+    pub artist: Artist,
+    pub duration_secs: u64,
+    pub cover_url: String,
+    pub page_count: u32,
+    pub part_title: Option<String>,
+}
+
+#[frb(mirror(AudioQuality))]
+pub enum _AudioQuality {
+    Standard,
+    High,
+    HiRes,
+}
+
+#[frb(mirror(PlayMode))]
+pub enum _PlayMode {
+    Sequential,
+    LoopAll,
+    LoopOne,
+    Shuffle,
+}
+
+#[frb(mirror(AuthStatus))]
+pub struct _AuthStatus {
+    pub logged_in: bool,
+    pub uid: Option<String>,
+    pub username: Option<String>,
+    pub avatar_url: Option<String>,
+    pub degraded_reason: Option<String>,
+}
+
+#[frb(mirror(QrLoginInfo))]
+pub struct _QrLoginInfo {
+    pub url: String,
+    pub qrcode_key: String,
+}
+
+#[frb(mirror(QrPollStatus))]
+pub enum _QrPollStatus {
+    Waiting,
+    Scanned,
+    Success,
+    Expired,
+    Unknown,
+}
+
+#[frb(mirror(QueueSnapshot))]
+pub struct _QueueSnapshot {
+    pub items: Vec<Track>,
+    pub current_index: Option<usize>,
+    pub position_ms: u64,
+    pub play_mode: PlayMode,
+}
+
+#[frb(mirror(LyricWord))]
+pub struct _LyricWord {
+    pub start_ms: u64,
+    pub duration_ms: u64,
+    pub text: String,
+}
+
+#[frb(mirror(LyricLine))]
+pub struct _LyricLine {
+    pub time_ms: u64,
+    pub text: String,
+    pub translation: Option<String>,
+    pub words: Vec<LyricWord>,
+}
+
+#[frb(mirror(LyricsDocument))]
+pub struct _LyricsDocument {
+    pub source: String,
+    pub lines: Vec<LyricLine>,
+    pub offset_ms: i64,
+}
+
+#[frb(mirror(ToastLevel))]
+pub enum _ToastLevel {
+    Info,
+    Warning,
+    Error,
+}
+
+#[frb(mirror(ToastEvent))]
+pub struct _ToastEvent {
+    pub level: ToastLevel,
+    pub message: String,
+}
+
+#[frb(mirror(AppPreferences))]
+pub struct _AppPreferences {
+    pub theme_mode: String,
+    pub locale: String,
+    pub motion_mode: String,
+    pub audio_quality: AudioQuality,
+    pub volume: f32,
+    pub play_mode: PlayMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgeError {
+    pub code: String,
+    pub message: String,
+}
+
+impl fmt::Display for BridgeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "[{}] {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for BridgeError {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BvidLookupResult {
+    pub track: Track,
+    pub pages: Vec<PageInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QrPollResult {
+    pub status: QrPollStatus,
+    pub auth: AuthStatus,
+}
+
+static SERVICE: OnceLock<Mutex<Option<Arc<AppService>>>> = OnceLock::new();
 
 fn map_bili_error(err: BiliError) -> BridgeError {
     let code = match &err {
@@ -90,11 +242,34 @@ fn map_bili_error(err: BiliError) -> BridgeError {
     }
 }
 
-fn get_or_init_controller() -> Result<Arc<M0PlaybackController>, BridgeError> {
-    let slot = CONTROLLER.get_or_init(|| Mutex::new(None));
+fn redact_auth_status(mut status: AuthStatus) -> AuthStatus {
+    status.degraded_reason = status
+        .degraded_reason
+        .map(|reason| redact_sensitive(&reason));
+    status
+}
+
+fn redact_toast(mut event: ToastEvent) -> ToastEvent {
+    event.message = redact_sensitive(&event.message);
+    event
+}
+
+fn existing_service() -> Result<Option<Arc<AppService>>, BridgeError> {
+    let Some(slot) = SERVICE.get() else {
+        return Ok(None);
+    };
+    let guard = slot.lock().map_err(|_| BridgeError {
+        code: "INTERNAL_ERROR".to_string(),
+        message: "app service lock poisoned".to_string(),
+    })?;
+    Ok(guard.as_ref().cloned())
+}
+
+fn get_or_init_service() -> Result<Arc<AppService>, BridgeError> {
+    let slot = SERVICE.get_or_init(|| Mutex::new(None));
     let mut guard = slot.lock().map_err(|_| BridgeError {
         code: "INTERNAL_ERROR".to_string(),
-        message: "playback controller lock poisoned".to_string(),
+        message: "app service lock poisoned".to_string(),
     })?;
     if let Some(existing) = guard.as_ref() {
         return Ok(existing.clone());
@@ -105,33 +280,22 @@ fn get_or_init_controller() -> Result<Arc<M0PlaybackController>, BridgeError> {
         .0
         .handle()
         .clone();
-    let client = Arc::new(BiliClient::new().map_err(map_bili_error)?);
-    let api = Arc::new(BiliApi::new(client));
-    let output = Arc::new(CpalOutput::open_with_handle(handle.clone()).map_err(map_bili_error)?);
-    let controller = Arc::new(M0PlaybackController::with_components_and_handle(
-        Arc::new(bilibeats_engine::controller::BiliTrackResolver::new(api)),
-        output,
-        Arc::new(bilibeats_engine::controller::SymphoniaDecoderLauncher),
-        AudioQuality::High,
-        handle,
-    ));
-    *guard = Some(controller.clone());
-    Ok(controller)
+    let paths = AppPaths::resolve().map_err(map_bili_error)?;
+    let service = Arc::new(AppService::new_with_paths(paths, handle).map_err(map_bili_error)?);
+    *guard = Some(service.clone());
+    Ok(service)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BridgeError {
-    pub code: String,
-    pub message: String,
+fn panic_payload_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    let raw = if let Some(s) = payload.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "unexpected panic inside bridge call".to_string()
+    };
+    redact_sensitive(&raw)
 }
-
-impl fmt::Display for BridgeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "[{}] {}", self.code, self.message)
-    }
-}
-
-impl std::error::Error for BridgeError {}
 
 #[frb(init)]
 pub fn init_app() {
@@ -148,19 +312,64 @@ pub fn guarded_call<T, F>(f: F) -> Result<T, BridgeError>
 where
     F: FnOnce() -> T,
 {
-    catch_unwind(AssertUnwindSafe(f)).map_err(|payload| {
-        let message = if let Some(s) = payload.downcast_ref::<&str>() {
-            (*s).to_string()
-        } else if let Some(s) = payload.downcast_ref::<String>() {
-            s.clone()
-        } else {
-            "unexpected panic inside bridge call".to_string()
-        };
-        BridgeError {
-            code: "INTERNAL_PANIC".to_string(),
-            message,
-        }
+    catch_unwind(AssertUnwindSafe(f)).map_err(|payload| BridgeError {
+        code: "INTERNAL_PANIC".to_string(),
+        message: panic_payload_message(payload),
     })
+}
+
+#[frb(ignore)]
+pub async fn guarded_async_on<T, F>(
+    rt: &tokio::runtime::Handle,
+    fut: F,
+) -> Result<T, BridgeError>
+where
+    F: Future<Output = Result<T, BridgeError>> + Send + 'static,
+    T: Send + 'static,
+{
+    match rt.spawn(fut).await {
+        Ok(res) => res,
+        Err(join_err) => {
+            let message = if join_err.is_panic() {
+                panic_payload_message(join_err.into_panic())
+            } else {
+                redact_sensitive(&format!("async bridge task failed: {join_err}"))
+            };
+            Err(BridgeError {
+                code: "INTERNAL_PANIC".to_string(),
+                message,
+            })
+        }
+    }
+}
+
+async fn guarded_async_call<T, F>(fut: F) -> Result<T, BridgeError>
+where
+    F: Future<Output = Result<T, BridgeError>> + Send + 'static,
+    T: Send + 'static,
+{
+    let handle = FLUTTER_RUST_BRIDGE_HANDLER
+        .async_runtime()
+        .0
+        .handle()
+        .clone();
+    guarded_async_on(&handle, fut).await
+}
+
+fn spawn_stream_forward<T, F>(mut rx: tokio::sync::mpsc::Receiver<T>, mut send: F)
+where
+    T: Send + 'static,
+    F: FnMut(T) -> bool + Send + 'static,
+{
+    FLUTTER_RUST_BRIDGE_HANDLER
+        .async_runtime()
+        .spawn(async move {
+            while let Some(item) = rx.recv().await {
+                if !send(item) {
+                    break;
+                }
+            }
+        });
 }
 
 pub fn ping(input: String) -> Result<String, BridgeError> {
@@ -202,71 +411,276 @@ pub fn subscribe_heartbeat(sink: StreamSink<u64>) -> Result<(), BridgeError> {
     })
 }
 
-pub fn play_bvid(bvid: String) -> Result<(), BridgeError> {
+pub async fn play_bvid(bvid: String) -> Result<(), BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        let (track, _pages) = service.lookup_bvid(bvid).await.map_err(map_bili_error)?;
+        service.play_track(track).map_err(map_bili_error)
+    })
+    .await
+}
+
+pub fn play_track(track: Track) -> Result<(), BridgeError> {
     guarded_call(|| {
-        let controller = get_or_init_controller()?;
-        controller.play_bvid(bvid).map_err(map_bili_error)
+        let service = get_or_init_service()?;
+        service.play_track(track).map_err(map_bili_error)
+    })?
+}
+
+pub fn play_queue(tracks: Vec<Track>, start_index: usize) -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service
+            .play_queue(tracks, start_index)
+            .map_err(map_bili_error)
+    })?
+}
+
+pub fn enqueue_track(track: Track) -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.enqueue_track(track).map_err(map_bili_error)
+    })?
+}
+
+pub fn play_queue_index(index: usize) -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.play_queue_index(index).map_err(map_bili_error)
+    })?
+}
+
+pub fn remove_queue_index(index: usize) -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.remove_queue_index(index).map_err(map_bili_error)
+    })?
+}
+
+pub fn clear_queue() -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.clear_queue().map_err(map_bili_error)
+    })?
+}
+
+pub fn next_track() -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.next_track().map_err(map_bili_error)
+    })?
+}
+
+pub fn prev_track() -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.prev_track().map_err(map_bili_error)
     })?
 }
 
 pub fn toggle_pause() -> Result<(), BridgeError> {
     guarded_call(|| {
-        let controller = get_or_init_controller()?;
-        controller.toggle_pause().map_err(map_bili_error)
+        let service = get_or_init_service()?;
+        service.toggle_pause().map_err(map_bili_error)
     })?
 }
 
 pub fn seek_ms(position_ms: u64) -> Result<(), BridgeError> {
     guarded_call(|| {
-        let controller = get_or_init_controller()?;
-        controller.seek_ms(position_ms).map_err(map_bili_error)
+        let service = get_or_init_service()?;
+        service.seek_ms(position_ms).map_err(map_bili_error)
     })?
 }
 
 pub fn set_volume(volume: f32) -> Result<(), BridgeError> {
     guarded_call(|| {
-        let controller = get_or_init_controller()?;
-        controller.set_volume(volume).map_err(map_bili_error)
+        let service = get_or_init_service()?;
+        service.set_volume(volume).map_err(map_bili_error)
+    })?
+}
+
+pub fn set_play_mode(mode: PlayMode) -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.set_play_mode(mode).map_err(map_bili_error)
     })?
 }
 
 pub fn stop_playback() -> Result<(), BridgeError> {
     guarded_call(|| {
-        let controller = get_or_init_controller()?;
-        controller.stop_playback().map_err(map_bili_error)
+        let Some(service) = existing_service()? else {
+            return Ok(());
+        };
+        service.stop_playback().map_err(map_bili_error)
     })?
 }
 
-pub fn subscribe_clock(sink: StreamSink<PlaybackClockAnchor>) -> Result<(), BridgeError> {
+pub async fn search_tracks(keyword: String, page: u32) -> Result<Vec<Track>, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        service
+            .search_tracks(keyword, page)
+            .await
+            .map_err(map_bili_error)
+    })
+    .await
+}
+
+pub async fn lookup_bvid(bvid: String) -> Result<BvidLookupResult, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        let (track, pages) = service.lookup_bvid(bvid).await.map_err(map_bili_error)?;
+        Ok(BvidLookupResult { track, pages })
+    })
+    .await
+}
+
+pub async fn start_qr_login() -> Result<QrLoginInfo, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        service.start_qr_login().await.map_err(map_bili_error)
+    })
+    .await
+}
+
+pub async fn poll_qr_login(qrcode_key: String) -> Result<QrPollResult, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        let (status, auth) = service
+            .poll_qr_login(qrcode_key)
+            .await
+            .map_err(map_bili_error)?;
+        Ok(QrPollResult {
+            status,
+            auth: redact_auth_status(auth),
+        })
+    })
+    .await
+}
+
+pub async fn restore_session() -> Result<AuthStatus, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        let auth = service.restore_session().await.map_err(map_bili_error)?;
+        Ok(redact_auth_status(auth))
+    })
+    .await
+}
+
+pub async fn logout() -> Result<AuthStatus, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        let auth = service.logout().await.map_err(map_bili_error)?;
+        Ok(redact_auth_status(auth))
+    })
+    .await
+}
+
+pub fn auth_status() -> Result<AuthStatus, BridgeError> {
     guarded_call(|| {
-        let controller = get_or_init_controller()?;
-        let mut rx = controller.subscribe_clock();
-        FLUTTER_RUST_BRIDGE_HANDLER
-            .async_runtime()
-            .spawn(async move {
-                while let Some(anchor) = rx.recv().await {
-                    if sink.add(anchor).is_err() {
-                        break;
-                    }
-                }
-            });
-        Ok(())
+        let service = get_or_init_service()?;
+        Ok(redact_auth_status(service.auth_status()))
+    })?
+}
+
+pub fn list_liked() -> Result<Vec<Track>, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.list_liked().map_err(map_bili_error)
+    })?
+}
+
+pub fn toggle_like(track: Track) -> Result<bool, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.toggle_like(track).map_err(map_bili_error)
+    })?
+}
+
+pub fn list_recent(limit: usize) -> Result<Vec<Track>, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.list_recent(limit).map_err(map_bili_error)
+    })?
+}
+
+pub fn current_lyrics() -> Result<Option<LyricsDocument>, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        Ok(service.current_lyrics())
+    })?
+}
+
+pub fn preferences() -> Result<AppPreferences, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        Ok(service.preferences())
+    })?
+}
+
+pub fn update_preferences(prefs: AppPreferences) -> Result<AppPreferences, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.update_preferences(prefs).map_err(map_bili_error)
     })?
 }
 
 pub fn subscribe_states(sink: StreamSink<EngineStates>) -> Result<(), BridgeError> {
     guarded_call(|| {
-        let controller = get_or_init_controller()?;
-        let mut rx = controller.subscribe_states();
-        FLUTTER_RUST_BRIDGE_HANDLER
-            .async_runtime()
-            .spawn(async move {
-                while let Some(state) = rx.recv().await {
-                    if sink.add(state).is_err() {
-                        break;
-                    }
-                }
-            });
+        let service = get_or_init_service()?;
+        spawn_stream_forward(service.subscribe_states(), move |state| {
+            sink.add(state).is_ok()
+        });
+        Ok(())
+    })?
+}
+
+pub fn subscribe_clock(sink: StreamSink<PlaybackClockAnchor>) -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        spawn_stream_forward(service.subscribe_clock(), move |anchor| {
+            sink.add(anchor).is_ok()
+        });
+        Ok(())
+    })?
+}
+
+pub fn subscribe_queue(sink: StreamSink<QueueSnapshot>) -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        spawn_stream_forward(service.subscribe_queue(), move |snapshot| {
+            sink.add(snapshot).is_ok()
+        });
+        Ok(())
+    })?
+}
+
+pub fn subscribe_lyrics(sink: StreamSink<Option<LyricsDocument>>) -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        spawn_stream_forward(service.subscribe_lyrics(), move |doc| {
+            sink.add(doc).is_ok()
+        });
+        Ok(())
+    })?
+}
+
+pub fn subscribe_auth(sink: StreamSink<AuthStatus>) -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        spawn_stream_forward(service.subscribe_auth(), move |status| {
+            sink.add(redact_auth_status(status)).is_ok()
+        });
+        Ok(())
+    })?
+}
+
+pub fn subscribe_toasts(sink: StreamSink<ToastEvent>) -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        spawn_stream_forward(service.subscribe_toasts(), move |event| {
+            sink.add(redact_toast(event)).is_ok()
+        });
         Ok(())
     })?
 }
@@ -325,5 +739,144 @@ mod tests {
             .await
             .expect("heartbeat task must exit after receiver drops")
             .unwrap();
+    }
+
+    #[test]
+    fn map_bili_error_maps_codes_and_redacts_secrets() {
+        let cases = [
+            (BiliError::InvalidArgument("bad".into()), "INVALID_ARGUMENT"),
+            (BiliError::NotFound("missing".into()), "NOT_FOUND"),
+            (
+                BiliError::NotAuthenticated("login".into()),
+                "NOT_AUTHENTICATED",
+            ),
+            (
+                BiliError::PermissionDenied("denied".into()),
+                "PERMISSION_DENIED",
+            ),
+            (BiliError::Busy("busy".into()), "BUSY"),
+            (BiliError::RiskControl("risk".into()), "RISK_CONTROL"),
+            (
+                BiliError::ChargeOnlyPreview("vip".into()),
+                "CHARGE_ONLY_PREVIEW",
+            ),
+            (
+                BiliError::UnsupportedLegacyFormat("flv".into()),
+                "UNSUPPORTED_LEGACY_FORMAT",
+            ),
+            (
+                BiliError::CredentialStoreUnavailable("keyring".into()),
+                "CREDENTIAL_STORE_UNAVAILABLE",
+            ),
+        ];
+        for (err, expected_code) in cases {
+            assert_eq!(map_bili_error(err).code, expected_code);
+        }
+
+        let leaked = map_bili_error(BiliError::Network(
+            "failed SESSDATA=secret123; bili_jct=csrf456&qrcode_key=qr789".into(),
+        ));
+        assert_eq!(leaked.code, "NETWORK_ERROR");
+        assert!(!leaked.message.contains("secret123"));
+        assert!(!leaked.message.contains("csrf456"));
+        assert!(!leaked.message.contains("qr789"));
+        assert!(leaked.message.contains("<redacted>"));
+    }
+
+    #[test]
+    fn guarded_call_redacts_panic_payload() {
+        let err = guarded_call::<(), _>(|| {
+            panic!("boom SESSDATA=supersecretcookie");
+        })
+        .unwrap_err();
+        assert_eq!(err.code, "INTERNAL_PANIC");
+        assert!(!err.message.contains("supersecretcookie"));
+        assert!(err.message.contains("<redacted>"));
+    }
+
+    #[test]
+    fn redact_auth_and_toast_scrub_sensitive_tokens() {
+        let auth = AuthStatus {
+            logged_in: false,
+            uid: None,
+            username: None,
+            avatar_url: None,
+            degraded_reason: Some("error SESSDATA=abc123; \"refresh_token\":\"rt999\"".into()),
+        };
+        let redacted_auth = redact_auth_status(auth);
+        let reason = redacted_auth.degraded_reason.unwrap();
+        assert!(!reason.contains("abc123"));
+        assert!(!reason.contains("rt999"));
+        assert!(reason.contains("<redacted>"));
+
+        let toast = ToastEvent {
+            level: ToastLevel::Warning,
+            message: "failed with qrcode_key=qr_secret".into(),
+        };
+        let redacted_toast = redact_toast(toast);
+        assert_eq!(redacted_toast.level, ToastLevel::Warning);
+        assert!(!redacted_toast.message.contains("qr_secret"));
+        assert!(redacted_toast.message.contains("<redacted>"));
+    }
+
+    #[test]
+    fn bvid_lookup_and_qr_poll_results_preserve_fields() {
+        let track = Track {
+            id: TrackId::new("BV1test", "123"),
+            title: "Song".into(),
+            artist: Artist {
+                id: Some("42".into()),
+                name: "Artist".into(),
+            },
+            duration_secs: 200,
+            cover_url: "https://example.com/c.jpg".into(),
+            page_count: 1,
+            part_title: Some("P1".into()),
+        };
+        let page = PageInfo {
+            page: 1,
+            cid: "123".into(),
+            part: "P1".into(),
+            duration_secs: 200,
+        };
+        let lookup = BvidLookupResult {
+            track: track.clone(),
+            pages: vec![page.clone()],
+        };
+        assert_eq!(lookup.track, track);
+        assert_eq!(lookup.pages, vec![page]);
+
+        let poll = QrPollResult {
+            status: QrPollStatus::Success,
+            auth: AuthStatus {
+                logged_in: true,
+                uid: Some("100".into()),
+                username: Some("User".into()),
+                avatar_url: None,
+                degraded_reason: None,
+            },
+        };
+        assert_eq!(poll.status, QrPollStatus::Success);
+        assert!(poll.auth.logged_in);
+    }
+
+    #[tokio::test]
+    async fn guarded_async_on_catches_panic_and_redacts() {
+        let rt = tokio::runtime::Handle::current();
+        let err = guarded_async_on::<(), _>(&rt, async {
+            panic!("async boom bili_jct=secret_jct");
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "INTERNAL_PANIC");
+        assert!(!err.message.contains("secret_jct"));
+        assert!(err.message.contains("<redacted>"));
+    }
+
+    #[test]
+    fn stop_playback_is_noop_before_service_initialized() {
+        assert!(SERVICE.get().is_none());
+        stop_playback().expect("stop_playback before init must be a no-op");
+        assert!(SERVICE.get().is_none());
     }
 }

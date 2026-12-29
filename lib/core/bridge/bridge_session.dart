@@ -16,11 +16,17 @@ final bridgeSessionProvider = Provider<BridgeSession>((ref) {
 /// Manages the FRB v2 runtime lifecycle and tracks active Rust event streams
 /// so every subscription is cancelled deterministically on teardown.
 class BridgeSession {
-  BridgeSession({this.manageRuntime = true, this._onInit, this._onDispose});
+  BridgeSession({
+    this.manageRuntime = true,
+    this._onInit,
+    this._onDispose,
+    RustLibApi? api,
+  }) : _injectedApi = api;
 
   final bool manageRuntime;
   final Future<void> Function()? _onInit;
   final void Function()? _onDispose;
+  final RustLibApi? _injectedApi;
   final Set<StreamSubscription<Object?>> _subscriptions = {};
   Future<void>? _initFuture;
   Future<void>? _disposeFuture;
@@ -62,52 +68,217 @@ class BridgeSession {
     }
   }
 
-  Future<String> ping(String input) async {
-    await ensureInitialized();
+  void _ensureNotDisposed() {
     if (_disposed) {
       throw StateError('BridgeSession has already been disposed');
     }
-    return bridge_api.ping(input: input);
+  }
+
+  Future<String> ping(String input) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiPing(input: input) ??
+        bridge_api.ping(input: input);
   }
 
   Future<void> playBvid(String bvid) async {
     await ensureInitialized();
-    if (_disposed) {
-      throw StateError('BridgeSession has already been disposed');
-    }
-    return bridge_api.playBvid(bvid: bvid);
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiPlayBvid(bvid: bvid) ??
+        bridge_api.playBvid(bvid: bvid);
+  }
+
+  Future<void> playTrack(bridge_api.Track track) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiPlayTrack(track: track) ??
+        bridge_api.playTrack(track: track);
+  }
+
+  Future<void> playQueue(
+    List<bridge_api.Track> tracks, {
+    int startIndex = 0,
+  }) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    final clampedStart = startIndex < 0 ? 0 : startIndex;
+    final start = BigInt.from(clampedStart);
+    return _injectedApi?.crateApiPlayQueue(tracks: tracks, startIndex: start) ??
+        bridge_api.playQueue(tracks: tracks, startIndex: start);
+  }
+
+  Future<void> enqueueTrack(bridge_api.Track track) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiEnqueueTrack(track: track) ??
+        bridge_api.enqueueTrack(track: track);
+  }
+
+  Future<void> playQueueIndex(int index) async {
+    RangeError.checkNotNegative(index, 'index');
+    await ensureInitialized();
+    _ensureNotDisposed();
+    final idx = BigInt.from(index);
+    return _injectedApi?.crateApiPlayQueueIndex(index: idx) ??
+        bridge_api.playQueueIndex(index: idx);
+  }
+
+  Future<void> removeQueueIndex(int index) async {
+    RangeError.checkNotNegative(index, 'index');
+    await ensureInitialized();
+    _ensureNotDisposed();
+    final idx = BigInt.from(index);
+    return _injectedApi?.crateApiRemoveQueueIndex(index: idx) ??
+        bridge_api.removeQueueIndex(index: idx);
+  }
+
+  Future<void> clearQueue() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiClearQueue() ?? bridge_api.clearQueue();
+  }
+
+  Future<void> nextTrack() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiNextTrack() ?? bridge_api.nextTrack();
+  }
+
+  Future<void> prevTrack() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiPrevTrack() ?? bridge_api.prevTrack();
   }
 
   Future<void> togglePause() async {
     await ensureInitialized();
-    if (_disposed) {
-      throw StateError('BridgeSession has already been disposed');
-    }
-    return bridge_api.togglePause();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiTogglePause() ?? bridge_api.togglePause();
   }
 
   Future<void> seekMs(int positionMs) async {
     await ensureInitialized();
-    if (_disposed) {
-      throw StateError('BridgeSession has already been disposed');
-    }
-    return bridge_api.seekMs(positionMs: BigInt.from(positionMs));
+    _ensureNotDisposed();
+    final clamped = positionMs < 0 ? 0 : positionMs;
+    final pos = BigInt.from(clamped);
+    return _injectedApi?.crateApiSeekMs(positionMs: pos) ??
+        bridge_api.seekMs(positionMs: pos);
   }
 
   Future<void> setVolume(double volume) async {
     await ensureInitialized();
-    if (_disposed) {
-      throw StateError('BridgeSession has already been disposed');
-    }
-    return bridge_api.setVolume(volume: volume);
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiSetVolume(volume: volume) ??
+        bridge_api.setVolume(volume: volume);
+  }
+
+  Future<void> setPlayMode(bridge_api.PlayMode mode) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiSetPlayMode(mode: mode) ??
+        bridge_api.setPlayMode(mode: mode);
   }
 
   Future<void> stopPlayback() async {
     await ensureInitialized();
-    if (_disposed) {
-      throw StateError('BridgeSession has already been disposed');
-    }
-    return bridge_api.stopPlayback();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiStopPlayback() ?? bridge_api.stopPlayback();
+  }
+
+  Future<List<bridge_api.Track>> searchTracks(
+    String keyword, {
+    int page = 1,
+  }) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    final clampedPage = page < 1 ? 1 : page;
+    return _injectedApi?.crateApiSearchTracks(
+          keyword: keyword,
+          page: clampedPage,
+        ) ??
+        bridge_api.searchTracks(keyword: keyword, page: clampedPage);
+  }
+
+  Future<bridge_api.BvidLookupResult> lookupBvid(String bvid) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiLookupBvid(bvid: bvid) ??
+        bridge_api.lookupBvid(bvid: bvid);
+  }
+
+  Future<bridge_api.QrLoginInfo> startQrLogin() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiStartQrLogin() ?? bridge_api.startQrLogin();
+  }
+
+  Future<bridge_api.QrPollResult> pollQrLogin(String qrcodeKey) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiPollQrLogin(qrcodeKey: qrcodeKey) ??
+        bridge_api.pollQrLogin(qrcodeKey: qrcodeKey);
+  }
+
+  Future<bridge_api.AuthStatus> restoreSession() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiRestoreSession() ??
+        bridge_api.restoreSession();
+  }
+
+  Future<bridge_api.AuthStatus> logout() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiLogout() ?? bridge_api.logout();
+  }
+
+  Future<bridge_api.AuthStatus> authStatus() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiAuthStatus() ?? bridge_api.authStatus();
+  }
+
+  Future<List<bridge_api.Track>> listLiked() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiListLiked() ?? bridge_api.listLiked();
+  }
+
+  Future<bool> toggleLike(bridge_api.Track track) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiToggleLike(track: track) ??
+        bridge_api.toggleLike(track: track);
+  }
+
+  Future<List<bridge_api.Track>> listRecent({int limit = 50}) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    final clamped = limit < 0 ? 0 : limit;
+    final cap = BigInt.from(clamped);
+    return _injectedApi?.crateApiListRecent(limit: cap) ??
+        bridge_api.listRecent(limit: cap);
+  }
+
+  Future<bridge_api.LyricsDocument?> currentLyrics() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiCurrentLyrics() ?? bridge_api.currentLyrics();
+  }
+
+  Future<bridge_api.AppPreferences> preferences() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiPreferences() ?? bridge_api.preferences();
+  }
+
+  Future<bridge_api.AppPreferences> updatePreferences(
+    bridge_api.AppPreferences prefs,
+  ) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiUpdatePreferences(prefs: prefs) ??
+        bridge_api.updatePreferences(prefs: prefs);
   }
 
   /// Registers any stream subscription so [cancelAllSubscriptions] and
@@ -140,9 +311,7 @@ class BridgeSession {
     void Function()? onDone,
   }) async {
     await ensureInitialized();
-    if (_disposed) {
-      throw StateError('BridgeSession has already been disposed');
-    }
+    _ensureNotDisposed();
     late final StreamSubscription<T> subscription;
     subscription = openStream().listen(
       onData,
@@ -156,13 +325,95 @@ class BridgeSession {
     return trackSubscription(subscription);
   }
 
+  Stream<T> _streamFor<T>(Stream<T> Function() openStream) {
+    StreamSubscription<T>? innerSub;
+    var cancelled = false;
+    late final StreamController<T> controller;
+    controller = StreamController<T>(
+      onListen: () {
+        unawaited(() async {
+          try {
+            await ensureInitialized();
+            if (cancelled || _disposed) {
+              if (!controller.isClosed) {
+                await controller.close();
+              }
+              return;
+            }
+            innerSub = openStream().listen(
+              (event) {
+                if (!controller.isClosed) {
+                  controller.add(event);
+                }
+              },
+              onError: (Object error, StackTrace stackTrace) {
+                if (!controller.isClosed) {
+                  controller.addError(error, stackTrace);
+                }
+              },
+              onDone: () {
+                final sub = innerSub;
+                if (sub != null) {
+                  _subscriptions.remove(sub);
+                }
+                if (!controller.isClosed) {
+                  unawaited(controller.close());
+                }
+              },
+              cancelOnError: false,
+            );
+            trackSubscription(innerSub!);
+          } catch (error, stackTrace) {
+            if (!controller.isClosed) {
+              controller.addError(error, stackTrace);
+              await controller.close();
+            }
+          }
+        }());
+      },
+      onCancel: () async {
+        cancelled = true;
+        final sub = innerSub;
+        innerSub = null;
+        await untrackAndCancel(sub);
+      },
+    );
+    return controller.stream;
+  }
+
+  Stream<bridge_api.EngineStates> statesStream() => _streamFor(
+    () => _injectedApi?.crateApiSubscribeStates() ?? bridge_api.subscribeStates(),
+  );
+
+  Stream<bridge_api.PlaybackClockAnchor> clockStream() => _streamFor(
+    () => _injectedApi?.crateApiSubscribeClock() ?? bridge_api.subscribeClock(),
+  );
+
+  Stream<bridge_api.QueueSnapshot> queueStream() => _streamFor(
+    () => _injectedApi?.crateApiSubscribeQueue() ?? bridge_api.subscribeQueue(),
+  );
+
+  Stream<bridge_api.LyricsDocument?> lyricsStream() => _streamFor(
+    () => _injectedApi?.crateApiSubscribeLyrics() ?? bridge_api.subscribeLyrics(),
+  );
+
+  Stream<bridge_api.AuthStatus> authStream() => _streamFor(
+    () => _injectedApi?.crateApiSubscribeAuth() ?? bridge_api.subscribeAuth(),
+  );
+
+  Stream<bridge_api.ToastEvent> toastsStream() => _streamFor(
+    () => _injectedApi?.crateApiSubscribeToasts() ?? bridge_api.subscribeToasts(),
+  );
+
   Future<StreamSubscription<BigInt>> subscribeHeartbeat({
     required void Function(BigInt sequence) onData,
     void Function(Object error, StackTrace stackTrace)? onError,
     void Function()? onDone,
   }) {
     return _subscribe(
-      openStream: bridge_api.subscribeHeartbeat,
+      openStream: () =>
+          _injectedApi?.crateApiSubscribeHeartbeat() ??
+          bridge_api.subscribeHeartbeat(),
       onData: onData,
       onError: onError,
       onDone: onDone,
@@ -175,7 +426,8 @@ class BridgeSession {
     void Function()? onDone,
   }) {
     return _subscribe(
-      openStream: bridge_api.subscribeClock,
+      openStream: () =>
+          _injectedApi?.crateApiSubscribeClock() ?? bridge_api.subscribeClock(),
       onData: onData,
       onError: onError,
       onDone: onDone,
@@ -188,7 +440,67 @@ class BridgeSession {
     void Function()? onDone,
   }) {
     return _subscribe(
-      openStream: bridge_api.subscribeStates,
+      openStream: () =>
+          _injectedApi?.crateApiSubscribeStates() ??
+          bridge_api.subscribeStates(),
+      onData: onData,
+      onError: onError,
+      onDone: onDone,
+    );
+  }
+
+  Future<StreamSubscription<bridge_api.QueueSnapshot>> subscribeQueue({
+    required void Function(bridge_api.QueueSnapshot snapshot) onData,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    void Function()? onDone,
+  }) {
+    return _subscribe(
+      openStream: () =>
+          _injectedApi?.crateApiSubscribeQueue() ?? bridge_api.subscribeQueue(),
+      onData: onData,
+      onError: onError,
+      onDone: onDone,
+    );
+  }
+
+  Future<StreamSubscription<bridge_api.LyricsDocument?>> subscribeLyrics({
+    required void Function(bridge_api.LyricsDocument? lyrics) onData,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    void Function()? onDone,
+  }) {
+    return _subscribe(
+      openStream: () =>
+          _injectedApi?.crateApiSubscribeLyrics() ??
+          bridge_api.subscribeLyrics(),
+      onData: onData,
+      onError: onError,
+      onDone: onDone,
+    );
+  }
+
+  Future<StreamSubscription<bridge_api.AuthStatus>> subscribeAuth({
+    required void Function(bridge_api.AuthStatus status) onData,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    void Function()? onDone,
+  }) {
+    return _subscribe(
+      openStream: () =>
+          _injectedApi?.crateApiSubscribeAuth() ?? bridge_api.subscribeAuth(),
+      onData: onData,
+      onError: onError,
+      onDone: onDone,
+    );
+  }
+
+  Future<StreamSubscription<bridge_api.ToastEvent>> subscribeToasts({
+    required void Function(bridge_api.ToastEvent event) onData,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    void Function()? onDone,
+  }) {
+    return _subscribe(
+      openStream: () =>
+          _injectedApi?.crateApiSubscribeToasts() ??
+          bridge_api.subscribeToasts(),
       onData: onData,
       onError: onError,
       onDone: onDone,
@@ -207,8 +519,16 @@ class BridgeSession {
   }
 
   Future<void> _runDispose() async {
-    await cancelAllSubscriptions();
     final initFuture = _initFuture;
+    if (_initialized) {
+      try {
+        await (_injectedApi?.crateApiStopPlayback() ??
+            bridge_api.stopPlayback());
+      } catch (_) {
+        // Best-effort shutdown: ignore if already stopped or uninitialized.
+      }
+    }
+    await cancelAllSubscriptions();
     if (initFuture != null) {
       try {
         await initFuture;

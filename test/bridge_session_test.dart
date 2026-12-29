@@ -7,14 +7,51 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _CountingRustLibApi implements RustLibApi {
   StreamController<BigInt> controller = StreamController<BigInt>.broadcast();
+  StreamController<EngineStates> statesController =
+      StreamController<EngineStates>.broadcast();
+  StreamController<PlaybackClockAnchor> clockController =
+      StreamController<PlaybackClockAnchor>.broadcast();
+  StreamController<QueueSnapshot> queueController =
+      StreamController<QueueSnapshot>.broadcast();
+  StreamController<LyricsDocument?> lyricsController =
+      StreamController<LyricsDocument?>.broadcast();
+  StreamController<AuthStatus> authController =
+      StreamController<AuthStatus>.broadcast();
+  StreamController<ToastEvent> toastsController =
+      StreamController<ToastEvent>.broadcast();
+
+  final List<String> events = [];
   int pingCalls = 0;
   int subscribeCalls = 0;
+  int stopCalls = 0;
+  BigInt? lastSeekMs;
+  Object? stopError;
 
   Future<void> reset() async {
-    await controller.close();
+    await closeAll();
     controller = StreamController<BigInt>.broadcast();
+    statesController = StreamController<EngineStates>.broadcast();
+    clockController = StreamController<PlaybackClockAnchor>.broadcast();
+    queueController = StreamController<QueueSnapshot>.broadcast();
+    lyricsController = StreamController<LyricsDocument?>.broadcast();
+    authController = StreamController<AuthStatus>.broadcast();
+    toastsController = StreamController<ToastEvent>.broadcast();
+    events.clear();
     pingCalls = 0;
     subscribeCalls = 0;
+    stopCalls = 0;
+    lastSeekMs = null;
+    stopError = null;
+  }
+
+  Future<void> closeAll() async {
+    await controller.close();
+    await statesController.close();
+    await clockController.close();
+    await queueController.close();
+    await lyricsController.close();
+    await authController.close();
+    await toastsController.close();
   }
 
   @override
@@ -36,22 +73,135 @@ class _CountingRustLibApi implements RustLibApi {
   Future<void> crateApiPlayBvid({required String bvid}) async {}
 
   @override
-  Future<void> crateApiSeekMs({required BigInt positionMs}) async {}
+  Future<void> crateApiPlayTrack({required Track track}) async {}
+
+  @override
+  Future<void> crateApiPlayQueue({
+    required List<Track> tracks,
+    required BigInt startIndex,
+  }) async {}
+
+  @override
+  Future<void> crateApiEnqueueTrack({required Track track}) async {}
+
+  @override
+  Future<void> crateApiPlayQueueIndex({required BigInt index}) async {}
+
+  @override
+  Future<void> crateApiRemoveQueueIndex({required BigInt index}) async {}
+
+  @override
+  Future<void> crateApiClearQueue() async {}
+
+  @override
+  Future<void> crateApiNextTrack() async {}
+
+  @override
+  Future<void> crateApiPrevTrack() async {}
+
+  @override
+  Future<void> crateApiSeekMs({required BigInt positionMs}) async {
+    lastSeekMs = positionMs;
+  }
 
   @override
   Future<void> crateApiSetVolume({required double volume}) async {}
 
   @override
-  Future<void> crateApiStopPlayback() async {}
+  Future<void> crateApiSetPlayMode({required PlayMode mode}) async {}
+
+  @override
+  Future<void> crateApiStopPlayback() async {
+    stopCalls++;
+    events.add('stopPlayback');
+    final err = stopError;
+    if (err != null) {
+      throw err;
+    }
+  }
 
   @override
   Future<void> crateApiTogglePause() async {}
 
   @override
-  Stream<PlaybackClockAnchor> crateApiSubscribeClock() => const Stream.empty();
+  Future<List<Track>> crateApiSearchTracks({
+    required String keyword,
+    required int page,
+  }) async => const [];
 
   @override
-  Stream<EngineStates> crateApiSubscribeStates() => const Stream.empty();
+  Future<BvidLookupResult> crateApiLookupBvid({required String bvid}) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<QrLoginInfo> crateApiStartQrLogin() async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<QrPollResult> crateApiPollQrLogin({required String qrcodeKey}) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<AuthStatus> crateApiRestoreSession() async =>
+      const AuthStatus(loggedIn: false);
+
+  @override
+  Future<AuthStatus> crateApiLogout() async =>
+      const AuthStatus(loggedIn: false);
+
+  @override
+  Future<AuthStatus> crateApiAuthStatus() async =>
+      const AuthStatus(loggedIn: false);
+
+  @override
+  Future<List<Track>> crateApiListLiked() async => const [];
+
+  @override
+  Future<bool> crateApiToggleLike({required Track track}) async => false;
+
+  @override
+  Future<List<Track>> crateApiListRecent({required BigInt limit}) async =>
+      const [];
+
+  @override
+  Future<LyricsDocument?> crateApiCurrentLyrics() async => null;
+
+  @override
+  Future<AppPreferences> crateApiPreferences() async => const AppPreferences(
+    themeMode: 'system',
+    locale: 'system',
+    motionMode: 'immersive',
+    audioQuality: AudioQuality.high,
+    volume: 1.0,
+    playMode: PlayMode.sequential,
+  );
+
+  @override
+  Future<AppPreferences> crateApiUpdatePreferences({
+    required AppPreferences prefs,
+  }) async => prefs;
+
+  @override
+  Stream<EngineStates> crateApiSubscribeStates() => statesController.stream;
+
+  @override
+  Stream<PlaybackClockAnchor> crateApiSubscribeClock() =>
+      clockController.stream;
+
+  @override
+  Stream<QueueSnapshot> crateApiSubscribeQueue() => queueController.stream;
+
+  @override
+  Stream<LyricsDocument?> crateApiSubscribeLyrics() => lyricsController.stream;
+
+  @override
+  Stream<AuthStatus> crateApiSubscribeAuth() => authController.stream;
+
+  @override
+  Stream<ToastEvent> crateApiSubscribeToasts() => toastsController.stream;
 }
 
 void main() {
@@ -66,46 +216,49 @@ void main() {
   });
 
   tearDownAll(() async {
-    await fakeApi.controller.close();
+    await fakeApi.closeAll();
   });
 
-  test('dispose during in-flight init disposes runtime once and blocks calls', () async {
-    final initCompleter = Completer<void>();
-    var disposeCalls = 0;
+  test(
+    'dispose during in-flight init disposes runtime once and blocks calls',
+    () async {
+      final initCompleter = Completer<void>();
+      var disposeCalls = 0;
 
-    final session = BridgeSession(
-      onInit: () => initCompleter.future,
-      onDispose: () => disposeCalls++,
-    );
+      final session = BridgeSession(
+        onInit: () => initCompleter.future,
+        onDispose: () => disposeCalls++,
+      );
 
-    final pingFuture = session.ping('hello');
-    final subFuture = session.subscribeHeartbeat(onData: (_) {});
-    final dispose1 = session.dispose();
-    final dispose2 = session.dispose();
+      final pingFuture = session.ping('hello');
+      final subFuture = session.subscribeHeartbeat(onData: (_) {});
+      final dispose1 = session.dispose();
+      final dispose2 = session.dispose();
 
-    var dispose1Done = false;
-    unawaited(dispose1.then((_) => dispose1Done = true));
-    await Future<void>.delayed(Duration.zero);
-    expect(dispose1Done, isFalse);
+      var dispose1Done = false;
+      unawaited(dispose1.then((_) => dispose1Done = true));
+      await Future<void>.delayed(Duration.zero);
+      expect(dispose1Done, isFalse);
 
-    initCompleter.complete();
+      initCompleter.complete();
 
-    await expectLater(pingFuture, throwsStateError);
-    await expectLater(subFuture, throwsStateError);
-    await Future.wait([dispose1, dispose2]);
+      await expectLater(pingFuture, throwsStateError);
+      await expectLater(subFuture, throwsStateError);
+      await Future.wait([dispose1, dispose2]);
 
-    expect(disposeCalls, 1);
-    expect(session.isInitialized, isFalse);
-    expect(session.isDisposed, isTrue);
-    expect(fakeApi.pingCalls, 0);
-    expect(fakeApi.subscribeCalls, 0);
+      expect(disposeCalls, 1);
+      expect(session.isInitialized, isFalse);
+      expect(session.isDisposed, isTrue);
+      expect(fakeApi.pingCalls, 0);
+      expect(fakeApi.subscribeCalls, 0);
 
-    await expectLater(session.ping('after'), throwsStateError);
-    await expectLater(
-      session.subscribeHeartbeat(onData: (_) {}),
-      throwsStateError,
-    );
-  });
+      await expectLater(session.ping('after'), throwsStateError);
+      await expectLater(
+        session.subscribeHeartbeat(onData: (_) {}),
+        throwsStateError,
+      );
+    },
+  );
 
   test('dispose cancels tracked subscriptions before returning', () async {
     var disposeCalls = 0;
@@ -143,5 +296,90 @@ void main() {
     await expectLater(initFuture, throwsStateError);
     await disposeFuture;
     expect(disposeCalls, 0);
+  });
+
+  test(
+    'dispose calls stopPlayback before cancelling streams and disposing runtime',
+    () async {
+      final session = BridgeSession(
+        onInit: () async {},
+        onDispose: () => fakeApi.events.add('runtimeDispose'),
+      );
+
+      await session.subscribeHeartbeat(onData: (_) {}, onDone: () {});
+      await session.dispose();
+
+      expect(fakeApi.stopCalls, 1);
+      expect(fakeApi.controller.hasListener, isFalse);
+      expect(fakeApi.events, ['stopPlayback', 'runtimeDispose']);
+    },
+  );
+
+  test('dispose ignores stopPlayback errors and still cleans up', () async {
+    fakeApi.stopError = StateError('already stopped');
+    var disposeCalls = 0;
+    final session = BridgeSession(
+      onInit: () async {},
+      onDispose: () => disposeCalls++,
+    );
+
+    await session.subscribeHeartbeat(onData: (_) {});
+    await session.dispose();
+
+    expect(fakeApi.stopCalls, 1);
+    expect(fakeApi.controller.hasListener, isFalse);
+    expect(disposeCalls, 1);
+  });
+
+  test('dispose does not call stopPlayback when never initialized', () async {
+    var disposeCalls = 0;
+    final session = BridgeSession(
+      onInit: () async {},
+      onDispose: () => disposeCalls++,
+    );
+
+    await session.dispose();
+
+    expect(fakeApi.stopCalls, 0);
+    expect(disposeCalls, 0);
+  });
+
+  test('seekMs clamps negative values to zero', () async {
+    final session = BridgeSession(onInit: () async {}, onDispose: () {});
+    await session.seekMs(-250);
+    expect(fakeApi.lastSeekMs, BigInt.zero);
+
+    await session.seekMs(4200);
+    expect(fakeApi.lastSeekMs, BigInt.from(4200));
+    await session.dispose();
+  });
+
+  test('new stream subscriptions clean up deterministically on dispose', () async {
+    final session = BridgeSession(onInit: () async {}, onDispose: () {});
+
+    await session.subscribeStates(onData: (_) {});
+    await session.subscribeClock(onData: (_) {});
+    await session.subscribeQueue(onData: (_) {});
+    await session.subscribeLyrics(onData: (_) {});
+    await session.subscribeAuth(onData: (_) {});
+    await session.subscribeToasts(onData: (_) {});
+
+    expect(session.activeSubscriptionCount, 6);
+    expect(fakeApi.statesController.hasListener, isTrue);
+    expect(fakeApi.clockController.hasListener, isTrue);
+    expect(fakeApi.queueController.hasListener, isTrue);
+    expect(fakeApi.lyricsController.hasListener, isTrue);
+    expect(fakeApi.authController.hasListener, isTrue);
+    expect(fakeApi.toastsController.hasListener, isTrue);
+
+    await session.dispose();
+
+    expect(session.activeSubscriptionCount, 0);
+    expect(fakeApi.statesController.hasListener, isFalse);
+    expect(fakeApi.clockController.hasListener, isFalse);
+    expect(fakeApi.queueController.hasListener, isFalse);
+    expect(fakeApi.lyricsController.hasListener, isFalse);
+    expect(fakeApi.authController.hasListener, isFalse);
+    expect(fakeApi.toastsController.hasListener, isFalse);
   });
 }
