@@ -63,12 +63,15 @@ Measured at Task 5 completion (after `shaders/fluid_glow.frag`, `FluidGlowBackgr
 | :--- | :--- | :--- | :--- |
 | Cold start (Impeller init) | ≤ 3,000 ms | **147.8 ms median** (`142.3–149.5 ms`, 3 runs) | Spawn to `embedder_surface_gl_impeller.cc` ready log |
 | Cold start (post-cursor map) | ≤ 3,000 ms | **159.8 ms median** (`157.2–169.6 ms`, 3 runs) | First GTK/GDK map cursor warning timestamp |
-| Release RSS (`VmRSS` / `VmHWM`) | ≤ 250 MB | **191.4 MiB** (`191,420 kB`) | Identical at `t+2.0s` and `t+7.0s`; zero growth |
-| Release Private Anon (`RssAnon`) | — | **60.3 MiB** (`61,776 kB`) | `RssFile`: `112,016 kB`, `VmSize`: `1,926,592 kB` |
-| Steady idle CPU (frozen shader) | Near-zero | **0.80% of 1 core** (~0.06% total 14 cores) | `0.04s` CPU time over `5.001s` wall time (`PlaybackState::idle`, shader frozen) |
+| Idle RSS (`PlaybackState::idle`, frozen shader) | ≤ 250 MB | **186.9 MiB** (`191,420 kB` ÷ 1024) | `VmRSS` / `VmHWM` identical at `t+2.0s` and `t+7.0s`; zero growth |
+| Idle Private Anon (`RssAnon`) | — | **60.3 MiB** (`61,776 kB` ÷ 1024) | `RssFile`: `109.4 MiB` (`112,016 kB`), `VmSize`: `1,881.4 MiB` (`1,926,592 kB`) |
+| Active playback RSS | ≤ 250 MB | **Not Tested** | Requires interactive playback session (no Wayland input-injection tool installed) |
+| Steady idle CPU (`PlaybackState::idle`, frozen shader) | Near-zero | **0.80% of 1 core** (~0.06% total 14 cores) | `0.04s` CPU time over `5.001s` wall time (startup idle, shader frozen) |
+| Active-playback CPU % | Low | **Not Tested** | Requires interactive live playback session |
+| Paused/minimized idle CPU % & GPU % | Near-zero | **Not Tested** | Minimized/paused state not triggered interactively; `intel_gpu_top` not installed |
+| Active shader FPS & GPU % | 60 FPS | **Not measured** | `intel_gpu_top` and Wayland input tools (`ydotool`/`wtype`/`xdotool`) not installed in CLI session |
 | Threads / Open FDs | Stable | `64 → 62` threads / `62` FDs | Measured at `t+2.0s` and `t+7.0s` |
 | Release stability / crash check | Zero crashes | Clean `SIGTERM` exit (`-15`) | `coredumpctl list --since "10 minutes ago"`: zero `bilibeats` dumps |
-| Active shader FPS & GPU % | 60 FPS | **Not measured** | `intel_gpu_top` and Wayland input tools (`ydotool`/`wtype`/`xdotool`) not installed in CLI session |
 
 ---
 

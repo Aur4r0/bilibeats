@@ -193,6 +193,9 @@ class _M0HarnessPageState extends ConsumerState<M0HarnessPage>
         anchor.monotonicAnchorMs.toInt() - _stopwatch.elapsedMilliseconds;
     if (!mounted) return;
     setState(() {
+      if (anchor.durationMs == null || anchor.durationMs == BigInt.zero) {
+        _isDraggingSeek = false;
+      }
       if (!_isDraggingSeek) {
         _displayPositionMs = _currentInterpolatedMs();
       }
@@ -247,7 +250,15 @@ class _M0HarnessPageState extends ConsumerState<M0HarnessPage>
       _isDraggingSeek = false;
       _displayPositionMs = targetMs;
     });
-    await _runCommand((s) => s.seekMs(targetMs));
+    try {
+      await ref.read(bridgeSessionProvider).seekMs(targetMs);
+    } on BridgeError catch (err) {
+      if (!mounted) return;
+      setState(() => _errorMessage = '[${err.code}] ${err.message}');
+    } catch (err) {
+      if (!mounted) return;
+      setState(() => _errorMessage = '$err');
+    }
   }
 
   Future<void> _updateVolume(double value) async {
@@ -384,9 +395,8 @@ class _M0HarnessPageState extends ConsumerState<M0HarnessPage>
     final isPlaying = _states.playback == PlaybackState.playing;
     final shaderActive = !_reducedMotion && isPlaying;
     final durationMs = _anchor.durationMs?.toInt();
-    final sliderMax = (durationMs != null && durationMs > 0)
-        ? durationMs.toDouble()
-        : 1000.0;
+    final canSeek = durationMs != null && durationMs > 0;
+    final sliderMax = canSeek ? durationMs.toDouble() : 1000.0;
     final displayedMs = _isDraggingSeek
         ? _dragSeekMs.round()
         : _displayPositionMs;
@@ -585,7 +595,7 @@ class _M0HarnessPageState extends ConsumerState<M0HarnessPage>
                                 child: Slider(
                                   value: sliderValue,
                                   max: sliderMax,
-                                  onChangeStart: durationMs == null
+                                  onChangeStart: !canSeek
                                       ? null
                                       : (v) {
                                           setState(() {
@@ -593,10 +603,10 @@ class _M0HarnessPageState extends ConsumerState<M0HarnessPage>
                                             _dragSeekMs = v;
                                           });
                                         },
-                                  onChanged: durationMs == null
+                                  onChanged: !canSeek
                                       ? null
                                       : (v) => setState(() => _dragSeekMs = v),
-                                  onChangeEnd: durationMs == null
+                                  onChangeEnd: !canSeek
                                       ? null
                                       : (v) => unawaited(_commitSeek(v)),
                                 ),
@@ -604,7 +614,7 @@ class _M0HarnessPageState extends ConsumerState<M0HarnessPage>
                               SizedBox(
                                 width: 138,
                                 child: Text(
-                                  '${_formatMs(displayedMs, showMillis: true)} / ${durationMs == null ? '--:--' : _formatMs(durationMs)}',
+                                  '${_formatMs(displayedMs, showMillis: true)} / ${!canSeek ? '--:--' : _formatMs(durationMs)}',
                                   textAlign: TextAlign.right,
                                   style: const TextStyle(
                                     color: Colors.white,

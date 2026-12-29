@@ -10,13 +10,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _FakeRustLibApi implements RustLibApi {
-  final statesController = StreamController<EngineStates>.broadcast();
-  final clockController = StreamController<PlaybackClockAnchor>.broadcast();
+  StreamController<EngineStates> statesController =
+      StreamController<EngineStates>.broadcast();
+  StreamController<PlaybackClockAnchor> clockController =
+      StreamController<PlaybackClockAnchor>.broadcast();
   final List<String> playedBvids = [];
   int pauseCalls = 0;
   int stopCalls = 0;
   double? lastVolume;
   BigInt? lastSeekMs;
+  Completer<void>? playCompleter;
+
+  Future<void> reset() async {
+    await statesController.close();
+    await clockController.close();
+    statesController = StreamController<EngineStates>.broadcast();
+    clockController = StreamController<PlaybackClockAnchor>.broadcast();
+    playedBvids.clear();
+    pauseCalls = 0;
+    stopCalls = 0;
+    lastVolume = null;
+    lastSeekMs = null;
+    playCompleter = null;
+  }
 
   @override
   Future<void> crateApiInitApp() async {}
@@ -30,6 +46,10 @@ class _FakeRustLibApi implements RustLibApi {
   @override
   Future<void> crateApiPlayBvid({required String bvid}) async {
     playedBvids.add(bvid);
+    final completer = playCompleter;
+    if (completer != null) {
+      await completer.future;
+    }
   }
 
   @override
@@ -65,12 +85,24 @@ class _FakeRustLibApi implements RustLibApi {
 }
 
 void main() {
+  final fakeApi = _FakeRustLibApi();
+
+  setUpAll(() {
+    RustLib.initMock(api: fakeApi);
+  });
+
+  setUp(() async {
+    await fakeApi.reset();
+  });
+
+  tearDownAll(() async {
+    await fakeApi.close();
+  });
+
   testWidgets(
     'mounts M0HarnessPage, updates state/clock streams, toggles shader, and disposes cleanly',
     (WidgetTester tester) async {
-      final fakeApi = _FakeRustLibApi();
       var disposed = false;
-      RustLib.initMock(api: fakeApi);
 
       await tester.pumpWidget(
         ProviderScope(
@@ -150,8 +182,6 @@ void main() {
       expect(fakeApi.statesController.hasListener, isFalse);
       expect(fakeApi.clockController.hasListener, isFalse);
       expect(disposed, isTrue);
-
-      await fakeApi.close();
     },
   );
 
@@ -188,4 +218,85 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'dispatches seekMs while play command is in-flight and disables slider on zero duration',
+    (WidgetTester tester) async {
+      fakeApi.playCompleter = Completer<void>();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            bridgeSessionProvider.overrideWith((ref) {
+              final session = BridgeSession(
+                onInit: () async {},
+                onDispose: () {},
+              );
+              ref.onDispose(() {
+                unawaited(session.dispose());
+              });
+              return session;
+            }),
+          ],
+          child: const BiliBeatsApp(),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      fakeApi.clockController.add(
+        PlaybackClockAnchor(
+          positionMs: BigInt.from(1000),
+          durationMs: BigInt.from(100000),
+          monotonicAnchorMs: BigInt.from(1000),
+          isPlaying: true,
+          playbackRate: 1.0,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+
+      // Keep Play in-flight so _commandBusy is true.
+      await tester.tap(find.text('Play'));
+      await tester.pump();
+      expect(fakeApi.playedBvids, ['BV1YYUazDEca']);
+
+      final seekSlider = tester.widget<Slider>(find.byType(Slider).first);
+      expect(seekSlider.onChangeEnd, isNotNull);
+
+      seekSlider.onChangeStart!(20000);
+      seekSlider.onChanged!(45000);
+      seekSlider.onChangeEnd!(45000);
+      await tester.pump();
+
+      expect(fakeApi.lastSeekMs, BigInt.from(45000));
+
+      // A zero-duration anchor resets drag state and disables the seek slider.
+      seekSlider.onChangeStart!(50000);
+      await tester.pump();
+      fakeApi.clockController.add(
+        PlaybackClockAnchor(
+          positionMs: BigInt.zero,
+          durationMs: BigInt.zero,
+          monotonicAnchorMs: BigInt.from(2000),
+          isPlaying: false,
+          playbackRate: 1.0,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+
+      final disabledSlider = tester.widget<Slider>(find.byType(Slider).first);
+      expect(disabledSlider.onChangeStart, isNull);
+      expect(disabledSlider.onChanged, isNull);
+      expect(disabledSlider.onChangeEnd, isNull);
+
+      fakeApi.playCompleter!.complete();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
 }
