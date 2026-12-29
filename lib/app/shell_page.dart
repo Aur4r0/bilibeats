@@ -6,9 +6,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/bridge/api.dart';
 import '../core/bridge/app_providers.dart';
+import '../core/bridge/bridge_session.dart';
 import '../core/design_system/tokens.dart';
 import '../core/l10n/generated/app_localizations.dart';
+import '../features/auth/qr_login_dialog.dart';
+import '../features/library/library_page.dart';
 import '../features/search/search_page.dart';
+import '../features/settings/settings_page.dart';
 import '../shared/utils/local_toast.dart';
 import '../shared/widgets/artwork_image.dart';
 import '../shared/widgets/player_bar.dart';
@@ -36,6 +40,8 @@ class BiliBeatsShell extends ConsumerStatefulWidget {
   static const themeToggleKey = ValueKey<String>('shell_theme_toggle');
   static const localeToggleKey = ValueKey<String>('shell_locale_toggle');
   static const authChipKey = ValueKey<String>('shell_auth_chip');
+  static const accountLogoutKey = ValueKey<String>('shell_account_logout');
+  static const accountCloseKey = ValueKey<String>('shell_account_close');
   static const toastCloseKey = ValueKey<String>('shell_toast_close');
 
   static Key navItemKey(AppSection section) =>
@@ -200,10 +206,27 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
     );
   }
 
+  void _handleAuthTap(AuthStatus? auth) {
+    final override = widget.onAuthTap;
+    if (override != null) {
+      override();
+      return;
+    }
+    if (auth?.loggedIn == true) {
+      unawaited(
+        showDialog<void>(
+          context: context,
+          builder: (_) => _AccountDialog(auth: auth!),
+        ),
+      );
+    } else {
+      unawaited(QrLoginDialog.show(context));
+    }
+  }
+
   Widget _buildSectionContent(
     AppSection section,
     BuildContext context,
-    AppLocalizations l10n,
   ) {
     if (!_visitedSections.contains(section)) {
       return const SizedBox.shrink();
@@ -213,23 +236,9 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
         widget.searchBuilder?.call(context, _searchQuery) ??
             SearchPage(query: _searchQuery),
       AppSection.library =>
-        widget.libraryBuilder?.call(context) ??
-            _SectionPlaceholder(
-              key: const ValueKey<String>('section_placeholder_library'),
-              icon: Icons.library_music_rounded,
-              title: l10n.libraryTitle,
-              subtitle: l10n.libraryLikedTab,
-              hint: l10n.libraryLikedEmptyHint,
-            ),
+        widget.libraryBuilder?.call(context) ?? const LibraryPage(),
       AppSection.settings =>
-        widget.settingsBuilder?.call(context) ??
-            _SectionPlaceholder(
-              key: const ValueKey<String>('section_placeholder_settings'),
-              icon: Icons.settings_rounded,
-              title: l10n.settingsTitle,
-              subtitle: l10n.settingsAppearanceSection,
-              hint: l10n.emptyPlaceholder,
-            ),
+        widget.settingsBuilder?.call(context) ?? const SettingsPage(),
     };
   }
 
@@ -286,7 +295,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                                   _visitedSections.add(section);
                                 });
                               },
-                              onAuthTap: widget.onAuthTap,
+                              onAuthTap: () => _handleAuthTap(auth),
                             ),
                             Expanded(
                               child: Column(
@@ -319,7 +328,6 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                                                           _buildSectionContent(
                                                             section,
                                                             context,
-                                                            l10n,
                                                           ),
                                                     ),
                                                 ],
@@ -833,59 +841,135 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-class _SectionPlaceholder extends StatelessWidget {
-  const _SectionPlaceholder({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.hint,
-  });
+class _AccountDialog extends ConsumerStatefulWidget {
+  const _AccountDialog({required this.auth});
 
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String hint;
+  final AuthStatus auth;
+
+  @override
+  ConsumerState<_AccountDialog> createState() => _AccountDialogState();
+}
+
+class _AccountDialogState extends ConsumerState<_AccountDialog> {
+  bool _isLoggingOut = false;
+  String? _errorMessage;
+
+  Future<void> _logout() async {
+    if (_isLoggingOut) {
+      return;
+    }
+    setState(() {
+      _isLoggingOut = true;
+      _errorMessage = null;
+    });
+    try {
+      await ref.read(bridgeSessionProvider).logout();
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
+    } on Object catch (error) {
+      if (!mounted) {
+        return;
+      }
+      final l10n = AppLocalizations.of(context);
+      setState(() {
+        _isLoggingOut = false;
+        _errorMessage = formatCommandError(l10n, error);
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = BiliBeatsTokens.of(context);
-    return Center(
+    final l10n = AppLocalizations.of(context);
+    final displayName = widget.auth.username?.trim().isNotEmpty == true
+        ? widget.auth.username!.trim()
+        : l10n.profileLoggedIn;
+
+    return Dialog(
+      backgroundColor: tokens.bgElevated,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.radiusLg),
+        side: BorderSide(color: tokens.hairline),
+      ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Padding(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: SingleChildScrollView(
           padding: EdgeInsets.all(tokens.spaceXl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: tokens.accentSoft,
-                  borderRadius: BorderRadius.circular(tokens.radiusLg),
-                ),
-                child: Icon(icon, size: 28, color: tokens.accent),
+              ArtworkImage(
+                url: widget.auth.avatarUrl,
+                size: 56,
+                borderRadius: BiliBeatsRadii.pill,
+                placeholderIcon: Icons.person_rounded,
               ),
+              SizedBox(height: tokens.spaceMd),
+              Text(
+                l10n.authLoggedInAs(displayName),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              if (widget.auth.uid != null) ...<Widget>[
+                SizedBox(height: tokens.spaceXs),
+                Text(
+                  l10n.authUidLabel(widget.auth.uid!),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+              if (widget.auth.degradedReason != null) ...<Widget>[
+                SizedBox(height: tokens.spaceSm),
+                Text(
+                  l10n.authDegradedNotice,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: tokens.toastWarning,
+                  ),
+                ),
+              ],
+              if (_errorMessage != null) ...<Widget>[
+                SizedBox(height: tokens.spaceSm),
+                Text(
+                  _errorMessage!,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: tokens.toastError,
+                  ),
+                ),
+              ],
               SizedBox(height: tokens.spaceLg),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              SizedBox(height: tokens.spaceXs),
-              Text(
-                subtitle,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: tokens.textSecondary,
-                ),
-              ),
-              SizedBox(height: tokens.spaceSm),
-              Text(
-                hint,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
+              Wrap(
+                spacing: tokens.spaceSm,
+                runSpacing: tokens.spaceSm,
+                alignment: WrapAlignment.center,
+                children: <Widget>[
+                  OutlinedButton(
+                    key: BiliBeatsShell.accountCloseKey,
+                    onPressed: _isLoggingOut
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: tokens.textPrimary,
+                      side: BorderSide(color: tokens.hairline),
+                      backgroundColor: tokens.bgSurface,
+                      shape: const StadiumBorder(),
+                    ),
+                    child: Text(l10n.close),
+                  ),
+                  FilledButton(
+                    key: BiliBeatsShell.accountLogoutKey,
+                    onPressed: _isLoggingOut ? null : () => unawaited(_logout()),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: tokens.toastError,
+                      foregroundColor: Colors.white,
+                      shape: const StadiumBorder(),
+                    ),
+                    child: Text(l10n.authLogout),
+                  ),
+                ],
               ),
             ],
           ),

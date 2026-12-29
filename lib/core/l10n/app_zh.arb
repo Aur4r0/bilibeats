@@ -109,6 +109,7 @@
   "libraryRecentEmpty": "暂无播放记录",
   "libraryRecentEmptyHint": "开始播放后将在此记录最近听过的歌曲",
   "libraryPlayAll": "播放全部",
+  "libraryRefresh": "刷新",
   "libraryTrackCount": "{count} 首曲目",
   "@libraryTrackCount": {
     "placeholders": {
@@ -120,10 +121,13 @@
 
   "authTitle": "扫码登录",
   "authScanPrompt": "请使用哔哩哔哩手机客户端扫描二维码登录",
+  "authGeneratingQr": "正在生成二维码…",
+  "authQrLoadError": "无法获取二维码，请重试",
   "authStatusWaiting": "等待扫码…",
   "authStatusScanned": "已扫码，请在手机上确认登录",
   "authStatusSuccess": "登录成功",
   "authStatusExpired": "二维码已过期，请刷新重试",
+  "authStatusUnknown": "状态未知，请重试或刷新二维码",
   "authRefreshQr": "刷新二维码",
   "authLogout": "退出登录",
   "authAccountSection": "账号",
@@ -152,6 +156,7 @@
   "settingsLocaleLabel": "界面语言",
   "settingsMotionLabel": "动态背景",
   "settingsMotionImmersive": "沉浸流光",
+  "settingsMotionStandard": "标准",
   "settingsMotionReduced": "减弱动态",
   "settingsAudioSection": "音频",
   "settingsQualityLabel": "首选音质",
@@ -161,6 +166,7 @@
   "settingsPlaybackSection": "播放",
   "settingsDefaultPlayModeLabel": "默认播放模式",
   "settingsAboutSection": "关于",
+  "settingsAboutDescription": "优雅的哔哩哔哩桌面音乐播放器",
   "settingsVersionLabel": "版本",
 
   "lyricsTitle": "歌词",

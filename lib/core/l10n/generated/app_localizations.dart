@@ -533,6 +533,12 @@ abstract class AppLocalizations {
   /// **'播放全部'**
   String get libraryPlayAll;
 
+  /// No description provided for @libraryRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新'**
+  String get libraryRefresh;
+
   /// No description provided for @libraryTrackCount.
   ///
   /// In zh, this message translates to:
@@ -550,6 +556,18 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'请使用哔哩哔哩手机客户端扫描二维码登录'**
   String get authScanPrompt;
+
+  /// No description provided for @authGeneratingQr.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在生成二维码…'**
+  String get authGeneratingQr;
+
+  /// No description provided for @authQrLoadError.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法获取二维码，请重试'**
+  String get authQrLoadError;
 
   /// No description provided for @authStatusWaiting.
   ///
@@ -574,6 +592,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'二维码已过期，请刷新重试'**
   String get authStatusExpired;
+
+  /// No description provided for @authStatusUnknown.
+  ///
+  /// In zh, this message translates to:
+  /// **'状态未知，请重试或刷新二维码'**
+  String get authStatusUnknown;
 
   /// No description provided for @authRefreshQr.
   ///
@@ -653,6 +677,12 @@ abstract class AppLocalizations {
   /// **'沉浸流光'**
   String get settingsMotionImmersive;
 
+  /// No description provided for @settingsMotionStandard.
+  ///
+  /// In zh, this message translates to:
+  /// **'标准'**
+  String get settingsMotionStandard;
+
   /// No description provided for @settingsMotionReduced.
   ///
   /// In zh, this message translates to:
@@ -706,6 +736,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'关于'**
   String get settingsAboutSection;
+
+  /// No description provided for @settingsAboutDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'优雅的哔哩哔哩桌面音乐播放器'**
+  String get settingsAboutDescription;
 
   /// No description provided for @settingsVersionLabel.
   ///

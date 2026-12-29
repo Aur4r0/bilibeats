@@ -237,6 +237,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryPlayAll => '播放全部';
 
   @override
+  String get libraryRefresh => '刷新';
+
+  @override
   String libraryTrackCount(int count) {
     return '$count 首曲目';
   }
@@ -246,6 +249,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get authScanPrompt => '请使用哔哩哔哩手机客户端扫描二维码登录';
+
+  @override
+  String get authGeneratingQr => '正在生成二维码…';
+
+  @override
+  String get authQrLoadError => '无法获取二维码，请重试';
 
   @override
   String get authStatusWaiting => '等待扫码…';
@@ -258,6 +267,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get authStatusExpired => '二维码已过期，请刷新重试';
+
+  @override
+  String get authStatusUnknown => '状态未知，请重试或刷新二维码';
 
   @override
   String get authRefreshQr => '刷新二维码';
@@ -303,6 +315,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsMotionImmersive => '沉浸流光';
 
   @override
+  String get settingsMotionStandard => '标准';
+
+  @override
   String get settingsMotionReduced => '减弱动态';
 
   @override
@@ -328,6 +343,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsAboutSection => '关于';
+
+  @override
+  String get settingsAboutDescription => '优雅的哔哩哔哩桌面音乐播放器';
 
   @override
   String get settingsVersionLabel => '版本';

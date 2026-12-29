@@ -241,6 +241,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryPlayAll => 'Play All';
 
   @override
+  String get libraryRefresh => 'Refresh';
+
+  @override
   String libraryTrackCount(int count) {
     return '$count tracks';
   }
@@ -250,6 +253,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get authScanPrompt => 'Scan this QR code with the Bilibili mobile app';
+
+  @override
+  String get authGeneratingQr => 'Generating QR code…';
+
+  @override
+  String get authQrLoadError => 'Unable to load QR code. Please try again';
 
   @override
   String get authStatusWaiting => 'Waiting for scan…';
@@ -262,6 +271,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get authStatusExpired => 'QR code expired. Refresh to try again';
+
+  @override
+  String get authStatusUnknown =>
+      'Status unknown. Please retry or refresh the QR code';
 
   @override
   String get authRefreshQr => 'Refresh QR';
@@ -309,6 +322,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsMotionImmersive => 'Immersive Glow';
 
   @override
+  String get settingsMotionStandard => 'Standard';
+
+  @override
   String get settingsMotionReduced => 'Reduced Motion';
 
   @override
@@ -334,6 +350,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsAboutSection => 'About';
+
+  @override
+  String get settingsAboutDescription =>
+      'A refined desktop music player for Bilibili';
 
   @override
   String get settingsVersionLabel => 'Version';
