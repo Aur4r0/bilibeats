@@ -1,7 +1,17 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'api.dart' as bridge_api;
 import 'frb_generated.dart';
+
+final bridgeSessionProvider = Provider<BridgeSession>((ref) {
+  final session = BridgeSession();
+  ref.onDispose(() {
+    unawaited(session.dispose());
+  });
+  return session;
+});
 
 /// Manages the FRB v2 runtime lifecycle and tracks active Rust event streams
 /// so every subscription is cancelled deterministically on teardown.
