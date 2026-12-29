@@ -44,7 +44,7 @@ pub struct DecodedChunk {
 /// Control commands sent to the decoder worker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecoderCommand {
-    Seek(u64),
+    Seek { target_ms: u64, seq: u64 },
     Stop,
 }
 
@@ -61,6 +61,7 @@ pub enum DecoderEvent {
     Chunk(DecodedChunk),
     Seeked {
         position_ms: u64,
+        seq: u64,
     },
     EndOfStream,
     Error(BiliError),
@@ -124,8 +125,14 @@ impl DecoderHandle {
 
     /// Request a seek to `target_ms` (clamped against known track duration).
     pub async fn seek(&self, target_ms: u64) -> Result<()> {
+        self.seek_with_seq(target_ms, 0).await
+    }
+
+    /// Request a seek to `target_ms` tagged with a monotonic sequence number echoed on
+    /// [`DecoderEvent::Seeked`] so superseded seeks dropped during coalescing never wedge callers.
+    pub async fn seek_with_seq(&self, target_ms: u64, seq: u64) -> Result<()> {
         self.cmd_tx
-            .send(DecoderCommand::Seek(target_ms))
+            .send(DecoderCommand::Seek { target_ms, seq })
             .await
             .map_err(|_| BiliError::Playback("decoder worker is no longer running".into()))
     }
@@ -345,11 +352,12 @@ fn run_decoder_worker(
         if let Some(cmd) = cmd {
             match cmd {
                 DecoderCommand::Stop => return,
-                DecoderCommand::Seek(target_ms) => {
+                DecoderCommand::Seek { target_ms, seq } => {
                     at_eos = false;
                     consecutive_decode_errors = 0;
                     if let Err(err) = handle_seek(
                         target_ms,
+                        seq,
                         trusted_duration_ms,
                         track_id,
                         time_base,
@@ -602,6 +610,7 @@ fn run_decoder_worker(
 #[allow(clippy::too_many_arguments)]
 fn handle_seek(
     target_ms: u64,
+    seq: u64,
     duration_ms: Option<u64>,
     track_id: u32,
     time_base: Option<TimeBase>,
@@ -631,7 +640,10 @@ fn handle_seek(
             event_tx,
             cmd_rx,
             cancel,
-            DecoderEvent::Seeked { position_ms: dur },
+            DecoderEvent::Seeked {
+                position_ms: dur,
+                seq,
+            },
         ) {
             *pending_cmd = Some(cmd);
             return Ok(());
@@ -673,6 +685,7 @@ fn handle_seek(
                 cancel,
                 DecoderEvent::Seeked {
                     position_ms: actual_ms,
+                    seq,
                 },
             ) {
                 *pending_cmd = Some(cmd);
@@ -681,12 +694,28 @@ fn handle_seek(
         }
         Err(SymphoniaError::IoError(err)) if err.kind() == ErrorKind::Interrupted => Ok(()),
         Err(SymphoniaError::SeekError(_)) => {
-            // Seeking past the actual end when container duration was missing transitions cleanly to EOS.
+            // Seeking past the actual end when duration was missing or overestimated:
+            // emit Seeked with `seq` first so callers clear pending-seek state before EOS,
+            // without falsely reporting an out-of-bounds target position.
             decoder.reset();
             if let Some(rs) = resampler {
                 rs.reset();
             }
+            let eos_pos_ms = *current_pos_ms;
             *at_eos = true;
+            if let SendOutcome::Interrupted(cmd) = send_or_abort(
+                runtime,
+                event_tx,
+                cmd_rx,
+                cancel,
+                DecoderEvent::Seeked {
+                    position_ms: eos_pos_ms,
+                    seq,
+                },
+            ) {
+                *pending_cmd = Some(cmd);
+                return Ok(());
+            }
             if let SendOutcome::Interrupted(cmd) =
                 send_or_abort(runtime, event_tx, cmd_rx, cancel, DecoderEvent::EndOfStream)
             {
@@ -699,7 +728,21 @@ fn handle_seek(
             if let Some(rs) = resampler {
                 rs.reset();
             }
+            let eos_pos_ms = *current_pos_ms;
             *at_eos = true;
+            if let SendOutcome::Interrupted(cmd) = send_or_abort(
+                runtime,
+                event_tx,
+                cmd_rx,
+                cancel,
+                DecoderEvent::Seeked {
+                    position_ms: eos_pos_ms,
+                    seq,
+                },
+            ) {
+                *pending_cmd = Some(cmd);
+                return Ok(());
+            }
             if let SendOutcome::Interrupted(cmd) =
                 send_or_abort(runtime, event_tx, cmd_rx, cancel, DecoderEvent::EndOfStream)
             {
@@ -1059,6 +1102,7 @@ mod tests {
 
         let err = handle_seek(
             1_000,
+            1,
             None,
             0,
             None,
@@ -1101,6 +1145,7 @@ mod tests {
 
             handle_seek(
                 5_000,
+                7,
                 None,
                 0,
                 Some(TimeBase::try_from_recip(44_100).unwrap()),
@@ -1118,6 +1163,13 @@ mod tests {
             .expect("EOF/OutOfRange seek should transition cleanly to EOS");
 
             assert!(at_eos);
+            assert!(matches!(
+                event_rx.try_recv(),
+                Ok(DecoderEvent::Seeked {
+                    position_ms: 0,
+                    seq: 7
+                })
+            ));
             assert!(matches!(event_rx.try_recv(), Ok(DecoderEvent::EndOfStream)));
         }
     }

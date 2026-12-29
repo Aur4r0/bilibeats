@@ -416,7 +416,7 @@ async fn decoder_handles_fragmented_m4s_play_and_past_eos_seek_without_stall() {
     let mut saw_seeked_or_eos = false;
     while let Ok(Some(ev)) = tokio::time::timeout(Duration::from_secs(1), rx.recv()).await {
         match ev {
-            DecoderEvent::Seeked { position_ms } => {
+            DecoderEvent::Seeked { position_ms, .. } => {
                 assert!(
                     position_ms <= duration_ms.unwrap_or(2_500),
                     "expected clamped seek position, got {position_ms}"
@@ -805,7 +805,7 @@ async fn m0_live_bilibili_dash_aac_and_flac_decode_and_seek() {
             .expect("timed out on mid-track seek")
         {
             match ev {
-                DecoderEvent::Seeked { position_ms } => mid_seeked_ms = Some(position_ms),
+                DecoderEvent::Seeked { position_ms, .. } => mid_seeked_ms = Some(position_ms),
                 DecoderEvent::Chunk(chunk) => {
                     if mid_seeked_ms.is_some() {
                         mid_chunk_ms = Some(chunk.position_ms);
@@ -835,7 +835,7 @@ async fn m0_live_bilibili_dash_aac_and_flac_decode_and_seek() {
             .expect("timed out on near-end seek")
         {
             match ev {
-                DecoderEvent::Seeked { position_ms } => end_seeked_ms = Some(position_ms),
+                DecoderEvent::Seeked { position_ms, .. } => end_seeked_ms = Some(position_ms),
                 DecoderEvent::Chunk(chunk) => {
                     if end_seeked_ms.is_some() {
                         end_chunk_ms = Some(chunk.position_ms);

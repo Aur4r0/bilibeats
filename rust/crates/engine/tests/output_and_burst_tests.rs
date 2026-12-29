@@ -9,7 +9,7 @@ use bilibeats_core::error::{BiliError, Result};
 use bilibeats_core::models::{Artist, AudioQuality, Track, TrackId};
 use bilibeats_engine::controller::{
     DecoderLaunchResult, DecoderLauncher, M0PlaybackController, PlaybackClockAnchor,
-    ResolvedTrackSource, TrackResolver,
+    ResolvedTrackSource, SymphoniaDecoderLauncher, TrackResolver,
 };
 use bilibeats_engine::decoder::{
     DecodedChunk, DecoderCommand, DecoderConfig, DecoderEvent, DecoderHandle,
@@ -23,8 +23,12 @@ use bilibeats_engine::state::{EngineStates, OutputDeviceState, PlaybackState};
 use cpal::ErrorKind as CpalErrorKind;
 use ringbuf::HeapRb;
 use ringbuf::traits::{Observer, Producer, Split};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
+
+const AAC_FRAG_M4S: &[u8] = include_bytes!("fixtures/aac_frag.m4s");
 
 struct MockOutput {
     format: AudioFormat,
@@ -538,7 +542,10 @@ async fn pre_seek_stale_chunks_are_discarded_and_clock_does_not_regress() {
         .await
         .expect("decoder receives seek command")
         .unwrap();
-    assert_eq!(cmd, DecoderCommand::Seek(60_000));
+    let DecoderCommand::Seek { target_ms, seq } = cmd else {
+        panic!("expected DecoderCommand::Seek, got {cmd:?}");
+    };
+    assert_eq!(target_ms, 60_000);
 
     // Confirm stale chunks did not bleed into output or flip state away from Seeking.
     tokio::time::sleep(Duration::from_millis(30)).await;
@@ -550,6 +557,7 @@ async fn pre_seek_stale_chunks_are_discarded_and_clock_does_not_regress() {
     dec.event_tx
         .send(DecoderEvent::Seeked {
             position_ms: 60_000,
+            seq,
         })
         .await
         .unwrap();
@@ -633,11 +641,15 @@ async fn seek_during_eos_drain_aborts_eos_and_resumes_playback() {
         .await
         .expect("EOS drain must abort and forward seek")
         .unwrap();
-    assert_eq!(cmd, DecoderCommand::Seek(15_000));
+    let DecoderCommand::Seek { target_ms, seq } = cmd else {
+        panic!("expected DecoderCommand::Seek, got {cmd:?}");
+    };
+    assert_eq!(target_ms, 15_000);
 
     dec.event_tx
         .send(DecoderEvent::Seeked {
             position_ms: 15_000,
+            seq,
         })
         .await
         .unwrap();
@@ -729,4 +741,210 @@ fn pause_and_clear_on_empty_buffer_settles_gain_ramp_to_zero() {
         "expected smooth fade-in from 0.0, got first sample {}",
         resumed[0]
     );
+}
+
+struct LocalRangeResolver {
+    url: String,
+    duration_secs: u64,
+}
+
+#[async_trait]
+impl TrackResolver for LocalRangeResolver {
+    async fn resolve(&self, bvid: &str, quality: AudioQuality) -> Result<ResolvedTrackSource> {
+        Ok(ResolvedTrackSource {
+            track: Track {
+                id: TrackId::new(bvid, "12345"),
+                title: format!("Local {bvid}"),
+                artist: Artist {
+                    id: None,
+                    name: "Tester".into(),
+                },
+                duration_secs: self.duration_secs,
+                cover_url: String::new(),
+                page_count: 1,
+                part_title: None,
+            },
+            stream: ResolvedStream {
+                url: self.url.clone(),
+                backup_urls: Vec::new(),
+                mime_type: "audio/mp4".into(),
+                is_dash: true,
+                quality,
+                quality_code: 30280,
+                size_bytes: Some(AAC_FRAG_M4S.len() as u64),
+                headers: BiliHeaders {
+                    user_agent: "BiliBeats-Test/0.1".to_string(),
+                    referer: "https://www.bilibili.com/".to_string(),
+                    accept_language: "zh-CN".to_string(),
+                    cookie: None,
+                },
+            },
+        })
+    }
+}
+
+async fn spawn_local_range_server(payload: &'static [u8]) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let _ = serve_range_conn(stream, payload).await;
+            });
+        }
+    });
+    (format!("http://{addr}/audio.m4s"), handle)
+}
+
+async fn serve_range_conn(mut stream: TcpStream, payload: &[u8]) -> std::io::Result<()> {
+    let mut buf = Vec::with_capacity(1024);
+    let mut tmp = [0u8; 512];
+    loop {
+        let n = stream.read(&mut tmp).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            break;
+        }
+    }
+    let req = String::from_utf8_lossy(&buf);
+    let total = payload.len();
+    let range = req.lines().find_map(|line| {
+        let (k, v) = line.split_once(':')?;
+        k.eq_ignore_ascii_case("range").then(|| v.trim())
+    });
+
+    if let Some(spec) = range.and_then(|r| r.strip_prefix("bytes=")) {
+        let (start_s, end_s) = spec.split_once('-').unwrap_or(("0", ""));
+        let start = start_s.parse::<usize>().unwrap_or(0).min(total);
+        let end = if end_s.is_empty() {
+            total.saturating_sub(1)
+        } else {
+            end_s
+                .parse::<usize>()
+                .unwrap_or(total.saturating_sub(1))
+                .min(total.saturating_sub(1))
+        };
+        if start >= total || start > end {
+            let resp = format!(
+                "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(resp.as_bytes()).await?;
+            return Ok(());
+        }
+        let body = &payload[start..=end];
+        let hdr = format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/mp4\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        stream.write_all(hdr.as_bytes()).await?;
+        stream.write_all(body).await?;
+    } else {
+        let hdr = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: audio/mp4\r\nAccept-Ranges: bytes\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(hdr.as_bytes()).await?;
+        stream.write_all(payload).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn real_decoder_rapid_back_to_back_seeks_converge_to_playing() {
+    let (url, server) = spawn_local_range_server(AAC_FRAG_M4S).await;
+    let output = Arc::new(MockOutput::new(48_000, 2, Duration::from_millis(10)));
+    let resolver = Arc::new(LocalRangeResolver {
+        url,
+        duration_secs: 0,
+    });
+    let controller = M0PlaybackController::with_components(
+        resolver,
+        output.clone(),
+        Arc::new(SymphoniaDecoderLauncher),
+        AudioQuality::High,
+    );
+
+    controller.play_bvid("BV1REALRAPID".into()).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while controller.states().playback != PlaybackState::Playing {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "real decoder did not reach initial Playing (state={:?})",
+            controller.states()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    // Issue rapid back-to-back seeks so earlier `Seeked` events can be coalesced/dropped
+    // by `send_or_abort`; sequence-matched `Seeked { seq }` must still unblock Playing.
+    for target in [400_u64, 900, 200, 700, 100, 800, 300, 250] {
+        controller.seek_ms(target).unwrap();
+    }
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while controller.states().playback != PlaybackState::Playing {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "real decoder wedged after rapid seeks (state={:?}, err={:?})",
+            controller.states(),
+            controller.last_error()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        output.buffered_samples() > 0,
+        "expected post-seek decoded audio in output buffer"
+    );
+
+    controller.stop_playback().unwrap();
+    server.abort();
+}
+
+#[tokio::test]
+async fn real_decoder_past_eos_seek_with_overestimated_duration_transitions_to_idle() {
+    let (url, server) = spawn_local_range_server(AAC_FRAG_M4S).await;
+    let output = Arc::new(MockOutput::new(48_000, 2, Duration::from_millis(10)));
+    // Deliberately overestimate duration_secs so seek_ms(60_000) bypasses target >= dur
+    // clamping and forces symphonia format.seek() to return SeekError/UnexpectedEof.
+    let resolver = Arc::new(LocalRangeResolver {
+        url,
+        duration_secs: 120,
+    });
+    let controller = M0PlaybackController::with_components(
+        resolver,
+        output.clone(),
+        Arc::new(SymphoniaDecoderLauncher),
+        AudioQuality::High,
+    );
+
+    controller.play_bvid("BV1REALPASTEOF".into()).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while controller.states().playback != PlaybackState::Playing {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "real decoder did not reach Playing (state={:?})",
+            controller.states()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    controller.seek_ms(60_000).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while controller.states().playback != PlaybackState::Idle {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "past-EOS seek wedged instead of transitioning to Idle (state={:?}, err={:?}, buffered={})",
+            controller.states(),
+            controller.last_error(),
+            output.buffered_samples()
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    server.abort();
 }

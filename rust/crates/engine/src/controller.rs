@@ -664,7 +664,7 @@ async fn run_track_generation(
     ));
 
     let mut applied_seek_seq = 0_u64;
-    let mut in_flight_seeks = 0_usize;
+    let mut decoder_seek_pending = false;
     if let Some((seq, target_ms)) = next_pending_seek(&seek_rx, applied_seek_seq) {
         let _ = seek_rx.borrow_and_update();
         if !dispatch_seek(
@@ -675,7 +675,7 @@ async fn run_track_generation(
             seq,
             target_ms,
             &mut applied_seek_seq,
-            &mut in_flight_seeks,
+            &mut decoder_seek_pending,
         )
         .await
         {
@@ -704,7 +704,7 @@ async fn run_track_generation(
                 seq,
                 target_ms,
                 &mut applied_seek_seq,
-                &mut in_flight_seeks,
+                &mut decoder_seek_pending,
             )
             .await
             {
@@ -729,7 +729,7 @@ async fn run_track_generation(
                         seq,
                         target_ms,
                         &mut applied_seek_seq,
-                        &mut in_flight_seeks,
+                        &mut decoder_seek_pending,
                     )
                     .await
                     {
@@ -752,7 +752,7 @@ async fn run_track_generation(
                         }
                     }
                     DecoderEvent::Chunk(chunk) => {
-                        if in_flight_seeks > 0
+                        if decoder_seek_pending
                             || next_pending_seek(&seek_rx, applied_seek_seq).is_some()
                             || core.is_seek_pending(generation, applied_seek_seq)
                         {
@@ -801,13 +801,15 @@ async fn run_track_generation(
                             }
                         }
                     }
-                    DecoderEvent::Seeked { position_ms } => {
-                        in_flight_seeks = in_flight_seeks.saturating_sub(1);
-                        if in_flight_seeks > 0
+                    DecoderEvent::Seeked { position_ms, seq } => {
+                        // Match explicit sequence rather than counting responses so superseded
+                        // `Seeked` events dropped by `send_or_abort` never wedge playback.
+                        if seq != applied_seek_seq
                             || next_pending_seek(&seek_rx, applied_seek_seq).is_some()
                         {
                             continue;
                         }
+                        decoder_seek_pending = false;
                         let mut inner = core.inner.lock().unwrap();
                         if inner.generation == generation
                             && !cancel.is_cancelled()
@@ -822,7 +824,7 @@ async fn run_track_generation(
                         }
                     }
                     DecoderEvent::EndOfStream => {
-                        if in_flight_seeks > 0
+                        if decoder_seek_pending
                             || next_pending_seek(&seek_rx, applied_seek_seq).is_some()
                             || core.is_seek_pending(generation, applied_seek_seq)
                         {
@@ -923,16 +925,17 @@ async fn dispatch_seek(
     seq: u64,
     target_ms: u64,
     applied_seek_seq: &mut u64,
-    in_flight_seeks: &mut usize,
+    decoder_seek_pending: &mut bool,
 ) -> bool {
     *applied_seek_seq = seq;
     if let Some(h) = decoder_handle {
-        if let Err(err) = h.seek(target_ms).await {
+        if let Err(err) = h.seek_with_seq(target_ms, seq).await {
             fail_generation(core, generation, cancel, err, false);
             return false;
         }
-        *in_flight_seeks += 1;
+        *decoder_seek_pending = true;
     } else {
+        *decoder_seek_pending = false;
         let mut inner = core.inner.lock().unwrap();
         if inner.generation == generation
             && !cancel.is_cancelled()
