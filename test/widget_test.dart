@@ -11,6 +11,7 @@ class _FakeRustLibApi implements RustLibApi {
   _FakeRustLibApi(this.controller);
 
   final StreamController<BigInt> controller;
+  int subscribeCalls = 0;
 
   @override
   Future<void> crateApiInitApp() async {}
@@ -19,7 +20,10 @@ class _FakeRustLibApi implements RustLibApi {
   Future<String> crateApiPing({required String input}) async => 'pong: $input';
 
   @override
-  Stream<BigInt> crateApiSubscribeHeartbeat() => controller.stream;
+  Stream<BigInt> crateApiSubscribeHeartbeat() {
+    subscribeCalls++;
+    return controller.stream;
+  }
 }
 
 void main() {
@@ -52,6 +56,7 @@ void main() {
 
     expect(find.text('Bridge ready'), findsOneWidget);
     expect(find.text('Ping: pong: bilibeats'), findsOneWidget);
+    expect(fakeApi.subscribeCalls, 1);
     expect(controller.hasListener, isTrue);
 
     controller.add(BigInt.from(7));
@@ -67,5 +72,39 @@ void main() {
     expect(disposed, isTrue);
 
     await controller.close();
+  });
+
+  testWidgets('handles init failure cleanly on Ping and Start Heartbeat taps', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bridgeSessionProvider.overrideWith((ref) {
+            final session = BridgeSession(
+              onInit: () async => throw StateError('init boom'),
+              onDispose: () {},
+            );
+            ref.onDispose(() {
+              unawaited(session.dispose());
+            });
+            return session;
+          }),
+        ],
+        child: const BiliBeatsApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Bridge init failed:'), findsOneWidget);
+
+    await tester.tap(find.text('Ping'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ping: Error:'), findsOneWidget);
+
+    await tester.tap(find.text('Start Heartbeat'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Heartbeat failed:'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

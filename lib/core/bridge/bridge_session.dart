@@ -17,7 +17,9 @@ class BridgeSession {
   final void Function()? _onDispose;
   final Set<StreamSubscription<Object?>> _subscriptions = {};
   Future<void>? _initFuture;
+  Future<void>? _disposeFuture;
   bool _initialized = false;
+  bool _runtimeDisposed = false;
   bool _disposed = false;
 
   bool get isInitialized => _initialized;
@@ -35,6 +37,10 @@ class BridgeSession {
   Future<void> _runInit() async {
     try {
       await (_onInit?.call() ?? RustLib.init());
+      if (_disposed) {
+        _disposeRuntimeOnce();
+        return;
+      }
       _initialized = true;
     } catch (_) {
       _initFuture = null;
@@ -42,8 +48,19 @@ class BridgeSession {
     }
   }
 
+  void _disposeRuntimeOnce() {
+    if (manageRuntime && !_runtimeDisposed) {
+      _runtimeDisposed = true;
+      _initialized = false;
+      (_onDispose ?? RustLib.dispose)();
+    }
+  }
+
   Future<String> ping(String input) async {
     await ensureInitialized();
+    if (_disposed) {
+      throw StateError('BridgeSession has already been disposed');
+    }
     return bridge_api.ping(input: input);
   }
 
@@ -74,6 +91,9 @@ class BridgeSession {
     void Function()? onDone,
   }) async {
     await ensureInitialized();
+    if (_disposed) {
+      throw StateError('BridgeSession has already been disposed');
+    }
     late final StreamSubscription<BigInt> subscription;
     subscription = bridge_api.subscribeHeartbeat().listen(
       onData,
@@ -93,15 +113,24 @@ class BridgeSession {
     await Future.wait(active.map((sub) => sub.cancel()));
   }
 
-  Future<void> dispose() async {
-    if (_disposed) {
-      return;
-    }
+  Future<void> dispose() {
     _disposed = true;
+    return _disposeFuture ??= _runDispose();
+  }
+
+  Future<void> _runDispose() async {
     await cancelAllSubscriptions();
-    if (manageRuntime && _initialized) {
-      (_onDispose ?? RustLib.dispose)();
-      _initialized = false;
+    final initFuture = _initFuture;
+    if (initFuture != null) {
+      try {
+        await initFuture;
+      } catch (_) {
+        // Init failed, so runtime was never initialized and must not be disposed.
+        return;
+      }
+    }
+    if (_initialized) {
+      _disposeRuntimeOnce();
     }
   }
 }

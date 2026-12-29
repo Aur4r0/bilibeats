@@ -48,6 +48,7 @@ class _BridgeValidationPageState extends ConsumerState<BridgeValidationPage> {
   String _pingResult = '-';
   BigInt _heartbeat = BigInt.zero;
   bool _heartbeatActive = false;
+  bool _heartbeatStarting = false;
   StreamSubscription<BigInt>? _heartbeatSub;
 
   @override
@@ -63,6 +64,7 @@ class _BridgeValidationPageState extends ConsumerState<BridgeValidationPage> {
       if (!mounted) return;
       setState(() => _status = 'Bridge ready');
       await _sendPing();
+      if (!mounted) return;
       await _startHeartbeat();
     } on BridgeError catch (err) {
       if (!mounted) return;
@@ -81,41 +83,57 @@ class _BridgeValidationPageState extends ConsumerState<BridgeValidationPage> {
     } on BridgeError catch (err) {
       if (!mounted) return;
       setState(() => _pingResult = 'Error [${err.code}]: ${err.message}');
+    } catch (err) {
+      if (!mounted) return;
+      setState(() => _pingResult = 'Error: $err');
     }
   }
 
   Future<void> _startHeartbeat() async {
-    if (_heartbeatSub != null) return;
+    if (_heartbeatSub != null || _heartbeatStarting) return;
+    setState(() => _heartbeatStarting = true);
     final session = ref.read(bridgeSessionProvider);
-    final sub = await session.subscribeHeartbeat(
-      onData: (seq) {
-        if (!mounted) return;
-        setState(() => _heartbeat = seq);
-      },
-      onError: (err, _) {
-        if (!mounted) return;
-        setState(() {
-          _status = 'Heartbeat error: $err';
-          _heartbeatActive = false;
-          _heartbeatSub = null;
-        });
-      },
-      onDone: () {
-        if (!mounted) return;
-        setState(() {
-          _heartbeatActive = false;
-          _heartbeatSub = null;
-        });
-      },
-    );
-    if (!mounted) {
-      await session.untrackAndCancel(sub);
-      return;
+    try {
+      final sub = await session.subscribeHeartbeat(
+        onData: (seq) {
+          if (!mounted) return;
+          setState(() => _heartbeat = seq);
+        },
+        onError: (err, _) {
+          if (!mounted) return;
+          setState(() {
+            _status = 'Heartbeat error: $err';
+            _heartbeatActive = false;
+            _heartbeatSub = null;
+          });
+        },
+        onDone: () {
+          if (!mounted) return;
+          setState(() {
+            _heartbeatActive = false;
+            _heartbeatSub = null;
+          });
+        },
+      );
+      if (!mounted) {
+        await session.untrackAndCancel(sub);
+        return;
+      }
+      setState(() {
+        _heartbeatSub = sub;
+        _heartbeatActive = true;
+      });
+    } on BridgeError catch (err) {
+      if (!mounted) return;
+      setState(() => _status = 'Heartbeat error [${err.code}]: ${err.message}');
+    } catch (err) {
+      if (!mounted) return;
+      setState(() => _status = 'Heartbeat failed: $err');
+    } finally {
+      if (mounted) {
+        setState(() => _heartbeatStarting = false);
+      }
     }
-    setState(() {
-      _heartbeatSub = sub;
-      _heartbeatActive = true;
-    });
   }
 
   Future<void> _cancelHeartbeat() async {
@@ -165,7 +183,9 @@ class _BridgeValidationPageState extends ConsumerState<BridgeValidationPage> {
                     child: const Text('Ping'),
                   ),
                   FilledButton.tonal(
-                    onPressed: _heartbeatActive ? null : _startHeartbeat,
+                    onPressed: (_heartbeatActive || _heartbeatStarting)
+                        ? null
+                        : _startHeartbeat,
                     child: const Text('Start Heartbeat'),
                   ),
                   OutlinedButton(

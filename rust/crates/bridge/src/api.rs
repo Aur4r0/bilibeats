@@ -23,10 +23,10 @@ impl std::error::Error for BridgeError {}
 
 #[frb(init)]
 pub fn init_app() {
-    // On Linux, Flutter 3.50's libflutter_linux_gtk.so exports `unw_get_reg`,
-    // which causes std::backtrace::Backtrace::capture() inside FRB's
-    // PanicBacktrace::setup() hook to SIGSEGV on any caught panic.
-    // setup_log_to_console is currently a no-op on Linux.
+    // On Linux, setup_log_to_console is a no-op and we avoid mutating
+    // RUST_BACKTRACE=1 process-wide via setup_default_user_utils().
+    // Unwinder isolation against libflutter_linux_gtk.so's unversioned
+    // `_Unwind_*` exports is enforced in build.rs via hidden libgcc_eh.a.
     #[cfg(not(target_os = "linux"))]
     flutter_rust_bridge::setup_default_user_utils();
 }
