@@ -1,0 +1,107 @@
+import 'dart:async';
+
+import 'api.dart' as bridge_api;
+import 'frb_generated.dart';
+
+/// Manages the FRB v2 runtime lifecycle and tracks active Rust event streams
+/// so every subscription is cancelled deterministically on teardown.
+class BridgeSession {
+  BridgeSession({
+    this.manageRuntime = true,
+    this._onInit,
+    this._onDispose,
+  });
+
+  final bool manageRuntime;
+  final Future<void> Function()? _onInit;
+  final void Function()? _onDispose;
+  final Set<StreamSubscription<Object?>> _subscriptions = {};
+  Future<void>? _initFuture;
+  bool _initialized = false;
+  bool _disposed = false;
+
+  bool get isInitialized => _initialized;
+  bool get isDisposed => _disposed;
+  int get activeSubscriptionCount => _subscriptions.length;
+
+  /// Initializes [RustLib] once. Safe to call repeatedly or concurrently.
+  Future<void> ensureInitialized() {
+    if (_disposed) {
+      throw StateError('BridgeSession has already been disposed');
+    }
+    return _initFuture ??= _runInit();
+  }
+
+  Future<void> _runInit() async {
+    try {
+      await (_onInit?.call() ?? RustLib.init());
+      _initialized = true;
+    } catch (_) {
+      _initFuture = null;
+      rethrow;
+    }
+  }
+
+  Future<String> ping(String input) async {
+    await ensureInitialized();
+    return bridge_api.ping(input: input);
+  }
+
+  /// Registers any stream subscription so [cancelAllSubscriptions] and
+  /// [dispose] will cancel it cleanly.
+  StreamSubscription<T> trackSubscription<T>(
+    StreamSubscription<T> subscription,
+  ) {
+    if (_disposed) {
+      unawaited(subscription.cancel());
+      throw StateError('BridgeSession has already been disposed');
+    }
+    _subscriptions.add(subscription);
+    return subscription;
+  }
+
+  Future<void> untrackAndCancel(StreamSubscription<Object?>? subscription) async {
+    if (subscription == null) {
+      return;
+    }
+    _subscriptions.remove(subscription);
+    await subscription.cancel();
+  }
+
+  Future<StreamSubscription<BigInt>> subscribeHeartbeat({
+    required void Function(BigInt sequence) onData,
+    void Function(Object error, StackTrace stackTrace)? onError,
+    void Function()? onDone,
+  }) async {
+    await ensureInitialized();
+    late final StreamSubscription<BigInt> subscription;
+    subscription = bridge_api.subscribeHeartbeat().listen(
+      onData,
+      onError: onError,
+      onDone: () {
+        _subscriptions.remove(subscription);
+        onDone?.call();
+      },
+      cancelOnError: false,
+    );
+    return trackSubscription(subscription);
+  }
+
+  Future<void> cancelAllSubscriptions() async {
+    final active = List<StreamSubscription<Object?>>.of(_subscriptions);
+    _subscriptions.clear();
+    await Future.wait(active.map((sub) => sub.cancel()));
+  }
+
+  Future<void> dispose() async {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    await cancelAllSubscriptions();
+    if (manageRuntime && _initialized) {
+      (_onDispose ?? RustLib.dispose)();
+      _initialized = false;
+    }
+  }
+}

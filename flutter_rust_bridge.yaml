@@ -1,0 +1,5 @@
+rust_input: crate::api
+rust_root: rust/crates/bridge
+dart_output: lib/core/bridge
+web: false
+stop_on_error: true
