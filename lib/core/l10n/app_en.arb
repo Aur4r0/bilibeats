@@ -119,5 +119,6 @@
   "lyricsNoTrack": "Play a track to view synced lyrics",
 
   "toastDismiss": "Dismiss notification",
-  "errorGeneric": "Action failed. Please try again"
+  "errorGeneric": "Action failed. Please try again",
+  "errorWithDetail": "Action failed: {message}"
 }

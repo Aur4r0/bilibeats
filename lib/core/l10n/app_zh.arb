@@ -171,5 +171,13 @@
   "lyricsNoTrack": "播放一首歌曲以查看同步歌词",
 
   "toastDismiss": "关闭提示",
-  "errorGeneric": "操作未能完成，请重试"
+  "errorGeneric": "操作未能完成，请重试",
+  "errorWithDetail": "操作失败：{message}",
+  "@errorWithDetail": {
+    "placeholders": {
+      "message": {
+        "type": "String"
+      }
+    }
+  }
 }

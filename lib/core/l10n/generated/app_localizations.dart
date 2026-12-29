@@ -760,6 +760,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'操作未能完成，请重试'**
   String get errorGeneric;
+
+  /// No description provided for @errorWithDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作失败：{message}'**
+  String errorWithDetail(String message);
 }
 
 class _AppLocalizationsDelegate

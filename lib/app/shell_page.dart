@@ -8,6 +8,7 @@ import '../core/bridge/api.dart';
 import '../core/bridge/app_providers.dart';
 import '../core/design_system/tokens.dart';
 import '../core/l10n/generated/app_localizations.dart';
+import '../shared/utils/local_toast.dart';
 import '../shared/widgets/artwork_image.dart';
 import '../shared/widgets/player_bar.dart';
 import '../shared/widgets/queue_drawer.dart';
@@ -143,6 +144,16 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
         );
   }
 
+  void _reportError(Object error) {
+    if (!mounted) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    ref
+        .read(localToastProvider.notifier)
+        .showError(formatCommandError(l10n, error));
+  }
+
   void _toggleThemeMode() {
     final current = _currentOrDefaultPrefs();
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -160,7 +171,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
               playMode: current.playMode,
             ),
           )
-          .then<void>((_) {}, onError: (_) {}),
+          .then<void>((_) {}, onError: _reportError),
     );
   }
 
@@ -181,7 +192,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
               playMode: current.playMode,
             ),
           )
-          .then<void>((_) {}, onError: (_) {}),
+          .then<void>((_) {}, onError: _reportError),
     );
   }
 
@@ -225,6 +236,11 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
       final event = next.value;
       if (event != null) {
         _showToast(event);
+      }
+    });
+    ref.listen<LocalToastMessage?>(localToastProvider, (_, next) {
+      if (next != null) {
+        _showToast(next.event);
       }
     });
 
@@ -390,39 +406,43 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                             ),
                           ),
                         ),
-                        // Global floating toast banner.
+                        // Global floating toast banner (centered above PlayerBar so it never blocks QueueDrawer header actions).
                         Positioned(
-                          top: BiliBeatsLayout.topBarHeight + tokens.spaceMd,
+                          bottom: tokens.spaceLg,
+                          left: tokens.spaceLg,
                           right: tokens.spaceLg,
-                          child: AnimatedSwitcher(
-                            duration: tokens.motionMedium,
-                            switchInCurve: tokens.curveStandard,
-                            switchOutCurve: tokens.curveStandard,
-                            transitionBuilder: (child, animation) {
-                              return SlideTransition(
-                                position: Tween<Offset>(
-                                  begin: const Offset(0, -0.25),
-                                  end: Offset.zero,
-                                ).animate(animation),
-                                child: FadeTransition(
-                                  opacity: animation,
-                                  child: child,
-                                ),
-                              );
-                            },
-                            child: _activeToast == null
-                                ? const SizedBox.shrink(
-                                    key: ValueKey<String>('toast_empty'),
-                                  )
-                                : _ToastBanner(
-                                    key: ValueKey<String>(
-                                      'toast_${_activeToast!.level.name}_${_activeToast!.message}',
-                                    ),
-                                    event: _activeToast!,
-                                    tokens: tokens,
-                                    l10n: l10n,
-                                    onDismiss: _dismissToast,
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: AnimatedSwitcher(
+                              duration: tokens.motionMedium,
+                              switchInCurve: tokens.curveStandard,
+                              switchOutCurve: tokens.curveStandard,
+                              transitionBuilder: (child, animation) {
+                                return SlideTransition(
+                                  position: Tween<Offset>(
+                                    begin: const Offset(0, 0.25),
+                                    end: Offset.zero,
+                                  ).animate(animation),
+                                  child: FadeTransition(
+                                    opacity: animation,
+                                    child: child,
                                   ),
+                                );
+                              },
+                              child: _activeToast == null
+                                  ? const SizedBox.shrink(
+                                      key: ValueKey<String>('toast_empty'),
+                                    )
+                                  : _ToastBanner(
+                                      key: ValueKey<String>(
+                                        'toast_${_activeToast!.level.name}_${_activeToast!.message}',
+                                      ),
+                                      event: _activeToast!,
+                                      tokens: tokens,
+                                      l10n: l10n,
+                                      onDismiss: _dismissToast,
+                                    ),
+                            ),
                           ),
                         ),
                       ],

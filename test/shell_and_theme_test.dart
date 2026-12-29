@@ -4,6 +4,7 @@ import 'dart:ui' show ImmutableBuffer;
 import 'package:bilibeats/app/app.dart';
 import 'package:bilibeats/app/shell_page.dart';
 import 'package:bilibeats/core/bridge/api.dart';
+import 'package:bilibeats/core/bridge/app_providers.dart';
 import 'package:bilibeats/core/bridge/bridge_session.dart';
 import 'package:bilibeats/core/bridge/frb_generated.dart';
 import 'package:bilibeats/core/design_system/tokens.dart';
@@ -94,6 +95,9 @@ class _FakeBridgeApi implements RustLibApi {
   int nextCalls = 0;
   int togglePauseCalls = 0;
   int clearQueueCalls = 0;
+  Object? setVolumeError;
+  Object? clearQueueError;
+  Completer<void>? setVolumeCompleter;
   AppPreferences prefs = const AppPreferences(
     themeMode: 'light',
     locale: 'zh',
@@ -150,6 +154,10 @@ class _FakeBridgeApi implements RustLibApi {
   @override
   Future<void> crateApiClearQueue() async {
     clearQueueCalls++;
+    final error = clearQueueError;
+    if (error != null) {
+      throw error;
+    }
   }
 
   @override
@@ -175,6 +183,14 @@ class _FakeBridgeApi implements RustLibApi {
   @override
   Future<void> crateApiSetVolume({required double volume}) async {
     volumeCalls.add(volume);
+    final completer = setVolumeCompleter;
+    if (completer != null) {
+      await completer.future;
+    }
+    final error = setVolumeError;
+    if (error != null) {
+      throw error;
+    }
   }
 
   @override
@@ -844,5 +860,274 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     });
+
+    testWidgets(
+      'resets seek drag state on track change and ignores stale onChangeEnd',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final api = _FakeBridgeApi()
+          ..prefs = const AppPreferences(
+            themeMode: 'light',
+            locale: 'en',
+            motionMode: 'immersive',
+            audioQuality: AudioQuality.high,
+            volume: 0.75,
+            playMode: PlayMode.sequential,
+          );
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapApp(api: api, child: const BiliBeatsApp()),
+        );
+        await tester.pumpAndSettle();
+
+        final t1 = _track('BV1t1', '1', title: 'First Track', coverUrl: '');
+        final t2 = _track('BV1t2', '2', title: 'Second Track', coverUrl: '');
+        api.queueController.add(
+          QueueSnapshot(
+            items: [t1, t2],
+            currentIndex: BigInt.zero,
+            positionMs: BigInt.from(10000),
+            playMode: PlayMode.sequential,
+          ),
+        );
+        api.clockController.add(
+          PlaybackClockAnchor(
+            positionMs: BigInt.from(10000),
+            durationMs: BigInt.from(100000),
+            monotonicAnchorMs: BigInt.from(500),
+            isPlaying: false,
+            playbackRate: 1.0,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final initialSlider = tester.widget<Slider>(
+          find.byKey(PlayerBar.seekSliderKey),
+        );
+        initialSlider.onChangeStart!(25000);
+        initialSlider.onChanged!(60000);
+        await tester.pump();
+        expect(
+          tester.widget<Slider>(find.byKey(PlayerBar.seekSliderKey)).value,
+          60000,
+        );
+
+        // Simulate auto-advance to t2 mid-drag.
+        api.queueController.add(
+          QueueSnapshot(
+            items: [t1, t2],
+            currentIndex: BigInt.one,
+            positionMs: BigInt.zero,
+            playMode: PlayMode.sequential,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final resetSlider = tester.widget<Slider>(
+          find.byKey(PlayerBar.seekSliderKey),
+        );
+        expect(resetSlider.value, 0);
+
+        // Releasing the stale drag must not dispatch seekMs for the new track.
+        resetSlider.onChangeEnd!(60000);
+        await tester.pump();
+        expect(api.seekCalls, isEmpty);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'surfaces RPC failures via error toast banner and rolls back optimistic volume',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final api = _FakeBridgeApi()
+          ..prefs = const AppPreferences(
+            themeMode: 'dark',
+            locale: 'en',
+            motionMode: 'immersive',
+            audioQuality: AudioQuality.high,
+            volume: 0.75,
+            playMode: PlayMode.sequential,
+          );
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapApp(api: api, child: const BiliBeatsApp()),
+        );
+        await tester.pumpAndSettle();
+
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(PlayerBar)),
+        );
+
+        api.setVolumeError = const BridgeError(
+          code: 'AUDIO',
+          message: 'device busy',
+        );
+        final volSlider = tester.widget<Slider>(
+          find.byKey(PlayerBar.volumeSliderKey),
+        );
+        expect(volSlider.value, closeTo(0.75, 0.001));
+
+        volSlider.onChanged!(0.25);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(find.text(l10n.errorWithDetail('device busy')), findsOneWidget);
+        expect(
+          tester.widget<Slider>(find.byKey(PlayerBar.volumeSliderKey)).value,
+          closeTo(0.75, 0.001),
+        );
+
+        // Dismiss and trigger the exact same BridgeError again; it must still display.
+        await tester.tap(find.byKey(BiliBeatsShell.toastCloseKey));
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.errorWithDetail('device busy')), findsNothing);
+
+        tester
+            .widget<Slider>(find.byKey(PlayerBar.volumeSliderKey))
+            .onChanged!(0.1);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text(l10n.errorWithDetail('device busy')), findsOneWidget);
+
+        // QueueDrawer non-BridgeError failure surfaces localized errorGeneric.
+        api.queueController.add(
+          QueueSnapshot(
+            items: [_track('BV1err', '1', title: 'Track', coverUrl: '')],
+            currentIndex: BigInt.zero,
+            positionMs: BigInt.zero,
+            playMode: PlayMode.sequential,
+          ),
+        );
+        api.clearQueueError = StateError('boom');
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(PlayerBar.queueButtonKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(QueueDrawer.clearButtonKey));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text(l10n.errorGeneric), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'applies external appPreferencesProvider volume updates after local volume writes finish',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final api = _FakeBridgeApi()
+          ..prefs = const AppPreferences(
+            themeMode: 'light',
+            locale: 'en',
+            motionMode: 'immersive',
+            audioQuality: AudioQuality.high,
+            volume: 0.75,
+            playMode: PlayMode.sequential,
+          );
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapApp(api: api, child: const BiliBeatsApp()),
+        );
+        await tester.pumpAndSettle();
+
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(PlayerBar)),
+        );
+
+        // First local write completes normally.
+        tester
+            .widget<Slider>(find.byKey(PlayerBar.volumeSliderKey))
+            .onChanged!(0.35);
+        await tester.pumpAndSettle();
+        expect(api.volumeCalls.last, closeTo(0.35, 0.001));
+        expect(
+          tester.widget<Slider>(find.byKey(PlayerBar.volumeSliderKey)).value,
+          closeTo(0.35, 0.001),
+        );
+
+        // External preference update must apply once no local write is in flight.
+        await container
+            .read(appPreferencesProvider.notifier)
+            .updatePreferences(
+              const AppPreferences(
+                themeMode: 'light',
+                locale: 'en',
+                motionMode: 'immersive',
+                audioQuality: AudioQuality.high,
+                volume: 0.2,
+                playMode: PlayMode.sequential,
+              ),
+            );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<Slider>(find.byKey(PlayerBar.volumeSliderKey)).value,
+          closeTo(0.2, 0.001),
+        );
+
+        // While a local write is in flight, stale external updates are ignored.
+        final completer = Completer<void>();
+        api.setVolumeCompleter = completer;
+        tester
+            .widget<Slider>(find.byKey(PlayerBar.volumeSliderKey))
+            .onChanged!(0.45);
+        await tester.pump();
+        expect(
+          tester.widget<Slider>(find.byKey(PlayerBar.volumeSliderKey)).value,
+          closeTo(0.45, 0.001),
+        );
+
+        await container
+            .read(appPreferencesProvider.notifier)
+            .updatePreferences(
+              const AppPreferences(
+                themeMode: 'light',
+                locale: 'en',
+                motionMode: 'immersive',
+                audioQuality: AudioQuality.high,
+                volume: 0.9,
+                playMode: PlayMode.sequential,
+              ),
+            );
+        await tester.pump();
+        expect(
+          tester.widget<Slider>(find.byKey(PlayerBar.volumeSliderKey)).value,
+          closeTo(0.45, 0.001),
+        );
+
+        completer.complete();
+        api.setVolumeCompleter = null;
+        await tester.pumpAndSettle();
+
+        // After completion, external updates apply again.
+        await container
+            .read(appPreferencesProvider.notifier)
+            .updatePreferences(
+              const AppPreferences(
+                themeMode: 'light',
+                locale: 'en',
+                motionMode: 'immersive',
+                audioQuality: AudioQuality.high,
+                volume: 0.6,
+                playMode: PlayMode.sequential,
+              ),
+            );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<Slider>(find.byKey(PlayerBar.volumeSliderKey)).value,
+          closeTo(0.6, 0.001),
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
   });
 }

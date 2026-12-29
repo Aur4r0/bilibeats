@@ -10,6 +10,7 @@ import '../../core/bridge/bridge_session.dart';
 import '../../core/design_system/tokens.dart';
 import '../../core/l10n/generated/app_localizations.dart';
 import '../utils/formatters.dart';
+import '../utils/local_toast.dart';
 import 'artwork_image.dart';
 
 /// Slide-over playback queue panel with active highlight, click-to-jump,
@@ -31,13 +32,17 @@ class QueueDrawer extends ConsumerWidget {
   final VoidCallback onClose;
 
   Future<void> _invoke(
+    BuildContext context,
     WidgetRef ref,
     Future<void> Function(BridgeSession s) action,
   ) async {
+    final session = ref.read(bridgeSessionProvider);
+    final toastNotifier = ref.read(localToastProvider.notifier);
+    final l10n = AppLocalizations.of(context);
     try {
-      await action(ref.read(bridgeSessionProvider));
-    } on Object {
-      // Backend errors are surfaced via toastStreamProvider.
+      await action(session);
+    } on Object catch (error) {
+      toastNotifier.showError(formatCommandError(l10n, error));
     }
   }
 
@@ -120,7 +125,7 @@ class QueueDrawer extends ConsumerWidget {
                       onPressed: items.isEmpty
                           ? null
                           : () => unawaited(
-                              _invoke(ref, (s) => s.clearQueue()),
+                              _invoke(context, ref, (s) => s.clearQueue()),
                             ),
                       style: TextButton.styleFrom(
                         foregroundColor: tokens.accent,
@@ -171,10 +176,18 @@ class QueueDrawer extends ConsumerWidget {
                             tokens: tokens,
                             l10n: l10n,
                             onTap: () => unawaited(
-                              _invoke(ref, (s) => s.playQueueIndex(index)),
+                              _invoke(
+                                context,
+                                ref,
+                                (s) => s.playQueueIndex(index),
+                              ),
                             ),
                             onRemove: () => unawaited(
-                              _invoke(ref, (s) => s.removeQueueIndex(index)),
+                              _invoke(
+                                context,
+                                ref,
+                                (s) => s.removeQueueIndex(index),
+                              ),
                             ),
                           );
                         },

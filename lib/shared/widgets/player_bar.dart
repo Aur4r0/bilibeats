@@ -12,6 +12,7 @@ import '../../core/bridge/bridge_session.dart';
 import '../../core/design_system/tokens.dart';
 import '../../core/l10n/generated/app_localizations.dart';
 import '../utils/formatters.dart';
+import '../utils/local_toast.dart';
 import '../utils/lyrics_clock.dart';
 import 'artwork_image.dart';
 
@@ -67,10 +68,12 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
   int _displayPositionMs = 0;
   double _dragSeekMs = 0;
   bool _isDraggingSeek = false;
+  String? _activeTrackKey;
 
   double _volume = _defaultVolume;
   double _lastNonZeroVolume = _defaultVolume;
-  bool _volumeEditedLocally = false;
+  int _pendingVolumeWrites = 0;
+  int _volumeWriteSeq = 0;
   PlayMode? _optimisticPlayMode;
   AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
 
@@ -102,6 +105,7 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
     if (initialAnchor != null) {
       _applyAnchor(initialAnchor, notify: false);
     }
+    _activeTrackKey = _trackKeyFor(ref.read(queueSnapshotProvider).value);
     final initialPrefs = ref.read(appPreferencesProvider).value;
     if (initialPrefs != null) {
       _applyPreferredVolume(initialPrefs.volume, notify: false);
@@ -169,7 +173,7 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
   }
 
   void _applyPreferredVolume(double raw, {bool notify = true}) {
-    if (_volumeEditedLocally) {
+    if (_pendingVolumeWrites > 0) {
       return;
     }
     final clamped = raw.clamp(0.0, 1.0);
@@ -182,13 +186,27 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
     }
   }
 
+  void _reportError(Object error) {
+    if (!mounted) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    ref
+        .read(localToastProvider.notifier)
+        .showError(formatCommandError(l10n, error));
+  }
+
   Future<void> _invoke(Future<void> Function(BridgeSession s) action) async {
     try {
       await action(ref.read(bridgeSessionProvider));
-    } on Object {
-      // Backend failures are surfaced via toastStreamProvider; ignore here so
-      // button handlers never throw unhandled async exceptions.
+    } on Object catch (error) {
+      _reportError(error);
     }
+  }
+
+  String? _trackKeyFor(QueueSnapshot? queue) {
+    final track = _activeTrack(queue);
+    return track == null ? null : trackIdKey(track.id);
   }
 
   Track? _activeTrack(QueueSnapshot? queue) {
@@ -256,39 +274,70 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
     );
   }
 
+  Future<void> _writeVolume({
+    required double target,
+    required double nextLastNonZero,
+  }) async {
+    final prevVolume = _volume;
+    final prevLastNonZero = _lastNonZeroVolume;
+    final writeId = ++_volumeWriteSeq;
+    _pendingVolumeWrites++;
+    setState(() {
+      _volume = target;
+      _lastNonZeroVolume = nextLastNonZero;
+    });
+    try {
+      await ref.read(bridgeSessionProvider).setVolume(target);
+    } on Object catch (error) {
+      if (mounted && writeId == _volumeWriteSeq) {
+        setState(() {
+          _volume = prevVolume;
+          _lastNonZeroVolume = prevLastNonZero;
+        });
+      }
+      _reportError(error);
+    } finally {
+      if (_pendingVolumeWrites > 0) {
+        _pendingVolumeWrites--;
+      }
+    }
+  }
+
   void _setVolume(double value) {
     final clamped = value.clamp(0.0, 1.0);
-    setState(() {
-      _volumeEditedLocally = true;
-      _volume = clamped;
-      if (clamped > 0.01) {
-        _lastNonZeroVolume = clamped;
-      }
-    });
-    unawaited(_invoke((s) => s.setVolume(clamped)));
+    unawaited(
+      _writeVolume(
+        target: clamped,
+        nextLastNonZero: clamped > 0.01 ? clamped : _lastNonZeroVolume,
+      ),
+    );
   }
 
   void _toggleMute() {
     if (_volume > 0.001) {
-      setState(() {
-        _volumeEditedLocally = true;
-        _lastNonZeroVolume = _volume;
-        _volume = 0.0;
-      });
-      unawaited(_invoke((s) => s.setVolume(0.0)));
+      unawaited(
+        _writeVolume(
+          target: 0.0,
+          nextLastNonZero: _volume,
+        ),
+      );
     } else {
       final restored = _lastNonZeroVolume > 0.01
           ? _lastNonZeroVolume
           : _defaultVolume;
-      setState(() {
-        _volumeEditedLocally = true;
-        _volume = restored;
-      });
-      unawaited(_invoke((s) => s.setVolume(restored)));
+      unawaited(
+        _writeVolume(
+          target: restored,
+          nextLastNonZero: restored,
+        ),
+      );
     }
   }
 
   void _commitSeek(double valueMs) {
+    if (!_isDraggingSeek) {
+      return;
+    }
     final targetMs = valueMs.round();
     setState(() {
       _isDraggingSeek = false;
@@ -306,8 +355,21 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
       }
     });
     ref.listen<AsyncValue<QueueSnapshot>>(queueSnapshotProvider, (_, next) {
-      if (next.hasValue && _optimisticPlayMode != null && mounted) {
-        setState(() => _optimisticPlayMode = null);
+      if (!next.hasValue || !mounted) {
+        return;
+      }
+      final nextTrackKey = _trackKeyFor(next.value);
+      final trackChanged = nextTrackKey != _activeTrackKey;
+      if (trackChanged || _optimisticPlayMode != null) {
+        setState(() {
+          if (trackChanged) {
+            _activeTrackKey = nextTrackKey;
+            _isDraggingSeek = false;
+            _dragSeekMs = 0;
+            _displayPositionMs = next.value!.positionMs.toInt();
+          }
+          _optimisticPlayMode = null;
+        });
       }
     });
     ref.listen<AsyncValue<AppPreferences>>(appPreferencesProvider, (_, next) {
@@ -386,7 +448,7 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
                                 ref
                                     .read(likedTracksProvider.notifier)
                                     .toggleLike(track)
-                                    .then<void>((_) {}, onError: (_) {}),
+                                    .then<void>((_) {}, onError: _reportError),
                               );
                             },
                     ),

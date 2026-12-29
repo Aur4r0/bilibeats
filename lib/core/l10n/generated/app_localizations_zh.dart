@@ -355,4 +355,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errorGeneric => '操作未能完成，请重试';
+
+  @override
+  String errorWithDetail(String message) {
+    return '操作失败：$message';
+  }
 }
