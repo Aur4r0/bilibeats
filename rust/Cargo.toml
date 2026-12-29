@@ -23,12 +23,15 @@ oo7 = { version = "0.6", default-features = false, features = ["native_crypto", 
 rand_core = { version = "0.6", default-features = false, features = ["getrandom"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rsa = { version = "0.9", default-features = false, features = ["sha2", "pem"] }
+rubato = "5.2"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+symphonia = { version = "0.6", default-features = false, features = ["isomp4", "aac", "flac", "mp3", "opt-simd"] }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1.55", features = ["sync", "time"] }
+tokio-util = { version = "0.7", default-features = false }
 toml = "0.8"
 tracing = "0.1"
