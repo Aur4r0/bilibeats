@@ -145,6 +145,16 @@ impl GainRamp {
             }
         }
     }
+
+    /// Advance the ramp state across silent/underrun frames without mutating audio samples.
+    pub fn advance_frames(&mut self, frames: usize) {
+        for _ in 0..frames {
+            if self.step_per_frame == 0.0 {
+                break;
+            }
+            self.next_frame_gain();
+        }
+    }
 }
 
 /// Strictly atomic state shared between the control side and the real-time audio callback.
@@ -272,6 +282,118 @@ pub fn render_from_ringbuf(
         ramp.apply_interleaved(&mut out[..aligned_popped], ch);
         shared.add_frames_played((aligned_popped / ch) as u64);
     }
+    // When fading out (!playing), advance the ramp across silent/underrun frames too so
+    // pausing, seeking, or stopping on an empty buffer always settles gain at 0.0.
+    if !playing {
+        let remaining_frames = (out.len() / ch).saturating_sub(aligned_popped / ch);
+        if remaining_frames > 0 {
+            ramp.advance_frames(remaining_frames);
+        }
+    }
+}
+
+/// Returns whether a `cpal` stream error requires tearing down and rebuilding the stream.
+///
+/// `DeviceChanged` (auto-rerouted), `Xrun` (transient buffer glitch), and `RealtimeDenied`
+/// (scheduling priority refusal) are non-fatal and keep the active stream running.
+pub fn is_fatal_stream_error(kind: CpalErrorKind) -> bool {
+    !matches!(
+        kind,
+        CpalErrorKind::DeviceChanged | CpalErrorKind::Xrun | CpalErrorKind::RealtimeDenied
+    )
+}
+
+/// Generation-scoped coordinator preventing stale stream errors or dangling `Notify`
+/// permits from tearing down a healthy newly built stream, while never swallowing
+/// an immediate error from the active stream.
+pub struct RecoveryCoordinator {
+    active_gen: AtomicU64,
+    failed_gen: AtomicU64,
+    notify: Notify,
+}
+
+impl Default for RecoveryCoordinator {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RecoveryCoordinator {
+    pub fn new() -> Self {
+        Self {
+            active_gen: AtomicU64::new(0),
+            failed_gen: AtomicU64::new(0),
+            notify: Notify::new(),
+        }
+    }
+
+    /// Advance the active stream generation and clear any failure from the superseded stream.
+    /// Must be called before constructing the new stream capturing the returned generation.
+    pub fn begin_stream(&self) -> u64 {
+        let next = self.active_gen.fetch_add(1, Ordering::AcqRel) + 1;
+        self.failed_gen.store(0, Ordering::Release);
+        next
+    }
+
+    /// Returns the currently active stream generation.
+    pub fn active_gen(&self) -> u64 {
+        self.active_gen.load(Ordering::Acquire)
+    }
+
+    /// Record a fatal error for `stream_gen`. Stale errors (`stream_gen != active_gen`)
+    /// are ignored without modifying `failed_gen` or waking the recovery loop.
+    pub fn report_stream_error(&self, stream_gen: u64) -> bool {
+        let active = self.active_gen.load(Ordering::Acquire);
+        if stream_gen == 0 || stream_gen != active {
+            return false;
+        }
+        if self
+            .failed_gen
+            .compare_exchange(0, stream_gen, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            self.notify.notify_one();
+            return true;
+        }
+        false
+    }
+
+    /// Trigger recovery for whichever stream generation is currently active.
+    pub fn trigger_active_recovery(&self) -> bool {
+        let active = self.active_gen.load(Ordering::Acquire);
+        if active == 0 {
+            let next = self.begin_stream();
+            return self.report_stream_error(next);
+        }
+        self.report_stream_error(active)
+    }
+
+    /// Take the pending fatal failure only if it belongs to the currently active stream.
+    pub fn take_pending_failure(&self) -> Option<u64> {
+        let failed = self.failed_gen.swap(0, Ordering::AcqRel);
+        if failed == 0 {
+            return None;
+        }
+        let active = self.active_gen.load(Ordering::Acquire);
+        (failed == active).then_some(failed)
+    }
+
+    /// Wait until a failure notification arrives or `cancel` is triggered.
+    pub async fn wait_for_failure(&self, cancel: &CancellationToken) -> Option<u64> {
+        loop {
+            if let Some(failed) = self.take_pending_failure() {
+                return Some(failed);
+            }
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return None,
+                _ = self.notify.notified() => {
+                    // Loop back to verify `failed_gen` still matches `active_gen`;
+                    // dangling permits from superseded streams safely re-sleep.
+                }
+            }
+        }
+    }
 }
 
 struct ProducerSlot {
@@ -292,8 +414,7 @@ pub struct CpalOutput {
     playing: Arc<AtomicBool>,
     frames_offset: Arc<AtomicU64>,
     device_tx: watch::Sender<OutputDeviceState>,
-    recovery_pending: Arc<AtomicBool>,
-    recovery_notify: Arc<Notify>,
+    recovery: Arc<RecoveryCoordinator>,
     cancel: CancellationToken,
 }
 
@@ -315,8 +436,7 @@ impl CpalOutput {
         let volume_bits = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
         let playing = Arc::new(AtomicBool::new(false));
         let frames_offset = Arc::new(AtomicU64::new(0));
-        let recovery_pending = Arc::new(AtomicBool::new(false));
-        let recovery_notify = Arc::new(Notify::new());
+        let recovery = Arc::new(RecoveryCoordinator::new());
         let (device_tx, _) = watch::channel(OutputDeviceState::Uninitialized);
 
         let initial_fmt = AudioFormat {
@@ -343,16 +463,16 @@ impl CpalOutput {
             playing: playing.clone(),
             frames_offset: frames_offset.clone(),
             device_tx: device_tx.clone(),
-            recovery_pending: recovery_pending.clone(),
-            recovery_notify: recovery_notify.clone(),
+            recovery: recovery.clone(),
             cancel: cancel.clone(),
         };
 
+        let initial_gen = recovery.begin_stream();
         match try_build_default_stream(
             f32::from_bits(volume_bits.load(Ordering::Acquire)),
             playing.load(Ordering::Acquire),
-            recovery_pending.clone(),
-            recovery_notify.clone(),
+            initial_gen,
+            recovery.clone(),
         ) {
             Ok((stream, prod, shared, fmt)) => {
                 *producer.lock().unwrap() = ProducerSlot {
@@ -376,8 +496,7 @@ impl CpalOutput {
             playing,
             frames_offset,
             device_tx,
-            recovery_pending,
-            recovery_notify,
+            recovery,
             cancel,
         }));
 
@@ -449,8 +568,7 @@ impl AudioOutput for CpalOutput {
 
     fn trigger_recovery(&self, reason: String) {
         tracing::warn!(reason = %reason, "audio output recovery requested");
-        self.recovery_pending.store(true, Ordering::Release);
-        self.recovery_notify.notify_one();
+        self.recovery.trigger_active_recovery();
     }
 }
 
@@ -461,21 +579,14 @@ struct RecoveryContext {
     playing: Arc<AtomicBool>,
     frames_offset: Arc<AtomicU64>,
     device_tx: watch::Sender<OutputDeviceState>,
-    recovery_pending: Arc<AtomicBool>,
-    recovery_notify: Arc<Notify>,
+    recovery: Arc<RecoveryCoordinator>,
     cancel: CancellationToken,
 }
 
 async fn run_recovery_loop(ctx: RecoveryContext) {
     loop {
-        if !ctx.recovery_pending.swap(false, Ordering::AcqRel) {
-            tokio::select! {
-                biased;
-                _ = ctx.cancel.cancelled() => return,
-                _ = ctx.recovery_notify.notified() => {
-                    ctx.recovery_pending.store(false, Ordering::Release);
-                }
-            }
+        if ctx.recovery.wait_for_failure(&ctx.cancel).await.is_none() {
+            return;
         }
         if ctx.cancel.is_cancelled() {
             return;
@@ -496,11 +607,11 @@ async fn run_recovery_loop(ctx: RecoveryContext) {
             }
             let vol = f32::from_bits(ctx.volume_bits.load(Ordering::Acquire));
             let is_playing = ctx.playing.load(Ordering::Acquire);
-            let pending_flag = ctx.recovery_pending.clone();
-            let notify = ctx.recovery_notify.clone();
+            let next_gen = ctx.recovery.begin_stream();
+            let recovery = ctx.recovery.clone();
 
             let build_res = tokio::task::spawn_blocking(move || {
-                try_build_default_stream(vol, is_playing, pending_flag, notify)
+                try_build_default_stream(vol, is_playing, next_gen, recovery)
             })
             .await;
 
@@ -544,16 +655,14 @@ async fn run_recovery_loop(ctx: RecoveryContext) {
         if !recovered {
             ctx.device_tx.send_replace(OutputDeviceState::Unavailable);
         }
-        // Clear any error triggered by the stream we just replaced.
-        let _ = ctx.recovery_pending.swap(false, Ordering::AcqRel);
     }
 }
 
 fn try_build_default_stream(
     initial_volume: f32,
     initial_playing: bool,
-    outer_recovery_pending: Arc<AtomicBool>,
-    outer_recovery_notify: Arc<Notify>,
+    stream_gen: u64,
+    recovery: Arc<RecoveryCoordinator>,
 ) -> Result<(Stream, HeapProd<f32>, Arc<SharedAudioState>, AudioFormat)> {
     let host = cpal::default_host();
     let device = host
@@ -591,27 +700,33 @@ fn try_build_default_stream(
     );
     let ch_usize = channels.max(1) as usize;
 
-    let err_flag = outer_recovery_pending;
-    let err_notify = outer_recovery_notify;
-
     let stream = device
         .build_output_stream(
             config,
             move |data: &mut [f32], _: &cpal::OutputCallbackInfo| {
                 render_from_ringbuf(data, ch_usize, &mut cons, &shared_for_cb, &mut ramp);
             },
-            move |err| match err.kind() {
-                CpalErrorKind::DeviceChanged => {
-                    tracing::info!(err = %err, "audio output route changed automatically");
+            move |err| {
+                if !is_fatal_stream_error(err.kind()) {
+                    match err.kind() {
+                        CpalErrorKind::DeviceChanged => {
+                            tracing::info!(err = %err, "audio output route changed automatically");
+                        }
+                        CpalErrorKind::RealtimeDenied => {
+                            tracing::info!(err = %err, "audio thread realtime scheduling denied; continuing");
+                        }
+                        _ => {
+                            tracing::debug!(err = %err, "non-fatal audio output stream error");
+                        }
+                    }
+                    return;
                 }
-                CpalErrorKind::Xrun => {
-                    tracing::debug!(err = %err, "audio output xrun");
-                }
-                _ => {
-                    tracing::warn!(err = %err, "audio output stream error; scheduling recovery");
-                    err_flag.store(true, Ordering::Release);
-                    err_notify.notify_one();
-                }
+                tracing::warn!(
+                    stream_gen,
+                    err = %err,
+                    "audio output stream error; scheduling recovery"
+                );
+                recovery.report_stream_error(stream_gen);
             },
             None,
         )

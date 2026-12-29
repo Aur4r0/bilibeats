@@ -112,6 +112,7 @@ struct ControllerInner {
     active_cancel: Option<CancellationToken>,
     active_seek_tx: Option<watch::Sender<Option<(u64, u64)>>>,
     seek_seq: u64,
+    seeking_pending: bool,
     states: EngineStates,
     duration_ms: Option<u64>,
     base_position_ms: u64,
@@ -165,22 +166,43 @@ impl ControllerCore {
         }
     }
 
-    fn emit_states(&self, states: EngineStates) {
-        let _ = self.states_tx.send(states);
+    fn emit_states_locked(&self, inner: &ControllerInner) {
+        // `broadcast::Sender::send` is non-blocking; emitting under `inner` preserves
+        // strict transition order across concurrent tasks.
+        let _ = self.states_tx.send(inner.states);
     }
 
-    fn emit_clock(&self, anchor: PlaybackClockAnchor) {
-        let _ = self.clock_tx.send(anchor);
+    fn emit_clock_locked(&self, inner: &ControllerInner) {
+        let _ = self.clock_tx.send(self.clock_anchor_locked(inner));
     }
 
-    /// Push PCM samples strictly if `generation` is still active and not cancelled.
+    fn is_seek_pending(&self, generation: u64, expected_seek_seq: u64) -> bool {
+        let inner = self.inner.lock().unwrap();
+        inner.generation == generation
+            && (inner.seeking_pending || inner.seek_seq != expected_seek_seq)
+    }
+
+    fn drain_status(&self, generation: u64, expected_seek_seq: u64) -> (bool, bool, bool) {
+        let inner = self.inner.lock().unwrap();
+        let stale_or_seek = inner.generation != generation
+            || inner.seeking_pending
+            || inner.seek_seq != expected_seek_seq;
+        let device_unavailable = inner.states.output_device == OutputDeviceState::Unavailable;
+        let is_paused = inner.paused_by_user || inner.states.playback == PlaybackState::Paused;
+        (device_unavailable, is_paused, stale_or_seek)
+    }
+
+    /// Push PCM samples strictly if `generation` and `expected_seek_seq` match active state
+    /// and no seek is pending.
     ///
-    /// Checking `inner.generation == generation` while pushing under the non-RT control mutex
-    /// guarantees that a superseded generation can never write stale samples after
-    /// `play_bvid`/`stop_playback`/`seek_ms` clears the ring buffer.
+    /// Checking `inner.generation == generation`, `!inner.seeking_pending`, and
+    /// `inner.seek_seq == expected_seek_seq` while pushing under the non-RT control mutex
+    /// guarantees that stale pre-seek or superseded-generation chunks never reach output
+    /// after `play_bvid`/`stop_playback`/`seek_ms` clears the ring buffer.
     fn try_push_for_generation(
         &self,
         generation: u64,
+        expected_seek_seq: u64,
         cancel: &CancellationToken,
         samples: &[f32],
         chunk_pos_ms: u64,
@@ -188,6 +210,9 @@ impl ControllerCore {
         let mut inner = self.inner.lock().unwrap();
         if inner.generation != generation || cancel.is_cancelled() {
             return PushResult::Cancelled;
+        }
+        if inner.seeking_pending || inner.seek_seq != expected_seek_seq {
+            return PushResult::Discarded;
         }
         let pushed = self.output.push_samples(samples);
         if inner.awaiting_first_chunk && pushed > 0 {
@@ -202,11 +227,8 @@ impl ControllerCore {
                 PlaybackState::Playing
             };
             let _ = inner.states.transition_playback(target_state);
-            let states = inner.states;
-            let anchor = self.clock_anchor_locked(&inner);
-            drop(inner);
-            self.emit_states(states);
-            self.emit_clock(anchor);
+            self.emit_states_locked(&inner);
+            self.emit_clock_locked(&inner);
         }
         PushResult::Pushed(pushed)
     }
@@ -214,6 +236,7 @@ impl ControllerCore {
 
 enum PushResult {
     Pushed(usize),
+    Discarded,
     Cancelled,
 }
 
@@ -283,6 +306,7 @@ impl M0PlaybackController {
                 active_cancel: None,
                 active_seek_tx: None,
                 seek_seq: 0,
+                seeking_pending: false,
                 states: initial_states,
                 duration_ms: None,
                 base_position_ms: 0,
@@ -319,7 +343,7 @@ impl M0PlaybackController {
         let cancel = CancellationToken::new();
         let (seek_tx, seek_rx) = watch::channel(None);
 
-        let (generation, states, anchor) = {
+        let generation = {
             let mut inner = self.core.inner.lock().unwrap();
             inner.generation = inner.generation.wrapping_add(1);
             if let Some(prev) = inner.active_cancel.take() {
@@ -327,6 +351,8 @@ impl M0PlaybackController {
             }
             inner.active_cancel = Some(cancel.clone());
             inner.active_seek_tx = Some(seek_tx);
+            inner.seek_seq = 0;
+            inner.seeking_pending = false;
             inner.duration_ms = None;
             inner.base_position_ms = 0;
             inner.base_frames_played = self.core.output.frames_played();
@@ -340,15 +366,10 @@ impl M0PlaybackController {
 
             let _ = inner.states.transition_playback(PlaybackState::Loading);
             let _ = inner.states.transition_network(NetworkState::Connecting);
-            (
-                inner.generation,
-                inner.states,
-                self.core.clock_anchor_locked(&inner),
-            )
+            self.core.emit_states_locked(&inner);
+            self.core.emit_clock_locked(&inner);
+            inner.generation
         };
-
-        self.core.emit_states(states);
-        self.core.emit_clock(anchor);
 
         let core = self.core.clone();
         self.runtime.spawn(run_track_generation(
@@ -359,61 +380,56 @@ impl M0PlaybackController {
 
     /// Toggle between playing and paused states with smooth 15ms gain ramping.
     pub fn toggle_pause(&self) -> Result<()> {
-        let (states, anchor) = {
-            let mut inner = self.core.inner.lock().unwrap();
-            match inner.states.playback {
-                PlaybackState::Playing => {
-                    inner.base_position_ms = self.core.current_position_locked(&inner);
-                    inner.base_frames_played = self.core.output.frames_played();
-                    inner.paused_by_user = true;
-                    self.core.output.set_playing(false);
-                    let _ = inner.states.transition_playback(PlaybackState::Paused);
-                }
-                PlaybackState::Paused => {
-                    inner.base_frames_played = self.core.output.frames_played();
-                    inner.paused_by_user = false;
-                    self.core.output.set_playing(true);
-                    let _ = inner.states.transition_playback(PlaybackState::Playing);
-                }
-                PlaybackState::Loading | PlaybackState::Buffering | PlaybackState::Seeking => {
-                    inner.paused_by_user = !inner.paused_by_user;
-                }
-                PlaybackState::Idle | PlaybackState::Failed | PlaybackState::Recovering => {
-                    return Ok(());
-                }
+        let mut inner = self.core.inner.lock().unwrap();
+        match inner.states.playback {
+            PlaybackState::Playing => {
+                inner.base_position_ms = self.core.current_position_locked(&inner);
+                inner.base_frames_played = self.core.output.frames_played();
+                inner.paused_by_user = true;
+                self.core.output.set_playing(false);
+                let _ = inner.states.transition_playback(PlaybackState::Paused);
             }
-            (inner.states, self.core.clock_anchor_locked(&inner))
-        };
-        self.core.emit_states(states);
-        self.core.emit_clock(anchor);
+            PlaybackState::Paused => {
+                inner.base_frames_played = self.core.output.frames_played();
+                inner.paused_by_user = false;
+                self.core.output.set_playing(true);
+                let _ = inner.states.transition_playback(PlaybackState::Playing);
+            }
+            PlaybackState::Loading | PlaybackState::Buffering | PlaybackState::Seeking => {
+                inner.paused_by_user = !inner.paused_by_user;
+            }
+            PlaybackState::Idle | PlaybackState::Failed | PlaybackState::Recovering => {
+                return Ok(());
+            }
+        }
+        self.core.emit_states_locked(&inner);
+        self.core.emit_clock_locked(&inner);
         Ok(())
     }
 
     /// Seek the active track to `position_ms` (clamped to track duration when known).
     pub fn seek_ms(&self, position_ms: u64) -> Result<()> {
-        let (states, anchor) = {
-            let mut inner = self.core.inner.lock().unwrap();
-            if !inner.has_active_track || inner.states.playback == PlaybackState::Idle {
-                return Ok(());
-            }
-            let target = inner
-                .duration_ms
-                .map_or(position_ms, |d| position_ms.min(d));
-            inner.seek_seq = inner.seek_seq.wrapping_add(1);
-            let seq = inner.seek_seq;
-            if let Some(seek_tx) = inner.active_seek_tx.as_ref() {
-                let _ = seek_tx.send(Some((seq, target)));
-            }
-            self.core.output.set_playing(false);
-            self.core.output.clear();
-            inner.base_position_ms = target;
-            inner.base_frames_played = self.core.output.frames_played();
-            inner.awaiting_first_chunk = true;
-            let _ = inner.states.transition_playback(PlaybackState::Seeking);
-            (inner.states, self.core.clock_anchor_locked(&inner))
-        };
-        self.core.emit_states(states);
-        self.core.emit_clock(anchor);
+        let mut inner = self.core.inner.lock().unwrap();
+        if !inner.has_active_track || inner.states.playback == PlaybackState::Idle {
+            return Ok(());
+        }
+        let target = inner
+            .duration_ms
+            .map_or(position_ms, |d| position_ms.min(d));
+        inner.seek_seq = inner.seek_seq.wrapping_add(1);
+        inner.seeking_pending = true;
+        let seq = inner.seek_seq;
+        if let Some(seek_tx) = inner.active_seek_tx.as_ref() {
+            let _ = seek_tx.send(Some((seq, target)));
+        }
+        self.core.output.set_playing(false);
+        self.core.output.clear();
+        inner.base_position_ms = target;
+        inner.base_frames_played = self.core.output.frames_played();
+        inner.awaiting_first_chunk = true;
+        let _ = inner.states.transition_playback(PlaybackState::Seeking);
+        self.core.emit_states_locked(&inner);
+        self.core.emit_clock_locked(&inner);
         Ok(())
     }
 
@@ -433,29 +449,28 @@ impl M0PlaybackController {
 
     /// Stop playback immediately, cancel active network/decoder tasks, and clear buffered audio.
     pub fn stop_playback(&self) -> Result<()> {
-        let (states, anchor) = {
-            let mut inner = self.core.inner.lock().unwrap();
-            inner.generation = inner.generation.wrapping_add(1);
-            if let Some(prev) = inner.active_cancel.take() {
-                prev.cancel();
-            }
-            inner.active_seek_tx = None;
-            inner.has_active_track = false;
-            inner.awaiting_first_chunk = false;
-            inner.paused_by_user = false;
-            inner.duration_ms = None;
-            inner.base_position_ms = 0;
-            inner.base_frames_played = self.core.output.frames_played();
+        let mut inner = self.core.inner.lock().unwrap();
+        inner.generation = inner.generation.wrapping_add(1);
+        if let Some(prev) = inner.active_cancel.take() {
+            prev.cancel();
+        }
+        inner.active_seek_tx = None;
+        inner.seek_seq = 0;
+        inner.seeking_pending = false;
+        inner.has_active_track = false;
+        inner.awaiting_first_chunk = false;
+        inner.paused_by_user = false;
+        inner.duration_ms = None;
+        inner.base_position_ms = 0;
+        inner.base_frames_played = self.core.output.frames_played();
 
-            self.core.output.set_playing(false);
-            self.core.output.clear();
+        self.core.output.set_playing(false);
+        self.core.output.clear();
 
-            let _ = inner.states.transition_playback(PlaybackState::Idle);
-            let _ = inner.states.transition_network(NetworkState::Disconnected);
-            (inner.states, self.core.clock_anchor_locked(&inner))
-        };
-        self.core.emit_states(states);
-        self.core.emit_clock(anchor);
+        let _ = inner.states.transition_playback(PlaybackState::Idle);
+        let _ = inner.states.transition_network(NetworkState::Disconnected);
+        self.core.emit_states_locked(&inner);
+        self.core.emit_clock_locked(&inner);
         Ok(())
     }
 
@@ -544,13 +559,9 @@ async fn run_clock_ticker(core: Arc<ControllerCore>, shutdown: CancellationToken
             biased;
             _ = shutdown.cancelled() => return,
             _ = ticker.tick() => {
-                let maybe_anchor = {
-                    let inner = core.inner.lock().unwrap();
-                    (inner.states.playback == PlaybackState::Playing)
-                        .then(|| core.clock_anchor_locked(&inner))
-                };
-                if let Some(anchor) = maybe_anchor {
-                    core.emit_clock(anchor);
+                let inner = core.inner.lock().unwrap();
+                if inner.states.playback == PlaybackState::Playing {
+                    core.emit_clock_locked(&inner);
                 }
             }
         }
@@ -571,18 +582,11 @@ async fn run_device_state_relay(
                     return;
                 }
                 let next_device = *device_rx.borrow_and_update();
-                let maybe_states = {
-                    let mut inner = core.inner.lock().unwrap();
-                    if inner.states.output_device == next_device {
-                        None
-                    } else if inner.states.transition_output_device(next_device).is_ok() {
-                        Some(inner.states)
-                    } else {
-                        None
-                    }
-                };
-                if let Some(states) = maybe_states {
-                    core.emit_states(states);
+                let mut inner = core.inner.lock().unwrap();
+                if inner.states.output_device != next_device
+                    && inner.states.transition_output_device(next_device).is_ok()
+                {
+                    core.emit_states_locked(&inner);
                 }
             }
         }
@@ -644,12 +648,12 @@ async fn run_track_generation(
             return;
         }
         inner.duration_ms = duration_hint_ms;
-        let _ = inner.states.transition_playback(PlaybackState::Buffering);
-        let states = inner.states;
-        let anchor = core.clock_anchor_locked(&inner);
-        drop(inner);
-        core.emit_states(states);
-        core.emit_clock(anchor);
+        // Preserve `Seeking` if a seek was already requested during `Loading`.
+        if !inner.seeking_pending {
+            let _ = inner.states.transition_playback(PlaybackState::Buffering);
+        }
+        core.emit_states_locked(&inner);
+        core.emit_clock_locked(&inner);
     }
 
     let net_relay = tokio::spawn(run_network_state_relay(
@@ -660,35 +664,76 @@ async fn run_track_generation(
     ));
 
     let mut applied_seek_seq = 0_u64;
-    let initial_seek = *seek_rx.borrow_and_update();
-    if let Some((seq, target_ms)) = initial_seek
-        && seq != applied_seek_seq
-    {
-        applied_seek_seq = seq;
-        if let Some(h) = decoder_handle.as_ref() {
-            let _ = h.seek(target_ms).await;
+    let mut in_flight_seeks = 0_usize;
+    if let Some((seq, target_ms)) = next_pending_seek(&seek_rx, applied_seek_seq) {
+        let _ = seek_rx.borrow_and_update();
+        if !dispatch_seek(
+            &core,
+            generation,
+            &cancel,
+            decoder_handle.as_ref(),
+            seq,
+            target_ms,
+            &mut applied_seek_seq,
+            &mut in_flight_seeks,
+        )
+        .await
+        {
+            net_relay.abort();
+            return;
         }
     }
 
     let mut remix_buf = Vec::<f32>::new();
 
     loop {
+        if cancel.is_cancelled() {
+            break;
+        }
+
+        // Dispatch any unapplied seek before touching queued events or chunks.
+        // Compares `seq != applied_seek_seq` directly instead of `has_changed()` because
+        // `watch::Receiver::changed()` already marks the version seen inside inner selects.
+        if let Some((seq, target_ms)) = next_pending_seek(&seek_rx, applied_seek_seq) {
+            let _ = seek_rx.borrow_and_update();
+            if !dispatch_seek(
+                &core,
+                generation,
+                &cancel,
+                decoder_handle.as_ref(),
+                seq,
+                target_ms,
+                &mut applied_seek_seq,
+                &mut in_flight_seeks,
+            )
+            .await
+            {
+                break;
+            }
+            continue;
+        }
+
         tokio::select! {
             biased;
             _ = cancel.cancelled() => break,
             changed = seek_rx.changed() => {
-                if changed.is_ok() {
-                    let pending_seek = *seek_rx.borrow_and_update();
-                    if let Some((seq, target_ms)) = pending_seek
-                        && seq != applied_seek_seq
+                if changed.is_ok()
+                    && let Some((seq, target_ms)) = next_pending_seek(&seek_rx, applied_seek_seq)
+                {
+                    let _ = seek_rx.borrow_and_update();
+                    if !dispatch_seek(
+                        &core,
+                        generation,
+                        &cancel,
+                        decoder_handle.as_ref(),
+                        seq,
+                        target_ms,
+                        &mut applied_seek_seq,
+                        &mut in_flight_seeks,
+                    )
+                    .await
                     {
-                        applied_seek_seq = seq;
-                        if let Some(h) = decoder_handle.as_ref()
-                            && let Err(err) = h.seek(target_ms).await
-                        {
-                            fail_generation(&core, generation, &cancel, err, false);
-                            break;
-                        }
+                        break;
                     }
                 }
             }
@@ -698,22 +743,21 @@ async fn run_track_generation(
                 };
                 match ev {
                     DecoderEvent::Metadata { duration_ms, .. } => {
-                        let maybe_anchor = {
-                            let mut inner = core.inner.lock().unwrap();
-                            if inner.generation != generation || cancel.is_cancelled() {
-                                None
-                            } else {
-                                if inner.duration_ms.is_none() {
-                                    inner.duration_ms = duration_ms;
-                                }
-                                Some(core.clock_anchor_locked(&inner))
+                        let mut inner = core.inner.lock().unwrap();
+                        if inner.generation == generation && !cancel.is_cancelled() {
+                            if inner.duration_ms.is_none() {
+                                inner.duration_ms = duration_ms;
                             }
-                        };
-                        if let Some(anchor) = maybe_anchor {
-                            core.emit_clock(anchor);
+                            core.emit_clock_locked(&inner);
                         }
                     }
                     DecoderEvent::Chunk(chunk) => {
+                        if in_flight_seeks > 0
+                            || next_pending_seek(&seek_rx, applied_seek_seq).is_some()
+                            || core.is_seek_pending(generation, applied_seek_seq)
+                        {
+                            continue;
+                        }
                         let out_ch = core.output.format().channels.max(1) as usize;
                         let src_ch = chunk.channels.max(1) as usize;
                         let samples: &[f32] = if src_ch == out_ch {
@@ -730,22 +774,26 @@ async fn run_track_generation(
 
                         let mut offset = 0usize;
                         while offset < samples.len() {
-                            if cancel.is_cancelled() {
+                            if cancel.is_cancelled()
+                                || next_pending_seek(&seek_rx, applied_seek_seq).is_some()
+                            {
                                 break;
                             }
                             match core.try_push_for_generation(
                                 generation,
+                                applied_seek_seq,
                                 &cancel,
                                 &samples[offset..],
                                 chunk.position_ms,
                             ) {
-                                PushResult::Cancelled => break,
+                                PushResult::Cancelled | PushResult::Discarded => break,
                                 PushResult::Pushed(n) => {
                                     offset += n;
                                     if offset < samples.len() {
                                         tokio::select! {
                                             biased;
                                             _ = cancel.cancelled() => break,
+                                            _ = seek_rx.changed() => break,
                                             _ = tokio::time::sleep(PUSH_RETRY_INTERVAL) => {}
                                         }
                                     }
@@ -754,37 +802,79 @@ async fn run_track_generation(
                         }
                     }
                     DecoderEvent::Seeked { position_ms } => {
-                        let maybe_anchor = {
-                            let mut inner = core.inner.lock().unwrap();
-                            if inner.generation != generation || cancel.is_cancelled() {
-                                None
-                            } else {
-                                inner.base_position_ms = position_ms;
-                                inner.base_frames_played = core.output.frames_played();
-                                inner.awaiting_first_chunk = true;
-                                Some(core.clock_anchor_locked(&inner))
-                            }
-                        };
-                        if let Some(anchor) = maybe_anchor {
-                            core.emit_clock(anchor);
+                        in_flight_seeks = in_flight_seeks.saturating_sub(1);
+                        if in_flight_seeks > 0
+                            || next_pending_seek(&seek_rx, applied_seek_seq).is_some()
+                        {
+                            continue;
+                        }
+                        let mut inner = core.inner.lock().unwrap();
+                        if inner.generation == generation
+                            && !cancel.is_cancelled()
+                            && inner.seek_seq == applied_seek_seq
+                        {
+                            core.output.clear();
+                            inner.seeking_pending = false;
+                            inner.base_position_ms = position_ms;
+                            inner.base_frames_played = core.output.frames_played();
+                            inner.awaiting_first_chunk = true;
+                            core.emit_clock_locked(&inner);
                         }
                     }
                     DecoderEvent::EndOfStream => {
+                        if in_flight_seeks > 0
+                            || next_pending_seek(&seek_rx, applied_seek_seq).is_some()
+                            || core.is_seek_pending(generation, applied_seek_seq)
+                        {
+                            continue;
+                        }
+                        let mut seek_interrupted = false;
                         while !cancel.is_cancelled() && core.output.buffered_samples() > 0 {
+                            if next_pending_seek(&seek_rx, applied_seek_seq).is_some() {
+                                seek_interrupted = true;
+                                break;
+                            }
+                            let (device_unavailable, is_paused, stale_or_seek) =
+                                core.drain_status(generation, applied_seek_seq);
+                            if stale_or_seek {
+                                seek_interrupted = true;
+                                break;
+                            }
+                            if device_unavailable {
+                                break;
+                            }
+                            let poll = if is_paused {
+                                Duration::from_millis(50)
+                            } else {
+                                DRAIN_POLL_INTERVAL
+                            };
                             tokio::select! {
                                 biased;
                                 _ = cancel.cancelled() => break,
-                                _ = tokio::time::sleep(DRAIN_POLL_INTERVAL) => {}
+                                _ = seek_rx.changed() => {
+                                    seek_interrupted = true;
+                                    break;
+                                }
+                                _ = tokio::time::sleep(poll) => {}
                             }
                         }
                         if cancel.is_cancelled() {
                             break;
                         }
-                        let maybe_update = {
+                        if seek_interrupted
+                            || next_pending_seek(&seek_rx, applied_seek_seq).is_some()
+                            || core.is_seek_pending(generation, applied_seek_seq)
+                        {
+                            continue;
+                        }
+                        let mut finalized = false;
+                        {
                             let mut inner = core.inner.lock().unwrap();
-                            if inner.generation != generation || cancel.is_cancelled() {
-                                None
-                            } else {
+                            if inner.generation == generation
+                                && !cancel.is_cancelled()
+                                && !inner.seeking_pending
+                                && inner.seek_seq == applied_seek_seq
+                            {
                                 inner.has_active_track = false;
                                 inner.awaiting_first_chunk = false;
                                 inner.paused_by_user = false;
@@ -793,14 +883,14 @@ async fn run_track_generation(
                                 core.output.set_playing(false);
                                 let _ = inner.states.transition_playback(PlaybackState::Idle);
                                 let _ = inner.states.transition_network(NetworkState::Disconnected);
-                                Some((inner.states, core.clock_anchor_locked(&inner)))
+                                core.emit_states_locked(&inner);
+                                core.emit_clock_locked(&inner);
+                                finalized = true;
                             }
-                        };
-                        if let Some((states, anchor)) = maybe_update {
-                            core.emit_states(states);
-                            core.emit_clock(anchor);
                         }
-                        break;
+                        if finalized {
+                            break;
+                        }
                     }
                     DecoderEvent::Error(err) => {
                         fail_generation(&core, generation, &cancel, err, false);
@@ -815,6 +905,43 @@ async fn run_track_generation(
     if let Some(mut h) = decoder_handle {
         h.join().await;
     }
+}
+
+fn next_pending_seek(
+    seek_rx: &watch::Receiver<Option<(u64, u64)>>,
+    applied_seek_seq: u64,
+) -> Option<(u64, u64)> {
+    (*seek_rx.borrow()).filter(|&(seq, _)| seq != applied_seek_seq)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn dispatch_seek(
+    core: &ControllerCore,
+    generation: u64,
+    cancel: &CancellationToken,
+    decoder_handle: Option<&DecoderHandle>,
+    seq: u64,
+    target_ms: u64,
+    applied_seek_seq: &mut u64,
+    in_flight_seeks: &mut usize,
+) -> bool {
+    *applied_seek_seq = seq;
+    if let Some(h) = decoder_handle {
+        if let Err(err) = h.seek(target_ms).await {
+            fail_generation(core, generation, cancel, err, false);
+            return false;
+        }
+        *in_flight_seeks += 1;
+    } else {
+        let mut inner = core.inner.lock().unwrap();
+        if inner.generation == generation
+            && !cancel.is_cancelled()
+            && inner.seek_seq == *applied_seek_seq
+        {
+            inner.seeking_pending = false;
+        }
+    }
+    true
 }
 
 async fn run_network_state_relay(
@@ -832,21 +959,13 @@ async fn run_network_state_relay(
                     return;
                 }
                 let next_net = *net_rx.borrow_and_update();
-                let maybe_states = {
-                    let mut inner = core.inner.lock().unwrap();
-                    if inner.generation != generation
-                        || cancel.is_cancelled()
-                        || inner.states.network == next_net
-                    {
-                        None
-                    } else if inner.states.transition_network(next_net).is_ok() {
-                        Some(inner.states)
-                    } else {
-                        None
-                    }
-                };
-                if let Some(states) = maybe_states {
-                    core.emit_states(states);
+                let mut inner = core.inner.lock().unwrap();
+                if inner.generation == generation
+                    && !cancel.is_cancelled()
+                    && inner.states.network != next_net
+                    && inner.states.transition_network(next_net).is_ok()
+                {
+                    core.emit_states_locked(&inner);
                 }
             }
         }
@@ -860,26 +979,20 @@ fn fail_generation(
     err: BiliError,
     mark_network_exhausted: bool,
 ) {
-    let maybe_update = {
-        let mut inner = core.inner.lock().unwrap();
-        if inner.generation != generation || cancel.is_cancelled() {
-            None
-        } else {
-            inner.has_active_track = false;
-            inner.awaiting_first_chunk = false;
-            inner.last_error = Some(err.to_string());
-            core.output.set_playing(false);
-            core.output.clear();
-            let _ = inner.states.transition_playback(PlaybackState::Failed);
-            if mark_network_exhausted {
-                let _ = inner.states.transition_network(NetworkState::Exhausted);
-            }
-            Some((inner.states, core.clock_anchor_locked(&inner)))
+    let mut inner = core.inner.lock().unwrap();
+    if inner.generation == generation && !cancel.is_cancelled() {
+        inner.has_active_track = false;
+        inner.awaiting_first_chunk = false;
+        inner.seeking_pending = false;
+        inner.last_error = Some(err.to_string());
+        core.output.set_playing(false);
+        core.output.clear();
+        let _ = inner.states.transition_playback(PlaybackState::Failed);
+        if mark_network_exhausted {
+            let _ = inner.states.transition_network(NetworkState::Exhausted);
         }
-    };
-    if let Some((states, anchor)) = maybe_update {
-        core.emit_states(states);
-        core.emit_clock(anchor);
+        core.emit_states_locked(&inner);
+        core.emit_clock_locked(&inner);
     }
 }
 

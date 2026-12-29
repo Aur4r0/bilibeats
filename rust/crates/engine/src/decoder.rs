@@ -112,6 +112,16 @@ pub struct DecoderHandle {
 }
 
 impl DecoderHandle {
+    /// Construct a handle backed by an externally driven command channel (for tests).
+    #[doc(hidden)]
+    pub fn from_channel(cmd_tx: mpsc::Sender<DecoderCommand>, cancel: CancellationToken) -> Self {
+        Self {
+            cmd_tx,
+            cancel,
+            join_handle: None,
+        }
+    }
+
     /// Request a seek to `target_ms` (clamped against known track duration).
     pub async fn seek(&self, target_ms: u64) -> Result<()> {
         self.cmd_tx

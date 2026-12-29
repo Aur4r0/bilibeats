@@ -11,15 +11,20 @@ use bilibeats_engine::controller::{
     DecoderLaunchResult, DecoderLauncher, M0PlaybackController, PlaybackClockAnchor,
     ResolvedTrackSource, TrackResolver,
 };
-use bilibeats_engine::decoder::{DecodedChunk, DecoderConfig, DecoderEvent};
+use bilibeats_engine::decoder::{
+    DecodedChunk, DecoderCommand, DecoderConfig, DecoderEvent, DecoderHandle,
+};
 use bilibeats_engine::output::{
     AudioFormat, AudioOutput, CpalOutput, GAIN_RAMP_DURATION_MS, GainRamp, RING_BUFFER_DURATION_MS,
-    SharedAudioState, render_from_ringbuf, ring_buffer_capacity_samples,
+    RecoveryCoordinator, SharedAudioState, is_fatal_stream_error, render_from_ringbuf,
+    ring_buffer_capacity_samples,
 };
 use bilibeats_engine::state::{EngineStates, OutputDeviceState, PlaybackState};
+use cpal::ErrorKind as CpalErrorKind;
 use ringbuf::HeapRb;
 use ringbuf::traits::{Observer, Producer, Split};
 use tokio::sync::{mpsc, watch};
+use tokio_util::sync::CancellationToken;
 
 struct MockOutput {
     format: AudioFormat,
@@ -429,5 +434,299 @@ async fn cpal_output_pipewire_smoke() {
         output.frames_played() > 0,
         "expected audio callback to advance frames_played (fmt={fmt:?}, pushed={pushed}, buffered={}, state={state_after:?})",
         output.buffered_samples()
+    );
+}
+
+struct ControlledDecoder {
+    cmd_rx: mpsc::Receiver<DecoderCommand>,
+    event_tx: mpsc::Sender<DecoderEvent>,
+}
+
+struct ControlledLauncher {
+    tx: Mutex<Option<mpsc::Sender<ControlledDecoder>>>,
+}
+
+impl ControlledLauncher {
+    fn new() -> (Self, mpsc::Receiver<ControlledDecoder>) {
+        let (tx, rx) = mpsc::channel(4);
+        (
+            Self {
+                tx: Mutex::new(Some(tx)),
+            },
+            rx,
+        )
+    }
+}
+
+impl DecoderLauncher for ControlledLauncher {
+    fn launch(&self, config: DecoderConfig) -> DecoderLaunchResult {
+        let (cmd_tx, cmd_rx) = mpsc::channel(16);
+        let (event_tx, event_rx) = mpsc::channel(16);
+        if let Some(sender) = self.tx.lock().unwrap().as_ref() {
+            let _ = sender.try_send(ControlledDecoder { cmd_rx, event_tx });
+        }
+        DecoderLaunchResult {
+            handle: Some(DecoderHandle::from_channel(cmd_tx, config.cancel)),
+            events: event_rx,
+        }
+    }
+}
+
+#[tokio::test]
+async fn pre_seek_stale_chunks_are_discarded_and_clock_does_not_regress() {
+    let output = Arc::new(MockOutput::new(48_000, 2, Duration::from_millis(10)));
+    let resolver = Arc::new(MockResolver);
+    let (launcher, mut dec_rx) = ControlledLauncher::new();
+    let controller = M0PlaybackController::with_components(
+        resolver,
+        output.clone(),
+        Arc::new(launcher),
+        AudioQuality::High,
+    );
+
+    let mut state_rx = controller.subscribe_states();
+    controller.play_bvid("BV1SEEKTEST".into()).unwrap();
+    let mut dec = tokio::time::timeout(Duration::from_secs(1), dec_rx.recv())
+        .await
+        .expect("decoder launched")
+        .unwrap();
+
+    // Send initial chunk at 0ms so playback transitions to Playing.
+    dec.event_tx
+        .send(DecoderEvent::Chunk(DecodedChunk {
+            samples_f32_interleaved: vec![1.0; 16],
+            channels: 2,
+            sample_rate: 48_000,
+            position_ms: 0,
+        }))
+        .await
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    while controller.states().playback != PlaybackState::Playing {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "did not reach Playing"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    // Request seek to 60_000ms and inject stale pre-seek chunks BEFORE Seeked arrives.
+    controller.seek_ms(60_000).unwrap();
+    assert_eq!(controller.states().playback, PlaybackState::Seeking);
+
+    dec.event_tx
+        .send(DecoderEvent::Chunk(DecodedChunk {
+            samples_f32_interleaved: vec![-9.0; 16],
+            channels: 2,
+            sample_rate: 48_000,
+            position_ms: 100,
+        }))
+        .await
+        .unwrap();
+    dec.event_tx
+        .send(DecoderEvent::Chunk(DecodedChunk {
+            samples_f32_interleaved: vec![-8.0; 16],
+            channels: 2,
+            sample_rate: 48_000,
+            position_ms: 200,
+        }))
+        .await
+        .unwrap();
+
+    let cmd = tokio::time::timeout(Duration::from_secs(1), dec.cmd_rx.recv())
+        .await
+        .expect("decoder receives seek command")
+        .unwrap();
+    assert_eq!(cmd, DecoderCommand::Seek(60_000));
+
+    // Confirm stale chunks did not bleed into output or flip state away from Seeking.
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(controller.states().playback, PlaybackState::Seeking);
+    assert!(output.snapshot_samples().is_empty());
+    assert_eq!(controller.clock_anchor().position_ms, 60_000);
+
+    // Emit matching Seeked and a fresh post-seek chunk.
+    dec.event_tx
+        .send(DecoderEvent::Seeked {
+            position_ms: 60_000,
+        })
+        .await
+        .unwrap();
+    dec.event_tx
+        .send(DecoderEvent::Chunk(DecodedChunk {
+            samples_f32_interleaved: vec![0.25; 16],
+            channels: 2,
+            sample_rate: 48_000,
+            position_ms: 60_000,
+        }))
+        .await
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    while controller.states().playback != PlaybackState::Playing {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "did not resume Playing after seek"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    assert_eq!(output.snapshot_samples(), vec![0.25; 16]);
+    assert_eq!(controller.clock_anchor().position_ms, 60_000);
+
+    // Verify observed state ordering contains Seeking immediately before Playing.
+    let mut observed = Vec::new();
+    while let Ok(s) = state_rx.try_recv() {
+        observed.push(s.playback);
+    }
+    let seek_idx = observed
+        .iter()
+        .position(|&s| s == PlaybackState::Seeking)
+        .expect("Seeking state emitted");
+    assert_eq!(observed.get(seek_idx + 1), Some(&PlaybackState::Playing));
+}
+
+#[tokio::test]
+async fn seek_during_eos_drain_aborts_eos_and_resumes_playback() {
+    let output = Arc::new(MockOutput::new(48_000, 2, Duration::from_millis(10)));
+    let resolver = Arc::new(MockResolver);
+    let (launcher, mut dec_rx) = ControlledLauncher::new();
+    let controller = M0PlaybackController::with_components(
+        resolver,
+        output.clone(),
+        Arc::new(launcher),
+        AudioQuality::High,
+    );
+
+    controller.play_bvid("BV1EOSTEST".into()).unwrap();
+    let mut dec = tokio::time::timeout(Duration::from_secs(1), dec_rx.recv())
+        .await
+        .expect("decoder launched")
+        .unwrap();
+
+    // Push audio that MockOutput never auto-drains, then emit EndOfStream.
+    dec.event_tx
+        .send(DecoderEvent::Chunk(DecodedChunk {
+            samples_f32_interleaved: vec![0.5; 32],
+            channels: 2,
+            sample_rate: 48_000,
+            position_ms: 1000,
+        }))
+        .await
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    while controller.states().playback != PlaybackState::Playing {
+        assert!(tokio::time::Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    dec.event_tx.send(DecoderEvent::EndOfStream).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    assert_eq!(controller.states().playback, PlaybackState::Playing);
+    assert!(output.buffered_samples() > 0);
+
+    // Seek backward during EOS drain; decoder must receive Seek and track must NOT become Idle.
+    controller.seek_ms(15_000).unwrap();
+    let cmd = tokio::time::timeout(Duration::from_secs(1), dec.cmd_rx.recv())
+        .await
+        .expect("EOS drain must abort and forward seek")
+        .unwrap();
+    assert_eq!(cmd, DecoderCommand::Seek(15_000));
+
+    dec.event_tx
+        .send(DecoderEvent::Seeked {
+            position_ms: 15_000,
+        })
+        .await
+        .unwrap();
+    dec.event_tx
+        .send(DecoderEvent::Chunk(DecodedChunk {
+            samples_f32_interleaved: vec![0.75; 16],
+            channels: 2,
+            sample_rate: 48_000,
+            position_ms: 15_000,
+        }))
+        .await
+        .unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    while controller.states().playback != PlaybackState::Playing {
+        assert!(tokio::time::Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(output.snapshot_samples(), vec![0.75; 16]);
+    assert_eq!(controller.clock_anchor().position_ms, 15_000);
+}
+
+#[tokio::test]
+async fn realtime_denied_is_non_fatal_and_stale_stream_error_does_not_rebuild_newer_stream() {
+    assert!(!is_fatal_stream_error(CpalErrorKind::RealtimeDenied));
+    assert!(!is_fatal_stream_error(CpalErrorKind::DeviceChanged));
+    assert!(!is_fatal_stream_error(CpalErrorKind::Xrun));
+    assert!(is_fatal_stream_error(CpalErrorKind::DeviceNotAvailable));
+    assert!(is_fatal_stream_error(CpalErrorKind::StreamInvalidated));
+
+    let coord = Arc::new(RecoveryCoordinator::new());
+    let gen1 = coord.begin_stream();
+    assert!(coord.report_stream_error(gen1));
+
+    // Rebuilding stream gen2 clears gen1's failure; stale gen1 callbacks or dangling
+    // Notify permits must never tear down healthy gen2.
+    let gen2 = coord.begin_stream();
+    assert!(!coord.report_stream_error(gen1));
+    assert_eq!(coord.take_pending_failure(), None);
+
+    // Waiter must ignore the dangling permit left by gen1 and only wake on gen2.
+    let cancel = CancellationToken::new();
+    let coord_wait = coord.clone();
+    let cancel_wait = cancel.clone();
+    let waiter = tokio::spawn(async move { coord_wait.wait_for_failure(&cancel_wait).await });
+
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(
+        !waiter.is_finished(),
+        "dangling gen1 permit must not wake gen2 waiter"
+    );
+
+    assert!(coord.report_stream_error(gen2));
+    let woke = tokio::time::timeout(Duration::from_millis(500), waiter)
+        .await
+        .expect("gen2 failure must wake waiter")
+        .unwrap();
+    assert_eq!(woke, Some(gen2));
+}
+
+#[test]
+fn pause_and_clear_on_empty_buffer_settles_gain_ramp_to_zero() {
+    let sample_rate = 48_000;
+    let ramp_frames = (sample_rate * GAIN_RAMP_DURATION_MS / 1000) as usize; // 720
+    let rb = HeapRb::<f32>::new(4096);
+    let (mut prod, mut cons) = rb.split();
+    let shared = Arc::new(SharedAudioState::new(4096, 0.8));
+    let mut ramp = GainRamp::new(sample_rate, 1.0);
+
+    // Pause on an empty buffer (simulating underrun or immediately after clear()).
+    shared.set_playing(false);
+    let mut out = vec![1.0_f32; (ramp_frames + 240) * 2];
+    render_from_ringbuf(&mut out, 2, &mut cons, &shared, &mut ramp);
+    assert!(out.iter().all(|&s| s == 0.0));
+    assert!(
+        ramp.current().abs() < 1e-6,
+        "gain ramp stalled at {} instead of settling to 0.0",
+        ramp.current()
+    );
+
+    // Resume with new samples: gain must smoothly fade in from 0.0 rather than clicking at 1.0.
+    prod.push_slice(&[1.0_f32; 16]);
+    shared.set_playing(true);
+    let mut resumed = vec![0.0_f32; 16];
+    render_from_ringbuf(&mut resumed, 2, &mut cons, &shared, &mut ramp);
+    let first_step = 0.8 / ramp_frames as f32;
+    assert!(
+        resumed[0] > 0.0 && resumed[0] <= first_step + 1e-5,
+        "expected smooth fade-in from 0.0, got first sample {}",
+        resumed[0]
     );
 }
