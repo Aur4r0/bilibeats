@@ -74,6 +74,15 @@
     }
   },
   "searchBvidDetected": "已识别 BV 号，正在查询分 P 信息",
+  "searchDirectLabel": "直达视频",
+  "searchPartCount": "{count} 分 P",
+  "@searchPartCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "searchLookupPages": "分 P 列表",
   "searchPageItem": "P{index} · {title}",
   "@searchPageItem": {

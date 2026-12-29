@@ -184,6 +184,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchBvidDetected => 'BV ID detected, fetching video parts';
 
   @override
+  String get searchDirectLabel => 'Direct Video';
+
+  @override
+  String searchPartCount(int count) {
+    return '$count parts';
+  }
+
+  @override
   String get searchLookupPages => 'Video Parts';
 
   @override

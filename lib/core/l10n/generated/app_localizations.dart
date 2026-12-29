@@ -431,6 +431,18 @@ abstract class AppLocalizations {
   /// **'已识别 BV 号，正在查询分 P 信息'**
   String get searchBvidDetected;
 
+  /// No description provided for @searchDirectLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'直达视频'**
+  String get searchDirectLabel;
+
+  /// No description provided for @searchPartCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 分 P'**
+  String searchPartCount(int count);
+
   /// No description provided for @searchLookupPages.
   ///
   /// In zh, this message translates to:

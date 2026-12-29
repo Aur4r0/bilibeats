@@ -60,6 +60,8 @@
   "searchNoResults": "No matching tracks found",
   "searchResultsCount": "{count} results",
   "searchBvidDetected": "BV ID detected, fetching video parts",
+  "searchDirectLabel": "Direct Video",
+  "searchPartCount": "{count} parts",
   "searchLookupPages": "Video Parts",
   "searchPageItem": "P{index} · {title}",
   "searchLoadMore": "Load more",

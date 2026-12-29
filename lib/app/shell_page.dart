@@ -8,6 +8,7 @@ import '../core/bridge/api.dart';
 import '../core/bridge/app_providers.dart';
 import '../core/design_system/tokens.dart';
 import '../core/l10n/generated/app_localizations.dart';
+import '../features/search/search_page.dart';
 import '../shared/utils/local_toast.dart';
 import '../shared/widgets/artwork_image.dart';
 import '../shared/widgets/player_bar.dart';
@@ -200,15 +201,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
     return switch (_section) {
       AppSection.search =>
         widget.searchBuilder?.call(context, _searchQuery) ??
-            _SectionPlaceholder(
-              key: const ValueKey<String>('section_placeholder_search'),
-              icon: Icons.search_rounded,
-              title: l10n.searchTitle,
-              subtitle: _searchQuery.isEmpty
-                  ? l10n.searchSubtitle
-                  : _searchQuery,
-              hint: l10n.searchEmpty,
-            ),
+            SearchPage(query: _searchQuery),
       AppSection.library =>
         widget.libraryBuilder?.call(context) ??
             _SectionPlaceholder(

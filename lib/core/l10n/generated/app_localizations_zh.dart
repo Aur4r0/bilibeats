@@ -182,6 +182,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchBvidDetected => '已识别 BV 号，正在查询分 P 信息';
 
   @override
+  String get searchDirectLabel => '直达视频';
+
+  @override
+  String searchPartCount(int count) {
+    return '$count 分 P';
+  }
+
+  @override
   String get searchLookupPages => '分 P 列表';
 
   @override
