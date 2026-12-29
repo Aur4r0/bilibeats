@@ -1,0 +1,358 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for Chinese (`zh`).
+class AppLocalizationsZh extends AppLocalizations {
+  AppLocalizationsZh([String locale = 'zh']) : super(locale);
+
+  @override
+  String get appTitle => 'BiliBeats';
+
+  @override
+  String get navSearch => '搜索';
+
+  @override
+  String get navLibrary => '资料库';
+
+  @override
+  String get navSettings => '设置';
+
+  @override
+  String get searchPlaceholder => '搜索歌曲、歌手或粘贴 BV 号';
+
+  @override
+  String get themeToggleTooltip => '切换浅色/深色外观';
+
+  @override
+  String get themeLight => '浅色';
+
+  @override
+  String get themeDark => '深色';
+
+  @override
+  String get themeSystem => '跟随系统';
+
+  @override
+  String get localeToggleTooltip => '切换界面语言';
+
+  @override
+  String get localeToggleLabel => 'EN';
+
+  @override
+  String get localeZh => '简体中文';
+
+  @override
+  String get localeEn => 'English';
+
+  @override
+  String get localeSystem => '跟随系统';
+
+  @override
+  String get loginButton => '登录哔哩哔哩';
+
+  @override
+  String get profileGuest => '未登录';
+
+  @override
+  String get profileLoggedIn => '已登录';
+
+  @override
+  String get profileDegraded => '登录状态受限';
+
+  @override
+  String get close => '关闭';
+
+  @override
+  String get cancel => '取消';
+
+  @override
+  String get confirm => '确认';
+
+  @override
+  String get retry => '重试';
+
+  @override
+  String get loading => '加载中…';
+
+  @override
+  String get emptyPlaceholder => '即将在此呈现';
+
+  @override
+  String get playerNoTrack => '未在播放';
+
+  @override
+  String get playerNoArtist => '从搜索或资料库选择曲目';
+
+  @override
+  String get playerPlay => '播放';
+
+  @override
+  String get playerPause => '暂停';
+
+  @override
+  String get playerPrevious => '上一首';
+
+  @override
+  String get playerNext => '下一首';
+
+  @override
+  String get playerLike => '喜欢';
+
+  @override
+  String get playerUnlike => '取消喜欢';
+
+  @override
+  String get playerVolume => '音量';
+
+  @override
+  String get playerMute => '静音';
+
+  @override
+  String get playerUnmute => '取消静音';
+
+  @override
+  String get playerSeek => '播放进度';
+
+  @override
+  String get playerLyrics => '歌词';
+
+  @override
+  String get playerQueue => '播放队列';
+
+  @override
+  String get playModeSequential => '顺序播放';
+
+  @override
+  String get playModeLoopAll => '列表循环';
+
+  @override
+  String get playModeLoopOne => '单曲循环';
+
+  @override
+  String get playModeShuffle => '随机播放';
+
+  @override
+  String get queueTitle => '播放队列';
+
+  @override
+  String queueCount(int count) {
+    return '$count 首';
+  }
+
+  @override
+  String get queueEmpty => '播放队列为空';
+
+  @override
+  String get queueEmptyHint => '播放歌曲或将其加入队列后在此管理';
+
+  @override
+  String get queueClear => '清空';
+
+  @override
+  String get queueRemoveItem => '移除';
+
+  @override
+  String get queueNowPlaying => '正在播放';
+
+  @override
+  String get searchTitle => '搜索';
+
+  @override
+  String get searchSubtitle => '发现哔哩哔哩音乐、翻唱与分 P 合集';
+
+  @override
+  String get searchSubmit => '搜索';
+
+  @override
+  String get searchEmpty => '输入关键词或 BV 号开始聆听';
+
+  @override
+  String get searchNoResults => '未找到相关曲目';
+
+  @override
+  String searchResultsCount(int count) {
+    return '共 $count 条结果';
+  }
+
+  @override
+  String get searchBvidDetected => '已识别 BV 号，正在查询分 P 信息';
+
+  @override
+  String get searchLookupPages => '分 P 列表';
+
+  @override
+  String searchPageItem(int index, String title) {
+    return 'P$index · $title';
+  }
+
+  @override
+  String get searchLoadMore => '加载更多';
+
+  @override
+  String get searchPlayAll => '播放全部';
+
+  @override
+  String get searchPlayNext => '下一首播放';
+
+  @override
+  String get searchAddToQueue => '加入队列';
+
+  @override
+  String get searchError => '搜索失败，请稍后重试';
+
+  @override
+  String get libraryTitle => '资料库';
+
+  @override
+  String get libraryLikedTab => '我喜欢的音乐';
+
+  @override
+  String get libraryRecentTab => '最近播放';
+
+  @override
+  String get libraryLikedEmpty => '还没有喜欢的歌曲';
+
+  @override
+  String get libraryLikedEmptyHint => '点击播放器上的爱心图标收藏曲目';
+
+  @override
+  String get libraryRecentEmpty => '暂无播放记录';
+
+  @override
+  String get libraryRecentEmptyHint => '开始播放后将在此记录最近听过的歌曲';
+
+  @override
+  String get libraryPlayAll => '播放全部';
+
+  @override
+  String libraryTrackCount(int count) {
+    return '$count 首曲目';
+  }
+
+  @override
+  String get authTitle => '扫码登录';
+
+  @override
+  String get authScanPrompt => '请使用哔哩哔哩手机客户端扫描二维码登录';
+
+  @override
+  String get authStatusWaiting => '等待扫码…';
+
+  @override
+  String get authStatusScanned => '已扫码，请在手机上确认登录';
+
+  @override
+  String get authStatusSuccess => '登录成功';
+
+  @override
+  String get authStatusExpired => '二维码已过期，请刷新重试';
+
+  @override
+  String get authRefreshQr => '刷新二维码';
+
+  @override
+  String get authLogout => '退出登录';
+
+  @override
+  String get authAccountSection => '账号';
+
+  @override
+  String authLoggedInAs(String name) {
+    return '已登录：$name';
+  }
+
+  @override
+  String authUidLabel(String uid) {
+    return 'UID：$uid';
+  }
+
+  @override
+  String get authNotLoggedIn => '未登录，登录可解锁更高音质与账号同步';
+
+  @override
+  String get authDegradedNotice => '凭据读取受限，当前处于降级模式';
+
+  @override
+  String get settingsTitle => '设置';
+
+  @override
+  String get settingsAppearanceSection => '外观';
+
+  @override
+  String get settingsThemeLabel => '主题模式';
+
+  @override
+  String get settingsLocaleLabel => '界面语言';
+
+  @override
+  String get settingsMotionLabel => '动态背景';
+
+  @override
+  String get settingsMotionImmersive => '沉浸流光';
+
+  @override
+  String get settingsMotionReduced => '减弱动态';
+
+  @override
+  String get settingsAudioSection => '音频';
+
+  @override
+  String get settingsQualityLabel => '首选音质';
+
+  @override
+  String get settingsQualityStandard => '标准';
+
+  @override
+  String get settingsQualityHigh => '高品质';
+
+  @override
+  String get settingsQualityHiRes => 'Hi-Res 无损';
+
+  @override
+  String get settingsPlaybackSection => '播放';
+
+  @override
+  String get settingsDefaultPlayModeLabel => '默认播放模式';
+
+  @override
+  String get settingsAboutSection => '关于';
+
+  @override
+  String get settingsVersionLabel => '版本';
+
+  @override
+  String get lyricsTitle => '歌词';
+
+  @override
+  String get lyricsCollapse => '收起歌词';
+
+  @override
+  String get lyricsEmpty => '暂无歌词';
+
+  @override
+  String get lyricsEmptyHint => '当前曲目尚未匹配到时间轴歌词';
+
+  @override
+  String get lyricsLoading => '正在获取歌词…';
+
+  @override
+  String lyricsSourceLabel(String source) {
+    return '来源：$source';
+  }
+
+  @override
+  String get lyricsOffsetLabel => '时间偏移';
+
+  @override
+  String get lyricsNoTrack => '播放一首歌曲以查看同步歌词';
+
+  @override
+  String get toastDismiss => '关闭提示';
+
+  @override
+  String get errorGeneric => '操作未能完成，请重试';
+}

@@ -1,0 +1,364 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for English (`en`).
+class AppLocalizationsEn extends AppLocalizations {
+  AppLocalizationsEn([String locale = 'en']) : super(locale);
+
+  @override
+  String get appTitle => 'BiliBeats';
+
+  @override
+  String get navSearch => 'Search';
+
+  @override
+  String get navLibrary => 'Library';
+
+  @override
+  String get navSettings => 'Settings';
+
+  @override
+  String get searchPlaceholder => 'Search tracks, artists, or paste a BV ID';
+
+  @override
+  String get themeToggleTooltip => 'Switch light/dark appearance';
+
+  @override
+  String get themeLight => 'Light';
+
+  @override
+  String get themeDark => 'Dark';
+
+  @override
+  String get themeSystem => 'System';
+
+  @override
+  String get localeToggleTooltip => 'Switch interface language';
+
+  @override
+  String get localeToggleLabel => '中';
+
+  @override
+  String get localeZh => '简体中文';
+
+  @override
+  String get localeEn => 'English';
+
+  @override
+  String get localeSystem => 'System';
+
+  @override
+  String get loginButton => 'Sign in to Bilibili';
+
+  @override
+  String get profileGuest => 'Guest';
+
+  @override
+  String get profileLoggedIn => 'Signed in';
+
+  @override
+  String get profileDegraded => 'Session limited';
+
+  @override
+  String get close => 'Close';
+
+  @override
+  String get cancel => 'Cancel';
+
+  @override
+  String get confirm => 'Confirm';
+
+  @override
+  String get retry => 'Retry';
+
+  @override
+  String get loading => 'Loading…';
+
+  @override
+  String get emptyPlaceholder => 'Coming soon';
+
+  @override
+  String get playerNoTrack => 'Not Playing';
+
+  @override
+  String get playerNoArtist => 'Choose a track from Search or Library';
+
+  @override
+  String get playerPlay => 'Play';
+
+  @override
+  String get playerPause => 'Pause';
+
+  @override
+  String get playerPrevious => 'Previous';
+
+  @override
+  String get playerNext => 'Next';
+
+  @override
+  String get playerLike => 'Like';
+
+  @override
+  String get playerUnlike => 'Remove from Liked';
+
+  @override
+  String get playerVolume => 'Volume';
+
+  @override
+  String get playerMute => 'Mute';
+
+  @override
+  String get playerUnmute => 'Unmute';
+
+  @override
+  String get playerSeek => 'Playback position';
+
+  @override
+  String get playerLyrics => 'Lyrics';
+
+  @override
+  String get playerQueue => 'Up Next';
+
+  @override
+  String get playModeSequential => 'Sequential';
+
+  @override
+  String get playModeLoopAll => 'Repeat All';
+
+  @override
+  String get playModeLoopOne => 'Repeat One';
+
+  @override
+  String get playModeShuffle => 'Shuffle';
+
+  @override
+  String get queueTitle => 'Up Next';
+
+  @override
+  String queueCount(int count) {
+    return '$count tracks';
+  }
+
+  @override
+  String get queueEmpty => 'Your queue is empty';
+
+  @override
+  String get queueEmptyHint =>
+      'Play a track or add it to the queue to manage it here';
+
+  @override
+  String get queueClear => 'Clear';
+
+  @override
+  String get queueRemoveItem => 'Remove';
+
+  @override
+  String get queueNowPlaying => 'Now Playing';
+
+  @override
+  String get searchTitle => 'Search';
+
+  @override
+  String get searchSubtitle =>
+      'Discover Bilibili music, covers, and multi-part videos';
+
+  @override
+  String get searchSubmit => 'Search';
+
+  @override
+  String get searchEmpty => 'Enter a keyword or BV ID to start listening';
+
+  @override
+  String get searchNoResults => 'No matching tracks found';
+
+  @override
+  String searchResultsCount(int count) {
+    return '$count results';
+  }
+
+  @override
+  String get searchBvidDetected => 'BV ID detected, fetching video parts';
+
+  @override
+  String get searchLookupPages => 'Video Parts';
+
+  @override
+  String searchPageItem(int index, String title) {
+    return 'P$index · $title';
+  }
+
+  @override
+  String get searchLoadMore => 'Load more';
+
+  @override
+  String get searchPlayAll => 'Play All';
+
+  @override
+  String get searchPlayNext => 'Play Next';
+
+  @override
+  String get searchAddToQueue => 'Add to Queue';
+
+  @override
+  String get searchError => 'Search failed. Please try again';
+
+  @override
+  String get libraryTitle => 'Library';
+
+  @override
+  String get libraryLikedTab => 'Liked Songs';
+
+  @override
+  String get libraryRecentTab => 'Recently Played';
+
+  @override
+  String get libraryLikedEmpty => 'No liked songs yet';
+
+  @override
+  String get libraryLikedEmptyHint =>
+      'Click the heart button in the player bar to save favorites';
+
+  @override
+  String get libraryRecentEmpty => 'No listening history yet';
+
+  @override
+  String get libraryRecentEmptyHint =>
+      'Tracks you play will appear here automatically';
+
+  @override
+  String get libraryPlayAll => 'Play All';
+
+  @override
+  String libraryTrackCount(int count) {
+    return '$count tracks';
+  }
+
+  @override
+  String get authTitle => 'Sign In with QR Code';
+
+  @override
+  String get authScanPrompt => 'Scan this QR code with the Bilibili mobile app';
+
+  @override
+  String get authStatusWaiting => 'Waiting for scan…';
+
+  @override
+  String get authStatusScanned => 'Scanned — confirm sign-in on your phone';
+
+  @override
+  String get authStatusSuccess => 'Signed in successfully';
+
+  @override
+  String get authStatusExpired => 'QR code expired. Refresh to try again';
+
+  @override
+  String get authRefreshQr => 'Refresh QR';
+
+  @override
+  String get authLogout => 'Sign Out';
+
+  @override
+  String get authAccountSection => 'Account';
+
+  @override
+  String authLoggedInAs(String name) {
+    return 'Signed in as $name';
+  }
+
+  @override
+  String authUidLabel(String uid) {
+    return 'UID: $uid';
+  }
+
+  @override
+  String get authNotLoggedIn =>
+      'Not signed in. Sign in to unlock higher audio quality';
+
+  @override
+  String get authDegradedNotice =>
+      'Credential storage is restricted; running in degraded mode';
+
+  @override
+  String get settingsTitle => 'Settings';
+
+  @override
+  String get settingsAppearanceSection => 'Appearance';
+
+  @override
+  String get settingsThemeLabel => 'Theme';
+
+  @override
+  String get settingsLocaleLabel => 'Language';
+
+  @override
+  String get settingsMotionLabel => 'Background Motion';
+
+  @override
+  String get settingsMotionImmersive => 'Immersive Glow';
+
+  @override
+  String get settingsMotionReduced => 'Reduced Motion';
+
+  @override
+  String get settingsAudioSection => 'Audio';
+
+  @override
+  String get settingsQualityLabel => 'Preferred Quality';
+
+  @override
+  String get settingsQualityStandard => 'Standard';
+
+  @override
+  String get settingsQualityHigh => 'High';
+
+  @override
+  String get settingsQualityHiRes => 'Hi-Res Lossless';
+
+  @override
+  String get settingsPlaybackSection => 'Playback';
+
+  @override
+  String get settingsDefaultPlayModeLabel => 'Default Play Mode';
+
+  @override
+  String get settingsAboutSection => 'About';
+
+  @override
+  String get settingsVersionLabel => 'Version';
+
+  @override
+  String get lyricsTitle => 'Lyrics';
+
+  @override
+  String get lyricsCollapse => 'Collapse Lyrics';
+
+  @override
+  String get lyricsEmpty => 'No lyrics available';
+
+  @override
+  String get lyricsEmptyHint => 'No synced lyrics were found for this track';
+
+  @override
+  String get lyricsLoading => 'Loading lyrics…';
+
+  @override
+  String lyricsSourceLabel(String source) {
+    return 'Source: $source';
+  }
+
+  @override
+  String get lyricsOffsetLabel => 'Timing Offset';
+
+  @override
+  String get lyricsNoTrack => 'Play a track to view synced lyrics';
+
+  @override
+  String get toastDismiss => 'Dismiss notification';
+
+  @override
+  String get errorGeneric => 'Action failed. Please try again';
+}

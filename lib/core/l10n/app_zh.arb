@@ -1,0 +1,175 @@
+{
+  "@@locale": "zh",
+
+  "appTitle": "BiliBeats",
+  "navSearch": "搜索",
+  "navLibrary": "资料库",
+  "navSettings": "设置",
+  "searchPlaceholder": "搜索歌曲、歌手或粘贴 BV 号",
+  "themeToggleTooltip": "切换浅色/深色外观",
+  "themeLight": "浅色",
+  "themeDark": "深色",
+  "themeSystem": "跟随系统",
+  "localeToggleTooltip": "切换界面语言",
+  "localeToggleLabel": "EN",
+  "localeZh": "简体中文",
+  "localeEn": "English",
+  "localeSystem": "跟随系统",
+  "loginButton": "登录哔哩哔哩",
+  "profileGuest": "未登录",
+  "profileLoggedIn": "已登录",
+  "profileDegraded": "登录状态受限",
+  "close": "关闭",
+  "cancel": "取消",
+  "confirm": "确认",
+  "retry": "重试",
+  "loading": "加载中…",
+  "emptyPlaceholder": "即将在此呈现",
+
+  "playerNoTrack": "未在播放",
+  "playerNoArtist": "从搜索或资料库选择曲目",
+  "playerPlay": "播放",
+  "playerPause": "暂停",
+  "playerPrevious": "上一首",
+  "playerNext": "下一首",
+  "playerLike": "喜欢",
+  "playerUnlike": "取消喜欢",
+  "playerVolume": "音量",
+  "playerMute": "静音",
+  "playerUnmute": "取消静音",
+  "playerSeek": "播放进度",
+  "playerLyrics": "歌词",
+  "playerQueue": "播放队列",
+  "playModeSequential": "顺序播放",
+  "playModeLoopAll": "列表循环",
+  "playModeLoopOne": "单曲循环",
+  "playModeShuffle": "随机播放",
+
+  "queueTitle": "播放队列",
+  "queueCount": "{count} 首",
+  "@queueCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "queueEmpty": "播放队列为空",
+  "queueEmptyHint": "播放歌曲或将其加入队列后在此管理",
+  "queueClear": "清空",
+  "queueRemoveItem": "移除",
+  "queueNowPlaying": "正在播放",
+
+  "searchTitle": "搜索",
+  "searchSubtitle": "发现哔哩哔哩音乐、翻唱与分 P 合集",
+  "searchSubmit": "搜索",
+  "searchEmpty": "输入关键词或 BV 号开始聆听",
+  "searchNoResults": "未找到相关曲目",
+  "searchResultsCount": "共 {count} 条结果",
+  "@searchResultsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchBvidDetected": "已识别 BV 号，正在查询分 P 信息",
+  "searchLookupPages": "分 P 列表",
+  "searchPageItem": "P{index} · {title}",
+  "@searchPageItem": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "searchLoadMore": "加载更多",
+  "searchPlayAll": "播放全部",
+  "searchPlayNext": "下一首播放",
+  "searchAddToQueue": "加入队列",
+  "searchError": "搜索失败，请稍后重试",
+
+  "libraryTitle": "资料库",
+  "libraryLikedTab": "我喜欢的音乐",
+  "libraryRecentTab": "最近播放",
+  "libraryLikedEmpty": "还没有喜欢的歌曲",
+  "libraryLikedEmptyHint": "点击播放器上的爱心图标收藏曲目",
+  "libraryRecentEmpty": "暂无播放记录",
+  "libraryRecentEmptyHint": "开始播放后将在此记录最近听过的歌曲",
+  "libraryPlayAll": "播放全部",
+  "libraryTrackCount": "{count} 首曲目",
+  "@libraryTrackCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+
+  "authTitle": "扫码登录",
+  "authScanPrompt": "请使用哔哩哔哩手机客户端扫描二维码登录",
+  "authStatusWaiting": "等待扫码…",
+  "authStatusScanned": "已扫码，请在手机上确认登录",
+  "authStatusSuccess": "登录成功",
+  "authStatusExpired": "二维码已过期，请刷新重试",
+  "authRefreshQr": "刷新二维码",
+  "authLogout": "退出登录",
+  "authAccountSection": "账号",
+  "authLoggedInAs": "已登录：{name}",
+  "@authLoggedInAs": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "authUidLabel": "UID：{uid}",
+  "@authUidLabel": {
+    "placeholders": {
+      "uid": {
+        "type": "String"
+      }
+    }
+  },
+  "authNotLoggedIn": "未登录，登录可解锁更高音质与账号同步",
+  "authDegradedNotice": "凭据读取受限，当前处于降级模式",
+
+  "settingsTitle": "设置",
+  "settingsAppearanceSection": "外观",
+  "settingsThemeLabel": "主题模式",
+  "settingsLocaleLabel": "界面语言",
+  "settingsMotionLabel": "动态背景",
+  "settingsMotionImmersive": "沉浸流光",
+  "settingsMotionReduced": "减弱动态",
+  "settingsAudioSection": "音频",
+  "settingsQualityLabel": "首选音质",
+  "settingsQualityStandard": "标准",
+  "settingsQualityHigh": "高品质",
+  "settingsQualityHiRes": "Hi-Res 无损",
+  "settingsPlaybackSection": "播放",
+  "settingsDefaultPlayModeLabel": "默认播放模式",
+  "settingsAboutSection": "关于",
+  "settingsVersionLabel": "版本",
+
+  "lyricsTitle": "歌词",
+  "lyricsCollapse": "收起歌词",
+  "lyricsEmpty": "暂无歌词",
+  "lyricsEmptyHint": "当前曲目尚未匹配到时间轴歌词",
+  "lyricsLoading": "正在获取歌词…",
+  "lyricsSourceLabel": "来源：{source}",
+  "@lyricsSourceLabel": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "lyricsOffsetLabel": "时间偏移",
+  "lyricsNoTrack": "播放一首歌曲以查看同步歌词",
+
+  "toastDismiss": "关闭提示",
+  "errorGeneric": "操作未能完成，请重试"
+}
