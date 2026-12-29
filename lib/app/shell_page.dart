@@ -59,6 +59,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
 
   final _searchController = TextEditingController();
   late AppSection _section;
+  late final Set<AppSection> _visitedSections;
   String _searchQuery = '';
   bool _queueOpen = false;
   bool _lyricsOpen = false;
@@ -69,6 +70,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
   void initState() {
     super.initState();
     _section = widget.initialSection;
+    _visitedSections = <AppSection>{_section};
     _searchController.addListener(() {
       if (mounted) {
         setState(() {});
@@ -105,6 +107,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
     setState(() {
       _searchQuery = query;
       _section = AppSection.search;
+      _visitedSections.add(AppSection.search);
     });
     widget.onSearchSubmit?.call(query);
   }
@@ -197,8 +200,15 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
     );
   }
 
-  Widget _buildActiveContent(BuildContext context, AppLocalizations l10n) {
-    return switch (_section) {
+  Widget _buildSectionContent(
+    AppSection section,
+    BuildContext context,
+    AppLocalizations l10n,
+  ) {
+    if (!_visitedSections.contains(section)) {
+      return const SizedBox.shrink();
+    }
+    return switch (section) {
       AppSection.search =>
         widget.searchBuilder?.call(context, _searchQuery) ??
             SearchPage(query: _searchQuery),
@@ -271,7 +281,10 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                               tokens: tokens,
                               l10n: l10n,
                               onSelectSection: (section) {
-                                setState(() => _section = section);
+                                setState(() {
+                                  _section = section;
+                                  _visitedSections.add(section);
+                                });
                               },
                               onAuthTap: widget.onAuthTap,
                             ),
@@ -293,16 +306,23 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                                           Positioned.fill(
                                             child: ColoredBox(
                                               color: tokens.bgCanvas,
-                                              child: AnimatedSwitcher(
-                                                duration: tokens.motionFast,
-                                                switchInCurve:
-                                                    tokens.curveStandard,
-                                                switchOutCurve:
-                                                    tokens.curveStandard,
-                                                child: _buildActiveContent(
-                                                  context,
-                                                  l10n,
-                                                ),
+                                              child: IndexedStack(
+                                                index: _section.index,
+                                                children: <Widget>[
+                                                  for (final section
+                                                      in AppSection.values)
+                                                    KeyedSubtree(
+                                                      key: ValueKey<AppSection>(
+                                                        section,
+                                                      ),
+                                                      child:
+                                                          _buildSectionContent(
+                                                            section,
+                                                            context,
+                                                            l10n,
+                                                          ),
+                                                    ),
+                                                ],
                                               ),
                                             ),
                                           ),

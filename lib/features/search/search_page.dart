@@ -119,6 +119,24 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     ];
   }
 
+  (List<Track>, int) _mergeUniqueTracks(
+    List<Track> existing,
+    List<Track> incoming,
+  ) {
+    final seen = <String>{
+      for (final track in existing) trackIdKey(track.id),
+    };
+    final merged = <Track>[...existing];
+    var added = 0;
+    for (final track in incoming) {
+      if (seen.add(trackIdKey(track.id))) {
+        merged.add(track);
+        added++;
+      }
+    }
+    return (merged, added);
+  }
+
   Future<void> _executeQuery(String raw) async {
     final trimmed = raw.trim();
     final seq = ++_searchSeq;
@@ -172,10 +190,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         if (!mounted || seq != _searchSeq) {
           return;
         }
+        final (uniqueTracks, _) = _mergeUniqueTracks(const <Track>[], tracks);
         setState(() {
-          _results = tracks;
+          _results = uniqueTracks;
           _currentPage = 1;
-          _hasMore = tracks.isNotEmpty;
+          _hasMore = uniqueTracks.isNotEmpty;
           _isLoading = false;
         });
       }
@@ -210,21 +229,13 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       if (!mounted || seq != _searchSeq) {
         return;
       }
-      if (pageItems.isEmpty) {
+      final (merged, added) = _mergeUniqueTracks(_results, pageItems);
+      if (added == 0) {
         setState(() {
           _hasMore = false;
           _isLoadingMore = false;
         });
         return;
-      }
-      final seen = <String>{
-        for (final track in _results) trackIdKey(track.id),
-      };
-      final merged = <Track>[..._results];
-      for (final track in pageItems) {
-        if (seen.add(trackIdKey(track.id))) {
-          merged.add(track);
-        }
       }
       setState(() {
         _results = merged;
@@ -313,7 +324,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     if (currentKey == null || currentKey != trackIdKey(track.id)) {
       return false;
     }
-    return playback == null || playback != PlaybackState.idle;
+    return playback != null &&
+        playback != PlaybackState.idle &&
+        playback != PlaybackState.failed;
   }
 
   @override

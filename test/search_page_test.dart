@@ -486,7 +486,7 @@ void main() {
         expect(api.liked, [t1]);
         expect(tester.widget<TrackRow>(row0).isLiked, isTrue);
 
-        // Active queue highlight tracks EngineStates.
+        // Active queue highlight requires a live non-idle/non-failed EngineStates emission.
         api.queueController.add(
           QueueSnapshot(
             items: [t1, t2],
@@ -495,6 +495,12 @@ void main() {
             playMode: PlayMode.sequential,
           ),
         );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TrackRow>(find.byKey(SearchPage.resultRowKey(1))).isPlaying,
+          isFalse,
+        );
+
         api.statesController.add(
           const EngineStates(
             playback: PlaybackState.playing,
@@ -506,6 +512,19 @@ void main() {
         expect(
           tester.widget<TrackRow>(find.byKey(SearchPage.resultRowKey(1))).isPlaying,
           isTrue,
+        );
+
+        api.statesController.add(
+          const EngineStates(
+            playback: PlaybackState.failed,
+            network: NetworkState.disconnected,
+            outputDevice: OutputDeviceState.ready,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TrackRow>(find.byKey(SearchPage.resultRowKey(1))).isPlaying,
+          isFalse,
         );
 
         api.statesController.add(
@@ -583,6 +602,120 @@ void main() {
           ('ambient', 2),
           ('ambient', 2),
           ('ambient', 3),
+        ]);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'deduplicates page 1 and hides Load More on duplicate-only pages',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final t1 = _track('BV1d11111111', '1', title: 'Track One');
+        final t1Dup = _track('BV1d11111111', '1', title: 'Track One Duplicate');
+        final t2 = _track('BV1d22222222', '2', title: 'Track Two');
+        final t3 = _track('BV1d33333333', '3', title: 'Track Three');
+
+        final api = _FakeBridgeApi()
+          ..onSearch = (keyword, page) async {
+            if (page == 1) {
+              return [t1, t1Dup, t2];
+            }
+            if (page == 2) {
+              return [t1, t3];
+            }
+            // Non-empty duplicate-only page must disable/hide Load More.
+            return [t2, t3];
+          };
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapWithApi(api: api, child: const BiliBeatsApp()),
+        );
+        await tester.pumpAndSettle();
+
+        await _submitTopBarSearch(tester, 'dedupe');
+        expect(find.byType(TrackRow), findsNWidgets(2));
+        expect(find.text('Track One Duplicate'), findsNothing);
+
+        await tester.tap(find.byKey(SearchPage.playAllButtonKey));
+        await tester.pump();
+        expect(api.playedQueues.single.$1, [t1, t2]);
+        expect(api.playedQueues.single.$2, 0);
+
+        // Page 2 has one duplicate and one new track -> appends only t3.
+        await tester.tap(find.byKey(SearchPage.loadMoreButtonKey));
+        await tester.pumpAndSettle();
+        expect(find.byType(TrackRow), findsNWidgets(3));
+        expect(find.text('Track Three'), findsOneWidget);
+        expect(find.byKey(SearchPage.loadMoreButtonKey), findsOneWidget);
+
+        // Page 3 has only duplicates -> hides Load More without extra page bumps.
+        await tester.tap(find.byKey(SearchPage.loadMoreButtonKey));
+        await tester.pumpAndSettle();
+        expect(find.byKey(SearchPage.loadMoreButtonKey), findsNothing);
+        expect(find.byType(TrackRow), findsNWidgets(3));
+        expect(api.searchCalls, [
+          ('dedupe', 1),
+          ('dedupe', 2),
+          ('dedupe', 3),
+        ]);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'preserves search results and pagination across tab switches without re-fetching',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final t1 = _track('BV1s11111111', '1', title: 'Kept Page 1');
+        final t2 = _track('BV1s22222222', '2', title: 'Kept Page 2');
+
+        final api = _FakeBridgeApi()
+          ..onSearch = (keyword, page) async {
+            if (page == 1) {
+              return [t1];
+            }
+            if (page == 2) {
+              return [t2];
+            }
+            return const [];
+          };
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapWithApi(api: api, child: const BiliBeatsApp()),
+        );
+        await tester.pumpAndSettle();
+
+        await _submitTopBarSearch(tester, 'keep-state');
+        await tester.tap(find.byKey(SearchPage.loadMoreButtonKey));
+        await tester.pumpAndSettle();
+        expect(find.text('Kept Page 1'), findsOneWidget);
+        expect(find.text('Kept Page 2'), findsOneWidget);
+        expect(api.searchCalls, [
+          ('keep-state', 1),
+          ('keep-state', 2),
+        ]);
+
+        // Switch Search -> Library -> Settings -> Search.
+        await tester.tap(find.byKey(BiliBeatsShell.navItemKey(AppSection.library)));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(BiliBeatsShell.navItemKey(AppSection.settings)));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(BiliBeatsShell.navItemKey(AppSection.search)));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Kept Page 1'), findsOneWidget);
+        expect(find.text('Kept Page 2'), findsOneWidget);
+        expect(find.byKey(SearchPage.loadMoreButtonKey), findsOneWidget);
+        expect(api.searchCalls, [
+          ('keep-state', 1),
+          ('keep-state', 2),
         ]);
 
         await tester.pumpWidget(const SizedBox.shrink());

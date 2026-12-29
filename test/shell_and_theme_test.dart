@@ -1129,5 +1129,95 @@ void main() {
         await tester.pumpAndSettle();
       },
     );
+
+    testWidgets(
+      'lazily mounts tabs and keeps visited tab state alive via IndexedStack',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final api = _FakeBridgeApi()
+          ..prefs = const AppPreferences(
+            themeMode: 'light',
+            locale: 'en',
+            motionMode: 'immersive',
+            audioQuality: AudioQuality.high,
+            volume: 0.75,
+            playMode: PlayMode.sequential,
+          );
+        addTearDown(api.close);
+
+        var libraryBuilds = 0;
+        var settingsBuilds = 0;
+
+        await tester.pumpWidget(
+          _wrapApp(
+            api: api,
+            child: BiliBeatsApp(
+              searchBuilder: (ctx, query) => const _StatefulCounterTab(
+                key: ValueKey<String>('counter_search_tab'),
+              ),
+              libraryBuilder: (ctx) {
+                libraryBuilds++;
+                return const Center(child: Text('LIB_LAZY'));
+              },
+              settingsBuilder: (ctx) {
+                settingsBuilds++;
+                return const Center(child: Text('SET_LAZY'));
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(libraryBuilds, 0);
+        expect(settingsBuilds, 0);
+        expect(find.text('COUNT:0'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey<String>('counter_inc')));
+        await tester.pump();
+        expect(find.text('COUNT:1'), findsOneWidget);
+
+        await tester.tap(find.byKey(BiliBeatsShell.navItemKey(AppSection.library)));
+        await tester.pumpAndSettle();
+        expect(libraryBuilds, 1);
+        expect(settingsBuilds, 0);
+        expect(find.text('LIB_LAZY'), findsOneWidget);
+        expect(find.text('COUNT:1'), findsNothing);
+
+        await tester.tap(find.byKey(BiliBeatsShell.navItemKey(AppSection.search)));
+        await tester.pumpAndSettle();
+        expect(find.text('COUNT:1'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
   });
+}
+
+class _StatefulCounterTab extends StatefulWidget {
+  const _StatefulCounterTab({super.key});
+
+  @override
+  State<_StatefulCounterTab> createState() => _StatefulCounterTabState();
+}
+
+class _StatefulCounterTabState extends State<_StatefulCounterTab> {
+  int _count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('COUNT:$_count'),
+          TextButton(
+            key: const ValueKey<String>('counter_inc'),
+            onPressed: () => setState(() => _count++),
+            child: const Text('INC'),
+          ),
+        ],
+      ),
+    );
+  }
 }
