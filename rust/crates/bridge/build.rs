@@ -4,6 +4,7 @@ use std::process::Command;
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-env-changed=CC");
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return;
@@ -15,15 +16,26 @@ fn main() {
     // and backtrace capture to SIGSEGV. Link libgcc_eh.a privately (hidden)
     // into the cdylib so Rust's unwinder is fully self-contained.
     let cc = env::var("CC").unwrap_or_else(|_| "cc".to_string());
-    let Ok(output) = Command::new(cc).arg("-print-file-name=libgcc_eh.a").output() else {
-        return;
-    };
+    let output = Command::new(&cc)
+        .arg("-print-file-name=libgcc_eh.a")
+        .output()
+        .unwrap_or_else(|err| {
+            panic!(
+                "failed to execute '{cc} -print-file-name=libgcc_eh.a' for Linux panic isolation: {err}"
+            );
+        });
     if !output.status.success() {
-        return;
+        panic!(
+            "'{cc} -print-file-name=libgcc_eh.a' exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
     }
     let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if path.is_empty() || path == "libgcc_eh.a" || !Path::new(&path).is_file() {
-        return;
+        panic!(
+            "'{cc} -print-file-name=libgcc_eh.a' did not resolve to an existing file (got '{path}'); refusing to skip Linux _Unwind_* isolation"
+        );
     }
 
     println!("cargo::rustc-link-arg-cdylib=-Wl,--whole-archive");

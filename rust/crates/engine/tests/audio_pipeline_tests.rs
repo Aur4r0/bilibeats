@@ -544,6 +544,32 @@ async fn decoder_rejects_flv_payload_with_unsupported_legacy_format() {
     }
     handle2.join().await;
     server.abort();
+
+    // Case 3: Non-seekable 200 OK extensionless URL serving FLV magic bytes also rejected.
+    let mut non_range_state = MockServerState::new(FAKE_FLV_PAYLOAD, "application/octet-stream");
+    non_range_state.ignore_range = true;
+    let (nr_url, nr_server) = spawn_mock_range_server(non_range_state.clone()).await;
+    let mut cfg3 = DecoderConfig::new(nr_url, test_headers());
+    cfg3.is_dash = false;
+    cfg3.retry_delays = vec![Duration::from_millis(20)];
+    let (mut handle3, mut rx3) = spawn_decoder_worker(cfg3);
+    let ev3 = tokio::time::timeout(Duration::from_secs(3), rx3.recv())
+        .await
+        .expect("timed out waiting for non-Range FLV magic error")
+        .expect("channel closed without error event");
+    match ev3 {
+        DecoderEvent::Error(BiliError::UnsupportedLegacyFormat(_)) => {}
+        other => {
+            panic!("expected UnsupportedLegacyFormat for 200 OK FLV magic bytes, got: {other:?}")
+        }
+    }
+    assert_eq!(
+        non_range_state.request_count.load(Ordering::SeqCst),
+        1,
+        "FLV magic rejection on 200 OK must not re-download"
+    );
+    handle3.join().await;
+    nr_server.abort();
 }
 
 #[tokio::test]

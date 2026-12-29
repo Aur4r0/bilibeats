@@ -307,8 +307,10 @@ pub fn is_fatal_stream_error(kind: CpalErrorKind) -> bool {
 /// permits from tearing down a healthy newly built stream, while never swallowing
 /// an immediate error from the active stream.
 pub struct RecoveryCoordinator {
-    active_gen: AtomicU64,
-    failed_gen: AtomicU64,
+    /// Packed `(active_gen << 32) | failed_gen` so generation advances, clears,
+    /// error recording, and active-stream recovery triggers stay strictly linearizable
+    /// and lock-free even from backend error callbacks.
+    state: AtomicU64,
     notify: Notify,
 }
 
@@ -321,61 +323,126 @@ impl Default for RecoveryCoordinator {
 impl RecoveryCoordinator {
     pub fn new() -> Self {
         Self {
-            active_gen: AtomicU64::new(0),
-            failed_gen: AtomicU64::new(0),
+            state: AtomicU64::new(0),
             notify: Notify::new(),
         }
+    }
+
+    #[inline]
+    fn pack(active_gen: u32, failed_gen: u32) -> u64 {
+        (u64::from(active_gen) << 32) | u64::from(failed_gen)
+    }
+
+    #[inline]
+    fn unpack(packed: u64) -> (u32, u32) {
+        ((packed >> 32) as u32, packed as u32)
+    }
+
+    #[inline]
+    fn next_gen(current: u32) -> u32 {
+        let next = current.wrapping_add(1);
+        if next == 0 { 1 } else { next }
     }
 
     /// Advance the active stream generation and clear any failure from the superseded stream.
     /// Must be called before constructing the new stream capturing the returned generation.
     pub fn begin_stream(&self) -> u64 {
-        let next = self.active_gen.fetch_add(1, Ordering::AcqRel) + 1;
-        self.failed_gen.store(0, Ordering::Release);
-        next
+        let mut cur = self.state.load(Ordering::Acquire);
+        loop {
+            let (active, _) = Self::unpack(cur);
+            let next = Self::next_gen(active);
+            match self.state.compare_exchange_weak(
+                cur,
+                Self::pack(next, 0),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return u64::from(next),
+                Err(actual) => cur = actual,
+            }
+        }
     }
 
     /// Returns the currently active stream generation.
     pub fn active_gen(&self) -> u64 {
-        self.active_gen.load(Ordering::Acquire)
+        u64::from(Self::unpack(self.state.load(Ordering::Acquire)).0)
     }
 
     /// Record a fatal error for `stream_gen`. Stale errors (`stream_gen != active_gen`)
     /// are ignored without modifying `failed_gen` or waking the recovery loop.
     pub fn report_stream_error(&self, stream_gen: u64) -> bool {
-        let active = self.active_gen.load(Ordering::Acquire);
-        if stream_gen == 0 || stream_gen != active {
+        let Ok(stream_gen) = u32::try_from(stream_gen) else {
+            return false;
+        };
+        if stream_gen == 0 {
             return false;
         }
-        if self
-            .failed_gen
-            .compare_exchange(0, stream_gen, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-        {
-            self.notify.notify_one();
-            return true;
+        let mut cur = self.state.load(Ordering::Acquire);
+        loop {
+            let (active, failed) = Self::unpack(cur);
+            if stream_gen != active || failed != 0 {
+                return false;
+            }
+            match self.state.compare_exchange_weak(
+                cur,
+                Self::pack(active, stream_gen),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    self.notify.notify_one();
+                    return true;
+                }
+                Err(actual) => cur = actual,
+            }
         }
-        false
     }
 
     /// Trigger recovery for whichever stream generation is currently active.
     pub fn trigger_active_recovery(&self) -> bool {
-        let active = self.active_gen.load(Ordering::Acquire);
-        if active == 0 {
-            let next = self.begin_stream();
-            return self.report_stream_error(next);
+        let mut cur = self.state.load(Ordering::Acquire);
+        loop {
+            let (active, failed) = Self::unpack(cur);
+            let target = if active == 0 {
+                Self::pack(1, 1)
+            } else if failed != 0 {
+                return false;
+            } else {
+                Self::pack(active, active)
+            };
+            match self.state.compare_exchange_weak(
+                cur,
+                target,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    self.notify.notify_one();
+                    return true;
+                }
+                Err(actual) => cur = actual,
+            }
         }
-        self.report_stream_error(active)
     }
 
     /// Take the pending fatal failure only if it belongs to the currently active stream.
     pub fn take_pending_failure(&self) -> Option<u64> {
-        let failed = self.failed_gen.swap(0, Ordering::AcqRel);
-        if failed == 0 {
-            return None;
+        let mut cur = self.state.load(Ordering::Acquire);
+        loop {
+            let (active, failed) = Self::unpack(cur);
+            if failed == 0 {
+                return None;
+            }
+            match self.state.compare_exchange_weak(
+                cur,
+                Self::pack(active, 0),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return (failed == active).then_some(u64::from(failed)),
+                Err(actual) => cur = actual,
+            }
         }
-        let active = self.active_gen.load(Ordering::Acquire);
-        (failed == active).then_some(failed)
     }
 
     /// Wait until a failure notification arrives or `cancel` is triggered.
@@ -557,9 +624,9 @@ impl AudioOutput for CpalOutput {
     }
 
     fn frames_played(&self) -> u64 {
+        let slot = self.producer.lock().unwrap();
         let base = self.frames_offset.load(Ordering::Acquire);
-        let current = self.producer.lock().unwrap().shared.frames_played();
-        base.saturating_add(current)
+        base.saturating_add(slot.shared.frames_played())
     }
 
     fn subscribe_device_state(&self) -> watch::Receiver<OutputDeviceState> {

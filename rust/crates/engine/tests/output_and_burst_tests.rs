@@ -19,7 +19,7 @@ use bilibeats_engine::output::{
     RecoveryCoordinator, SharedAudioState, is_fatal_stream_error, render_from_ringbuf,
     ring_buffer_capacity_samples,
 };
-use bilibeats_engine::state::{EngineStates, OutputDeviceState, PlaybackState};
+use bilibeats_engine::state::{EngineStates, NetworkState, OutputDeviceState, PlaybackState};
 use cpal::ErrorKind as CpalErrorKind;
 use ringbuf::HeapRb;
 use ringbuf::traits::{Observer, Producer, Split};
@@ -947,4 +947,75 @@ async fn real_decoder_past_eos_seek_with_overestimated_duration_transitions_to_i
     }
 
     server.abort();
+}
+
+struct FailingResolver {
+    error_kind: u8,
+}
+
+#[async_trait]
+impl TrackResolver for FailingResolver {
+    async fn resolve(&self, _bvid: &str, _quality: AudioQuality) -> Result<ResolvedTrackSource> {
+        match self.error_kind {
+            0 => Err(BiliError::UnsupportedLegacyFormat("legacy flv".into())),
+            _ => Err(BiliError::Network("connection refused".into())),
+        }
+    }
+}
+
+#[tokio::test]
+async fn non_network_resolve_error_does_not_mark_network_exhausted() {
+    let output = Arc::new(MockOutput::new(48_000, 2, Duration::from_millis(10)));
+    let controller = M0PlaybackController::with_components(
+        Arc::new(FailingResolver { error_kind: 0 }),
+        output.clone(),
+        Arc::new(BurstDecoderLauncher::new()),
+        AudioQuality::High,
+    );
+    controller.play_bvid("BV1NONNET".into()).unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    while controller.states().playback != PlaybackState::Failed {
+        assert!(tokio::time::Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(controller.states().network, NetworkState::Disconnected);
+
+    let net_controller = M0PlaybackController::with_components(
+        Arc::new(FailingResolver { error_kind: 1 }),
+        output,
+        Arc::new(BurstDecoderLauncher::new()),
+        AudioQuality::High,
+    );
+    net_controller.play_bvid("BV1NETERR".into()).unwrap();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    while net_controller.states().playback != PlaybackState::Failed {
+        assert!(tokio::time::Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(net_controller.states().network, NetworkState::Exhausted);
+}
+
+#[test]
+fn recovery_coordinator_atomically_handles_initial_trigger_and_generation_swap() {
+    let coord = RecoveryCoordinator::new();
+    assert!(coord.trigger_active_recovery());
+    assert_eq!(coord.active_gen(), 1);
+    assert_eq!(coord.take_pending_failure(), Some(1));
+    assert_eq!(coord.take_pending_failure(), None);
+
+    // Concurrent begin_stream + trigger_active_recovery must never lose the active failure
+    // or corrupt packed generation bits.
+    let shared = Arc::new(RecoveryCoordinator::new());
+    let g1 = shared.begin_stream();
+    assert_eq!(g1, 1);
+    assert!(shared.trigger_active_recovery());
+    assert!(!shared.trigger_active_recovery());
+    let g2 = shared.begin_stream();
+    assert_eq!(g2, 2);
+    assert_eq!(shared.take_pending_failure(), None);
+    assert!(!shared.report_stream_error(g1));
+    assert!(shared.report_stream_error(g2));
+    assert_eq!(shared.take_pending_failure(), Some(g2));
 }

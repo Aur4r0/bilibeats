@@ -597,7 +597,10 @@ fn parse_single_durl_fallback(
         return Ok(None);
     };
     validate_supported_stream(&url, false)?;
-    let backup_urls = parse_string_array(first.get("backup_url"));
+    let backup_urls = parse_string_array(first.get("backup_url"))
+        .into_iter()
+        .filter(|u| validate_supported_stream(u, false).is_ok())
+        .collect();
     let size_bytes = parse_positive_u64(first.get("size"));
     Ok(Some(ResolvedStream {
         url,
@@ -1504,6 +1507,56 @@ mod tests {
             .resolve_audio_stream("BV1charge", "999", AudioQuality::High)
             .await;
         assert!(matches!(err, Err(BiliError::ChargeOnlyPreview(_))));
+    }
+
+    #[tokio::test]
+    async fn resolve_audio_stream_filters_flv_backup_urls_from_durl_fallback() {
+        let (base, _) = spawn_mock_server(|req, _| {
+            if req.request_line.contains("/x/player/playurl?") {
+                MockResponse {
+                    status: 200,
+                    body: r#"{
+                        "code": 0,
+                        "data": {
+                            "durl": [{
+                                "url": "https://cdn.example/fallback.mp4",
+                                "backup_url": [
+                                    "https://cdn-bad.example/legacy.flv?token=secret",
+                                    "https://cdn2.example/fallback.mp4"
+                                ],
+                                "size": 4321
+                            }]
+                        }
+                    }"#
+                    .into(),
+                }
+            } else {
+                MockResponse {
+                    status: 200,
+                    body: r#"{
+                        "code": 0,
+                        "data": {
+                            "is_upower_exclusive": false,
+                            "is_upower_play": false
+                        }
+                    }"#
+                    .into(),
+                }
+            }
+        })
+        .await;
+
+        let client = Arc::new(BiliClient::with_test_endpoints(base.clone(), base).unwrap());
+        let api = BiliApi::new(client);
+        let resolved = api
+            .resolve_audio_stream("BV1oldflvbackup", "777", AudioQuality::High)
+            .await
+            .unwrap();
+        assert_eq!(resolved.url, "https://cdn.example/fallback.mp4");
+        assert_eq!(
+            resolved.backup_urls,
+            vec!["https://cdn2.example/fallback.mp4"]
+        );
     }
 
     #[tokio::test]

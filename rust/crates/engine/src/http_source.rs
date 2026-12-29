@@ -8,11 +8,18 @@ use std::time::Duration;
 
 use bilibeats_core::bili::client::{BiliHeaders, redact_sensitive};
 use bilibeats_core::error::{BiliError, Result};
-use reqwest::header::{
-    ACCEPT, ACCEPT_LANGUAGE, CONTENT_LENGTH, CONTENT_RANGE, COOKIE, ORIGIN, RANGE, REFERER,
-    USER_AGENT,
+use bytes::Bytes;
+use http::header::{
+    ACCEPT, ACCEPT_LANGUAGE, CONTENT_LENGTH, CONTENT_RANGE, COOKIE, LOCATION, ORIGIN, RANGE,
+    REFERER, USER_AGENT,
 };
-use reqwest::{StatusCode, Url};
+use http::{Method, Request, StatusCode, Uri};
+use http_body_util::{BodyExt, Empty};
+use hyper::body::Incoming;
+use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
+use hyper_util::client::legacy::Client;
+use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::rt::TokioExecutor;
 use symphonia::core::io::MediaSource;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -29,6 +36,12 @@ pub const DEFAULT_MAX_CACHE_BYTES: usize = 4 * 1024 * 1024;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_REDIRECTS: usize = 10;
+const MIN_READ_BUF_BYTES: usize = 8 * 1024;
+const MAX_READ_BUF_BYTES: usize = 64 * 1024;
+const HTTP2_MAX_FRAME_SIZE: u32 = 16 * 1024;
+
+type HttpClient = Client<HttpsConnector<HttpConnector>, Empty<Bytes>>;
 
 /// Default exponential retry delays (`[1s, 3s]`) for transient HTTP/IO errors.
 pub fn default_retry_delays() -> Vec<Duration> {
@@ -93,7 +106,7 @@ pub struct HttpRangeSource {
     urls: Vec<String>,
     active_url_idx: usize,
     headers: BiliHeaders,
-    client: reqwest::Client,
+    client: HttpClient,
     runtime: Handle,
     cancel: CancellationToken,
     total_len: Option<u64>,
@@ -111,8 +124,8 @@ pub struct HttpRangeSource {
 }
 
 struct FullResponseStream {
-    response: reqwest::Response,
-    leftover: Vec<u8>,
+    body: Incoming,
+    leftover: Bytes,
     leftover_offset: usize,
     next_pos: u64,
     eof: bool,
@@ -121,6 +134,11 @@ struct FullResponseStream {
 impl FullResponseStream {
     fn buffered_bytes(&self) -> usize {
         self.leftover.len().saturating_sub(self.leftover_offset)
+    }
+
+    fn clear_leftover(&mut self) {
+        self.leftover = Bytes::new();
+        self.leftover_offset = 0;
     }
 }
 
@@ -153,18 +171,35 @@ impl HttpRangeSource {
             ));
         }
 
-        let client = reqwest::Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .build()
-            .map_err(|err| {
-                BiliError::Network(format!(
-                    "failed to build HTTP Range client: {}",
-                    redact_sensitive(&err.without_url().to_string())
-                ))
-            })?;
-
         let block_size = config.block_size.max(1);
         let max_cache_bytes = config.max_cache_bytes.max(block_size);
+        let read_buf_size = (max_cache_bytes / 2).clamp(MIN_READ_BUF_BYTES, MAX_READ_BUF_BYTES);
+
+        let mut http_connector = HttpConnector::new();
+        http_connector.set_connect_timeout(Some(CONNECT_TIMEOUT));
+        http_connector.enforce_http(false);
+        // Match `bilibeats-core`'s `reqwest` (`rustls-tls` / `ring`) TLS backend without pulling
+        // in `aws-lc-rs` or native OpenSSL.
+        #[allow(deprecated)]
+        let tls_provider = rustls::crypto::ring::default_provider();
+        let https_connector = HttpsConnectorBuilder::new()
+            .with_provider_and_webpki_roots(tls_provider)
+            .map_err(|err| {
+                BiliError::Network(format!(
+                    "failed to initialize TLS configuration: {}",
+                    redact_sensitive(&err.to_string())
+                ))
+            })?
+            .https_or_http()
+            .enable_http1()
+            .enable_http2()
+            .wrap_connector(http_connector);
+        let client = Client::builder(TokioExecutor::new())
+            .http1_read_buf_exact_size(read_buf_size)
+            .http2_max_frame_size(HTTP2_MAX_FRAME_SIZE)
+            .http2_initial_stream_window_size(read_buf_size as u32)
+            .http2_initial_connection_window_size((read_buf_size * 2) as u32)
+            .build(https_connector);
 
         let mut source = Self {
             urls,
@@ -202,6 +237,83 @@ impl HttpRangeSource {
                 .map_or(0, FullResponseStream::buffered_bytes)
     }
 
+    /// Peek up to `buf.len()` bytes starting at offset 0 without advancing the read
+    /// cursor or triggering a re-download on non-seekable `200 OK` streams.
+    pub fn peek_initial_bytes(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        if self.cancel.is_cancelled() {
+            self.set_network_state(NetworkState::Disconnected);
+            return Err(cancelled_io_error());
+        }
+
+        if let Some(mut stream) = self.full_stream.take() {
+            let res = (|| -> io::Result<usize> {
+                if stream.next_pos != 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        "cannot peek initial bytes after advancing non-range stream",
+                    ));
+                }
+                while stream.buffered_bytes() < buf.len() && !stream.eof {
+                    match self.next_full_chunk(&mut stream)? {
+                        Some(chunk) if chunk.is_empty() => continue,
+                        Some(chunk) => {
+                            if stream.buffered_bytes() == 0 {
+                                stream.leftover = chunk;
+                                stream.leftover_offset = 0;
+                            } else {
+                                let start = stream.leftover_offset;
+                                let mut combined =
+                                    Vec::with_capacity(stream.buffered_bytes() + chunk.len());
+                                combined.extend_from_slice(&stream.leftover[start..]);
+                                combined.extend_from_slice(&chunk);
+                                stream.leftover = Bytes::from(combined);
+                                stream.leftover_offset = 0;
+                            }
+                        }
+                        None => {
+                            stream.eof = true;
+                            break;
+                        }
+                    }
+                }
+                let start = stream.leftover_offset;
+                let take = stream.buffered_bytes().min(buf.len());
+                buf[..take].copy_from_slice(&stream.leftover[start..start + take]);
+                Ok(take)
+            })();
+            self.full_stream = Some(stream);
+            return res;
+        }
+
+        if self.probe_prefix.len() >= buf.len()
+            || (!self.probe_prefix.is_empty()
+                && self.total_len == Some(self.probe_prefix.len() as u64))
+        {
+            let take = self.probe_prefix.len().min(buf.len());
+            buf[..take].copy_from_slice(&self.probe_prefix[..take]);
+            return Ok(take);
+        }
+
+        let saved_pos = self.position;
+        self.position = 0;
+        let mut filled = 0usize;
+        let res = loop {
+            if filled >= buf.len() {
+                break Ok(filled);
+            }
+            match self.read(&mut buf[filled..]) {
+                Ok(0) => break Ok(filled),
+                Ok(n) => filled += n,
+                Err(err) => break Err(err),
+            }
+        };
+        self.position = saved_pos;
+        res
+    }
+
     fn set_network_state(&self, state: NetworkState) {
         if let Some(tx) = &self.network_state_tx {
             let _ = tx.send(state);
@@ -230,15 +342,12 @@ impl HttpRangeSource {
                 self.set_network_state(NetworkState::Streaming);
                 Ok(())
             }
-            RangeFetch::Full {
-                response,
-                total_len,
-            } => {
+            RangeFetch::Full { body, total_len } => {
                 self.total_len = total_len;
                 self.seekable = false;
                 self.full_stream = Some(FullResponseStream {
-                    response,
-                    leftover: Vec::new(),
+                    body,
+                    leftover: Bytes::new(),
                     leftover_offset: 0,
                     next_pos: 0,
                     eof: false,
@@ -371,8 +480,7 @@ impl HttpRangeSource {
                     stream.leftover_offset += drop_n;
                     stream.next_pos += drop_n as u64;
                     if stream.leftover_offset >= stream.leftover.len() {
-                        stream.leftover.clear();
-                        stream.leftover_offset = 0;
+                        stream.clear_leftover();
                     }
                     continue;
                 }
@@ -384,8 +492,8 @@ impl HttpRangeSource {
                         let drop_n = chunk.len().min(skip_remaining);
                         stream.next_pos += drop_n as u64;
                         if drop_n < chunk.len() {
-                            stream.leftover = chunk[drop_n..].to_vec();
-                            stream.leftover_offset = 0;
+                            stream.leftover = chunk;
+                            stream.leftover_offset = drop_n;
                         }
                     }
                     None => {
@@ -404,8 +512,7 @@ impl HttpRangeSource {
                 stream.next_pos += to_copy as u64;
                 self.position += to_copy as u64;
                 if stream.leftover_offset >= stream.leftover.len() {
-                    stream.leftover.clear();
-                    stream.leftover_offset = 0;
+                    stream.clear_leftover();
                 }
                 return Ok(to_copy);
             }
@@ -419,8 +526,8 @@ impl HttpRangeSource {
                     let to_copy = chunk.len().min(buf.len());
                     buf[..to_copy].copy_from_slice(&chunk[..to_copy]);
                     if to_copy < chunk.len() {
-                        stream.leftover = chunk[to_copy..].to_vec();
-                        stream.leftover_offset = 0;
+                        stream.leftover = chunk;
+                        stream.leftover_offset = to_copy;
                     }
                     stream.next_pos += to_copy as u64;
                     self.position += to_copy as u64;
@@ -438,18 +545,18 @@ impl HttpRangeSource {
         result
     }
 
-    fn next_full_chunk(&self, stream: &mut FullResponseStream) -> io::Result<Option<Vec<u8>>> {
+    fn next_full_chunk(&self, stream: &mut FullResponseStream) -> io::Result<Option<Bytes>> {
         let cancel = &self.cancel;
         let res = self.runtime.block_on(async {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => Err(FetchAttemptError::Cancelled),
-                chunk = tokio::time::timeout(REQUEST_TIMEOUT, stream.response.chunk()) => {
+                chunk = tokio::time::timeout(REQUEST_TIMEOUT, next_data_frame(&mut stream.body)) => {
                     match chunk {
-                        Ok(Ok(opt)) => Ok(opt.map(|b| b.to_vec())),
+                        Ok(Ok(opt)) => Ok(opt),
                         Ok(Err(err)) => Err(FetchAttemptError::Transient(BiliError::Network(format!(
                             "HTTP 200 stream read failed: {}",
-                            redact_sensitive(&err.without_url().to_string())
+                            redact_sensitive(&err.to_string())
                         )))),
                         Err(_) => Err(FetchAttemptError::Transient(BiliError::Network(
                             "HTTP 200 stream read timed out".into(),
@@ -549,41 +656,87 @@ impl HttpRangeSource {
         start: u64,
         end: u64,
     ) -> std::result::Result<RangeFetch, FetchAttemptError> {
-        let mut req = self
-            .client
-            .get(url)
-            .header(RANGE, format!("bytes={start}-{end}"))
-            .header(ACCEPT, "*/*")
-            .header(USER_AGENT, &self.headers.user_agent)
-            .header(REFERER, &self.headers.referer)
-            .header(ACCEPT_LANGUAGE, &self.headers.accept_language);
+        let mut current_uri: Uri = url.parse().map_err(|_| {
+            FetchAttemptError::Fatal(BiliError::InvalidArgument(format!(
+                "invalid stream URL: {}",
+                redact_sensitive(url_without_query(url))
+            )))
+        })?;
+        validate_http_scheme(&current_uri)?;
+        let mut send_cookie = true;
 
-        if let Some(origin) = origin_from_referer(&self.headers.referer) {
-            req = req.header(ORIGIN, origin);
-        }
-        if let Some(cookie) = self.headers.cookie.as_deref()
-            && !cookie.is_empty()
-        {
-            req = req.header(COOKIE, cookie);
-        }
+        let response = 'redirects: {
+            for hop in 0..=MAX_REDIRECTS {
+                let mut builder = Request::builder()
+                    .method(Method::GET)
+                    .uri(current_uri.clone())
+                    .header(RANGE, format!("bytes={start}-{end}"))
+                    .header(ACCEPT, "*/*")
+                    .header(USER_AGENT, &self.headers.user_agent)
+                    .header(REFERER, &self.headers.referer)
+                    .header(ACCEPT_LANGUAGE, &self.headers.accept_language);
 
-        let response = tokio::select! {
-            biased;
-            _ = self.cancel.cancelled() => return Err(FetchAttemptError::Cancelled),
-            res = tokio::time::timeout(REQUEST_TIMEOUT, req.send()) => match res {
-                Ok(Ok(resp)) => resp,
-                Ok(Err(err)) => {
-                    return Err(FetchAttemptError::Transient(BiliError::Network(format!(
-                        "HTTP Range request failed: {}",
-                        redact_sensitive(&err.without_url().to_string())
-                    ))));
+                if let Some(origin) = origin_from_referer(&self.headers.referer) {
+                    builder = builder.header(ORIGIN, origin);
                 }
-                Err(_) => {
-                    return Err(FetchAttemptError::Transient(BiliError::Network(
-                        "HTTP Range request timed out".into(),
-                    )));
+                if send_cookie
+                    && let Some(cookie) = self.headers.cookie.as_deref()
+                    && !cookie.is_empty()
+                {
+                    builder = builder.header(COOKIE, cookie);
                 }
-            },
+
+                let req = builder.body(Empty::<Bytes>::new()).map_err(|err| {
+                    FetchAttemptError::Fatal(BiliError::InvalidArgument(format!(
+                        "failed to build HTTP Range request: {}",
+                        redact_sensitive(&err.to_string())
+                    )))
+                })?;
+
+                let resp = tokio::select! {
+                    biased;
+                    _ = self.cancel.cancelled() => return Err(FetchAttemptError::Cancelled),
+                    res = tokio::time::timeout(REQUEST_TIMEOUT, self.client.request(req)) => match res {
+                        Ok(Ok(resp)) => resp,
+                        Ok(Err(err)) => {
+                            return Err(FetchAttemptError::Transient(BiliError::Network(format!(
+                                "HTTP Range request failed: {}",
+                                redact_sensitive(&err.to_string())
+                            ))));
+                        }
+                        Err(_) => {
+                            return Err(FetchAttemptError::Transient(BiliError::Network(
+                                "HTTP Range request timed out".into(),
+                            )));
+                        }
+                    },
+                };
+
+                if is_redirect_status(resp.status()) {
+                    if hop == MAX_REDIRECTS {
+                        return Err(FetchAttemptError::Fatal(BiliError::Network(
+                            "too many HTTP redirects".into(),
+                        )));
+                    }
+                    let Some(location) = resp.headers().get(LOCATION).and_then(|v| v.to_str().ok())
+                    else {
+                        return Err(FetchAttemptError::Fatal(BiliError::Network(format!(
+                            "HTTP {} redirect missing Location header",
+                            resp.status().as_u16()
+                        ))));
+                    };
+                    let next_uri = resolve_redirect_uri(&current_uri, location)?;
+                    validate_http_scheme(&next_uri)?;
+                    if !same_origin(&current_uri, &next_uri) {
+                        send_cookie = false;
+                    }
+                    current_uri = next_uri;
+                    continue;
+                }
+
+                break 'redirects resp;
+            }
+            unreachable!("redirect loop always returns or breaks")
         };
 
         let status = response.status();
@@ -601,7 +754,7 @@ impl HttpRangeSource {
             let msg = format!(
                 "HTTP {} for Range bytes={start}-{end} ({})",
                 status.as_u16(),
-                redact_sensitive(url_without_query(url))
+                redact_sensitive(url_without_query(&current_uri.to_string()))
             );
             return if is_retryable_status(status) {
                 Err(FetchAttemptError::Transient(BiliError::Network(msg)))
@@ -621,15 +774,16 @@ impl HttpRangeSource {
             .and_then(|v| v.to_str().ok())
             .and_then(|s| s.trim().parse::<u64>().ok());
 
+        let body = response.into_body();
         if status == StatusCode::PARTIAL_CONTENT {
             let requested_len = end.saturating_sub(start).saturating_add(1);
             let max_body_bytes = requested_len.min(self.max_cache_bytes as u64) as usize;
-            let bytes = self.read_bounded_body(response, max_body_bytes).await?;
+            let bytes = self.read_bounded_body(body, max_body_bytes).await?;
             let total_len = content_range.and_then(|r| r.total_len);
             Ok(RangeFetch::Partial { bytes, total_len })
         } else {
             Ok(RangeFetch::Full {
-                response,
+                body,
                 total_len: content_length,
             })
         }
@@ -637,7 +791,7 @@ impl HttpRangeSource {
 
     async fn read_bounded_body(
         &self,
-        mut response: reqwest::Response,
+        mut body: Incoming,
         max_bytes: usize,
     ) -> std::result::Result<Vec<u8>, FetchAttemptError> {
         let mut out = Vec::with_capacity(max_bytes.min(64 * 1024));
@@ -645,13 +799,13 @@ impl HttpRangeSource {
             let chunk = tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => return Err(FetchAttemptError::Cancelled),
-                res = tokio::time::timeout(REQUEST_TIMEOUT, response.chunk()) => match res {
+                res = tokio::time::timeout(REQUEST_TIMEOUT, next_data_frame(&mut body)) => match res {
                     Ok(Ok(Some(c))) => c,
                     Ok(Ok(None)) => break,
                     Ok(Err(err)) => {
                         return Err(FetchAttemptError::Transient(BiliError::Network(format!(
                             "HTTP Range body read failed: {}",
-                            redact_sensitive(&err.without_url().to_string())
+                            redact_sensitive(&err.to_string())
                         ))));
                     }
                     Err(_) => {
@@ -786,7 +940,7 @@ enum RangeFetch {
         total_len: Option<u64>,
     },
     Full {
-        response: reqwest::Response,
+        body: Incoming,
         total_len: Option<u64>,
     },
     OutOfRange {
@@ -798,6 +952,91 @@ enum FetchAttemptError {
     Cancelled,
     Transient(BiliError),
     Fatal(BiliError),
+}
+
+async fn next_data_frame(body: &mut Incoming) -> std::result::Result<Option<Bytes>, hyper::Error> {
+    loop {
+        match body.frame().await {
+            Some(Ok(frame)) => {
+                if let Ok(data) = frame.into_data() {
+                    return Ok(Some(data));
+                }
+            }
+            Some(Err(err)) => return Err(err),
+            None => return Ok(None),
+        }
+    }
+}
+
+fn validate_http_scheme(uri: &Uri) -> std::result::Result<(), FetchAttemptError> {
+    match uri.scheme_str() {
+        Some("http") | Some("https") if uri.authority().is_some() => Ok(()),
+        _ => Err(FetchAttemptError::Fatal(BiliError::InvalidArgument(
+            format!(
+                "unsupported stream URL scheme: {}",
+                redact_sensitive(url_without_query(&uri.to_string()))
+            ),
+        ))),
+    }
+}
+
+fn is_redirect_status(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::MOVED_PERMANENTLY
+            | StatusCode::FOUND
+            | StatusCode::SEE_OTHER
+            | StatusCode::TEMPORARY_REDIRECT
+            | StatusCode::PERMANENT_REDIRECT
+    )
+}
+
+fn resolve_redirect_uri(base: &Uri, location: &str) -> std::result::Result<Uri, FetchAttemptError> {
+    let trimmed = location.trim();
+    let candidate = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else if trimmed.starts_with("//") {
+        let scheme = base.scheme_str().unwrap_or("https");
+        format!("{scheme}:{trimmed}")
+    } else if trimmed.starts_with('/') {
+        let scheme = base.scheme_str().unwrap_or("https");
+        let auth = base.authority().map(|a| a.as_str()).unwrap_or("");
+        format!("{scheme}://{auth}{trimmed}")
+    } else {
+        let scheme = base.scheme_str().unwrap_or("https");
+        let auth = base.authority().map(|a| a.as_str()).unwrap_or("");
+        let path = base.path();
+        let dir = match path.rfind('/') {
+            Some(idx) => &path[..=idx],
+            None => "/",
+        };
+        format!("{scheme}://{auth}{dir}{trimmed}")
+    };
+    candidate.parse::<Uri>().map_err(|_| {
+        FetchAttemptError::Fatal(BiliError::Network(format!(
+            "invalid redirect Location URL: {}",
+            redact_sensitive(url_without_query(&candidate))
+        )))
+    })
+}
+
+fn same_origin(a: &Uri, b: &Uri) -> bool {
+    let scheme_a = a.scheme_str();
+    let scheme_b = b.scheme_str();
+    if scheme_a != scheme_b {
+        return false;
+    }
+    let default_port = match scheme_a {
+        Some("https") => Some(443),
+        Some("http") => Some(80),
+        _ => None,
+    };
+    let port_a = a.port_u16().or(default_port);
+    let port_b = b.port_u16().or(default_port);
+    a.host()
+        .zip(b.host())
+        .is_some_and(|(ha, hb)| ha.eq_ignore_ascii_case(hb))
+        && port_a == port_b
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -816,13 +1055,10 @@ fn parse_content_range(header: &str) -> Option<ContentRange> {
 }
 
 fn origin_from_referer(referer: &str) -> Option<String> {
-    let parsed = Url::parse(referer.trim()).ok()?;
-    let host = parsed.host_str()?;
-    let origin = match parsed.port() {
-        Some(port) => format!("{}://{host}:{port}", parsed.scheme()),
-        None => format!("{}://{host}", parsed.scheme()),
-    };
-    Some(origin)
+    let uri: Uri = referer.trim().parse().ok()?;
+    let scheme = uri.scheme_str()?;
+    let authority = uri.authority()?;
+    Some(format!("{scheme}://{authority}"))
 }
 
 fn is_retryable_status(status: StatusCode) -> bool {

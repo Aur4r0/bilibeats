@@ -609,7 +609,12 @@ async fn run_track_generation(
     let resolved = match resolved {
         Ok(src) => src,
         Err(err) => {
-            fail_generation(&core, generation, &cancel, err, true);
+            let next_network = if matches!(err, BiliError::Network(_)) {
+                NetworkState::Exhausted
+            } else {
+                NetworkState::Disconnected
+            };
+            fail_generation(&core, generation, &cancel, err, Some(next_network));
             return;
         }
     };
@@ -895,7 +900,7 @@ async fn run_track_generation(
                         }
                     }
                     DecoderEvent::Error(err) => {
-                        fail_generation(&core, generation, &cancel, err, false);
+                        fail_generation(&core, generation, &cancel, err, None);
                         break;
                     }
                 }
@@ -930,7 +935,7 @@ async fn dispatch_seek(
     *applied_seek_seq = seq;
     if let Some(h) = decoder_handle {
         if let Err(err) = h.seek_with_seq(target_ms, seq).await {
-            fail_generation(core, generation, cancel, err, false);
+            fail_generation(core, generation, cancel, err, None);
             return false;
         }
         *decoder_seek_pending = true;
@@ -980,7 +985,7 @@ fn fail_generation(
     generation: u64,
     cancel: &CancellationToken,
     err: BiliError,
-    mark_network_exhausted: bool,
+    next_network: Option<NetworkState>,
 ) {
     let mut inner = core.inner.lock().unwrap();
     if inner.generation == generation && !cancel.is_cancelled() {
@@ -991,8 +996,8 @@ fn fail_generation(
         core.output.set_playing(false);
         core.output.clear();
         let _ = inner.states.transition_playback(PlaybackState::Failed);
-        if mark_network_exhausted {
-            let _ = inner.states.transition_network(NetworkState::Exhausted);
+        if let Some(net) = next_network {
+            let _ = inner.states.transition_network(net);
         }
         core.emit_states_locked(&inner);
         core.emit_clock_locked(&inner);

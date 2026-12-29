@@ -14,11 +14,17 @@ license = "MIT"
 [workspace.dependencies]
 aes-gcm = "0.10"
 async-trait = "0.1"
+bytes = "1"
 cpal = "0.18.2"
 dirs = "6"
 getrandom = "0.2"
 hkdf = "0.12"
 hmac = "0.12"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["client", "http1", "http2"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "tls12", "webpki-tokio"] }
+hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "http1", "http2", "tokio"] }
 md-5 = "0.10"
 oo7 = { version = "0.6", default-features = false, features = ["native_crypto", "tokio"] }
 rand_core = { version = "0.6", default-features = false, features = ["getrandom"] }
@@ -27,6 +33,7 @@ ringbuf = "0.6.1"
 rsa = { version = "0.9", default-features = false, features = ["sha2", "pem"] }
 rubato = "5.2"
 rusqlite = { version = "0.32", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

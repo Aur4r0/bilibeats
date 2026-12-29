@@ -1,6 +1,6 @@
 //! Pure-Rust DASH/fMP4 audio decoder worker built on `symphonia` 0.6 and `rubato` 5.2.
 
-use std::io::{ErrorKind, Read, Seek, SeekFrom};
+use std::io::ErrorKind;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -14,7 +14,7 @@ use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
-use symphonia::core::io::{MediaSource, MediaSourceStream, MediaSourceStreamOptions};
+use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase};
 use tokio::runtime::Handle;
@@ -31,6 +31,7 @@ const COMMAND_CHANNEL_CAPACITY: usize = 16;
 const EVENT_CHANNEL_CAPACITY: usize = 16;
 const RESAMPLER_CHUNK_FRAMES: usize = 1024;
 const MAX_CONSECUTIVE_DECODE_ERRORS: usize = 16;
+const TERMINAL_ERROR_SEND_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Interleaved `f32` PCM audio chunk emitted by the decoder worker.
 #[derive(Clone, Debug, PartialEq)]
@@ -205,7 +206,7 @@ fn run_decoder_worker(
 
     // 1. Validate format policy upfront before hitting the network.
     if let Err(err) = validate_supported_stream(&config.url, config.is_dash) {
-        let _ = event_tx.try_send(DecoderEvent::Error(err));
+        send_terminal_error(&runtime, &event_tx, &cancel, err);
         return;
     }
     if !config.is_dash
@@ -214,9 +215,12 @@ fn run_decoder_worker(
             .as_deref()
             .is_some_and(|m| m.to_ascii_lowercase().contains("flv"))
     {
-        let _ = event_tx.try_send(DecoderEvent::Error(BiliError::UnsupportedLegacyFormat(
-            "legacy non-DASH FLV mime type is not supported".into(),
-        )));
+        send_terminal_error(
+            &runtime,
+            &event_tx,
+            &cancel,
+            BiliError::UnsupportedLegacyFormat("legacy non-DASH FLV mime type is not supported".into()),
+        );
         return;
     }
 
@@ -233,21 +237,23 @@ fn run_decoder_worker(
     let mut source = match HttpRangeSource::connect_with_handle(http_cfg, runtime.clone()) {
         Ok(src) => src,
         Err(err) => {
-            if !cancel.is_cancelled() {
-                let _ = event_tx.try_send(DecoderEvent::Error(err));
-            }
+            send_terminal_error(&runtime, &event_tx, &cancel, err);
             return;
         }
     };
 
-    // 3. Reject payloads that sniff as FLV even when served without a `.flv` extension.
-    if source.is_seekable() && looks_like_flv(&mut source) {
-        let _ = event_tx.try_send(DecoderEvent::Error(BiliError::UnsupportedLegacyFormat(
-            format!(
+    // 3. Reject payloads that sniff as FLV even when served without a `.flv` extension
+    //    (including non-seekable HTTP 200 OK fallbacks).
+    if !config.is_dash && looks_like_flv(&mut source) {
+        send_terminal_error(
+            &runtime,
+            &event_tx,
+            &cancel,
+            BiliError::UnsupportedLegacyFormat(format!(
                 "stream payload uses unsupported legacy FLV container: {}",
                 redact_sensitive(url_without_query(&config.url))
-            ),
-        )));
+            )),
+        );
         return;
     }
 
@@ -276,11 +282,12 @@ fn run_decoder_worker(
     ) {
         Ok(reader) => reader,
         Err(err) => {
-            if !cancel.is_cancelled() {
-                let _ = event_tx.try_send(DecoderEvent::Error(BiliError::Playback(format!(
-                    "failed to probe audio stream: {err}"
-                ))));
-            }
+            send_terminal_error(
+                &runtime,
+                &event_tx,
+                &cancel,
+                BiliError::Playback(format!("failed to probe audio stream: {err}")),
+            );
             return;
         }
     };
@@ -289,7 +296,7 @@ fn run_decoder_worker(
         match extract_audio_track(format.as_ref(), config.duration_hint_ms) {
             Ok(info) => info,
             Err(err) => {
-                let _ = event_tx.try_send(DecoderEvent::Error(err));
+                send_terminal_error(&runtime, &event_tx, &cancel, err);
                 return;
             }
         };
@@ -305,9 +312,12 @@ fn run_decoder_worker(
     {
         Ok(dec) => dec,
         Err(err) => {
-            let _ = event_tx.try_send(DecoderEvent::Error(BiliError::Playback(format!(
-                "unsupported audio codec '{codec_name}': {err}"
-            ))));
+            send_terminal_error(
+                &runtime,
+                &event_tx,
+                &cancel,
+                BiliError::Playback(format!("unsupported audio codec '{codec_name}': {err}")),
+            );
             return;
         }
     };
@@ -338,7 +348,13 @@ fn run_decoder_worker(
         }
     }
 
-    let mut resampler = build_resampler(source_sr, output_sr, channels);
+    let mut resampler = match build_resampler(source_sr, output_sr, channels) {
+        Ok(rs) => rs,
+        Err(err) => {
+            send_terminal_error(&runtime, &event_tx, &cancel, err);
+            return;
+        }
+    };
     let mut metadata_sent = source_sr > 0 && channels > 0;
     let mut current_pos_ms = 0u64;
     let mut consecutive_decode_errors = 0usize;
@@ -372,9 +388,7 @@ fn run_decoder_worker(
                         &cancel,
                         &mut pending_cmd,
                     ) {
-                        if !cancel.is_cancelled() {
-                            let _ = event_tx.try_send(DecoderEvent::Error(err));
-                        }
+                        send_terminal_error(&runtime, &event_tx, &cancel, err);
                         return;
                     }
                     continue;
@@ -442,19 +456,28 @@ fn run_decoder_worker(
                         {
                             Ok(new_dec) => {
                                 decoder = new_dec;
-                                resampler = build_resampler(source_sr, output_sr, channels);
+                                resampler = match build_resampler(source_sr, output_sr, channels) {
+                                    Ok(rs) => rs,
+                                    Err(err) => {
+                                        send_terminal_error(&runtime, &event_tx, &cancel, err);
+                                        return;
+                                    }
+                                };
                                 continue;
                             }
                             Err(err) => {
-                                let _ = event_tx.try_send(DecoderEvent::Error(
+                                send_terminal_error(
+                                    &runtime,
+                                    &event_tx,
+                                    &cancel,
                                     BiliError::Playback(format!("decoder reset failed: {err}")),
-                                ));
+                                );
                                 return;
                             }
                         }
                     }
                     Err(err) => {
-                        let _ = event_tx.try_send(DecoderEvent::Error(err));
+                        send_terminal_error(&runtime, &event_tx, &cancel, err);
                         return;
                     }
                 }
@@ -478,11 +501,12 @@ fn run_decoder_worker(
                 continue;
             }
             Err(err) => {
-                if !cancel.is_cancelled() {
-                    let _ = event_tx.try_send(DecoderEvent::Error(BiliError::Playback(format!(
-                        "demux error: {err}"
-                    ))));
-                }
+                send_terminal_error(
+                    &runtime,
+                    &event_tx,
+                    &cancel,
+                    BiliError::Playback(format!("demux error: {err}")),
+                );
                 return;
             }
         };
@@ -512,20 +536,24 @@ fn run_decoder_worker(
                     "skipping corrupt audio packet"
                 );
                 if consecutive_decode_errors >= MAX_CONSECUTIVE_DECODE_ERRORS {
-                    let _ = event_tx.try_send(DecoderEvent::Error(BiliError::Playback(format!(
-                        "too many consecutive decode errors: {err}"
-                    ))));
+                    send_terminal_error(
+                        &runtime,
+                        &event_tx,
+                        &cancel,
+                        BiliError::Playback(format!("too many consecutive decode errors: {err}")),
+                    );
                     return;
                 }
                 continue;
             }
             Err(SymphoniaError::IoError(err)) if err.kind() == ErrorKind::Interrupted => return,
             Err(err) => {
-                if !cancel.is_cancelled() {
-                    let _ = event_tx.try_send(DecoderEvent::Error(BiliError::Playback(format!(
-                        "decode error: {err}"
-                    ))));
-                }
+                send_terminal_error(
+                    &runtime,
+                    &event_tx,
+                    &cancel,
+                    BiliError::Playback(format!("decode error: {err}")),
+                );
                 return;
             }
         };
@@ -545,7 +573,13 @@ fn run_decoder_worker(
             source_sr = pkt_sr;
             channels = pkt_ch;
             output_sr = config.target_sample_rate.unwrap_or(source_sr);
-            resampler = build_resampler(source_sr, output_sr, channels);
+            resampler = match build_resampler(source_sr, output_sr, channels) {
+                Ok(rs) => rs,
+                Err(err) => {
+                    send_terminal_error(&runtime, &event_tx, &cancel, err);
+                    return;
+                }
+            };
             if !metadata_sent {
                 metadata_sent = true;
                 let meta = DecoderEvent::Metadata {
@@ -573,9 +607,12 @@ fn run_decoder_worker(
             match rs.push_and_process(&raw_samples, current_pos_ms) {
                 Ok(out) => out,
                 Err(err) => {
-                    let _ = event_tx.try_send(DecoderEvent::Error(BiliError::Playback(format!(
-                        "resampler error: {err}"
-                    ))));
+                    send_terminal_error(
+                        &runtime,
+                        &event_tx,
+                        &cancel,
+                        BiliError::Playback(format!("resampler error: {err}")),
+                    );
                     return;
                 }
             }
@@ -800,9 +837,32 @@ fn extract_audio_track(
 
 fn looks_like_flv(source: &mut HttpRangeSource) -> bool {
     let mut magic = [0u8; 4];
-    let ok = source.read_exact(&mut magic).is_ok();
-    let _ = source.seek(SeekFrom::Start(0));
-    ok && &magic[..3] == b"FLV"
+    matches!(source.peek_initial_bytes(&mut magic), Ok(n) if n >= 3 && &magic[..3] == b"FLV")
+}
+
+fn send_terminal_error(
+    runtime: &Handle,
+    event_tx: &mpsc::Sender<DecoderEvent>,
+    cancel: &CancellationToken,
+    err: BiliError,
+) {
+    if cancel.is_cancelled() {
+        return;
+    }
+    let event = match event_tx.try_send(DecoderEvent::Error(err)) {
+        Ok(()) => return,
+        Err(mpsc::error::TrySendError::Closed(_)) => return,
+        Err(mpsc::error::TrySendError::Full(ev)) => ev,
+    };
+    let _ = runtime.block_on(async {
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(()),
+            res = tokio::time::timeout(TERMINAL_ERROR_SEND_TIMEOUT, event_tx.send(event)) => {
+                res.map_err(|_| ()).and_then(|r| r.map_err(|_| ()))
+            }
+        }
+    });
 }
 
 fn url_without_query(url: &str) -> &str {
@@ -857,9 +917,13 @@ struct PcmResampler {
     output_buf: Vec<f32>,
 }
 
-fn build_resampler(source_sr: u32, target_sr: u32, channels: u16) -> Option<PcmResampler> {
+fn build_resampler(
+    source_sr: u32,
+    target_sr: u32,
+    channels: u16,
+) -> Result<Option<PcmResampler>> {
     if source_sr == 0 || target_sr == 0 || channels == 0 || source_sr == target_sr {
-        return None;
+        return Ok(None);
     }
     let ch = channels as usize;
     let ratio = f64::from(target_sr) / f64::from(source_sr);
@@ -871,15 +935,19 @@ fn build_resampler(source_sr: u32, target_sr: u32, channels: u16) -> Option<PcmR
         ch,
         FixedAsync::Input,
     )
-    .ok()?;
+    .map_err(|err| {
+        BiliError::Playback(format!(
+            "failed to initialize resampler ({source_sr}Hz -> {target_sr}Hz, {ch}ch): {err}"
+        ))
+    })?;
     let max_out_frames = resampler.output_frames_max();
-    Some(PcmResampler {
+    Ok(Some(PcmResampler {
         resampler,
         channels: ch,
         output_sample_rate: target_sr,
         input_buf: Vec::with_capacity(RESAMPLER_CHUNK_FRAMES * ch * 2),
         output_buf: vec![0.0f32; max_out_frames * ch],
-    })
+    }))
 }
 
 impl PcmResampler {
@@ -1172,5 +1240,34 @@ mod tests {
             ));
             assert!(matches!(event_rx.try_recv(), Ok(DecoderEvent::EndOfStream)));
         }
+    }
+
+    #[test]
+    fn send_terminal_error_delivers_reliably_when_channel_is_full() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (event_tx, mut event_rx) = mpsc::channel(1);
+        let cancel = CancellationToken::new();
+        event_tx.try_send(DecoderEvent::EndOfStream).unwrap();
+
+        let handle = rt.handle().clone();
+        let sender = std::thread::spawn(move || {
+            send_terminal_error(
+                &handle,
+                &event_tx,
+                &cancel,
+                BiliError::Playback("fatal test error".into()),
+            );
+        });
+
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(matches!(event_rx.try_recv(), Ok(DecoderEvent::EndOfStream)));
+        sender.join().unwrap();
+        assert!(matches!(
+            event_rx.try_recv(),
+            Ok(DecoderEvent::Error(BiliError::Playback(msg))) if msg == "fatal test error"
+        ));
     }
 }

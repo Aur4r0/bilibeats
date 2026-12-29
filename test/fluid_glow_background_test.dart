@@ -43,38 +43,40 @@ void main() {
     },
   );
 
-  testWidgets('loads shader asset or falls back cleanly without error', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: FluidGlowBackground(
-            palette: _testPalette,
-            animate: true,
-            reducedMotion: false,
-            child: Text('Fallback Child'),
+  testWidgets(
+    'falls back strictly to static gradient when programLoader throws',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FluidGlowBackground(
+              palette: _testPalette,
+              animate: true,
+              reducedMotion: false,
+              programLoader: () async =>
+                  throw StateError('simulated shader compile failure'),
+              child: const Text('Fallback Child'),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
-    expect(find.text('Fallback Child'), findsOneWidget);
-    // In headless tests where shader compilation may succeed or fail, ensure
-    // either shader paint or static LinearGradient fallback is rendered without error.
-    expect(tester.takeException(), isNull);
-    final hasFallback = find
-        .byKey(FluidGlowBackground.fallbackGradientKey)
-        .evaluate()
-        .isNotEmpty;
-    final hasShader = find
-        .byKey(FluidGlowBackground.shaderPaintKey)
-        .evaluate()
-        .isNotEmpty;
-    expect(hasFallback || hasShader, isTrue);
-  });
+      expect(find.text('Fallback Child'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(FluidGlowBackground.fallbackGradientKey),
+        findsOneWidget,
+      );
+      expect(find.byKey(FluidGlowBackground.shaderPaintKey), findsNothing);
+      final state = tester.state<FluidGlowBackgroundState>(
+        find.byType(FluidGlowBackground),
+      );
+      expect(state.isTickerActive, isFalse);
+      expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+    },
+  );
 
   testWidgets('stops Ticker when animate switches from true to false', (
     WidgetTester tester,
@@ -129,6 +131,51 @@ void main() {
   });
 
   testWidgets(
+    'stops Ticker and schedules no frames when reducedMotion flips false to true',
+    (WidgetTester tester) async {
+      final program = await FragmentProgram.fromAsset(
+        'shaders/fluid_glow.frag',
+      );
+
+      Widget buildHarness({required bool reducedMotion}) {
+        return MaterialApp(
+          home: Scaffold(
+            body: FluidGlowBackground(
+              palette: _testPalette,
+              animate: true,
+              reducedMotion: reducedMotion,
+              programOverride: program,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(buildHarness(reducedMotion: false));
+      await tester.pump();
+
+      final state = tester.state<FluidGlowBackgroundState>(
+        find.byType(FluidGlowBackground),
+      );
+      expect(find.byKey(FluidGlowBackground.shaderPaintKey), findsOneWidget);
+      expect(state.isTickerActive, isTrue);
+      expect(SchedulerBinding.instance.hasScheduledFrame, isTrue);
+
+      await tester.pumpWidget(buildHarness(reducedMotion: true));
+      await tester.pump();
+
+      expect(
+        find.byKey(FluidGlowBackground.fallbackGradientKey),
+        findsOneWidget,
+      );
+      expect(find.byKey(FluidGlowBackground.shaderPaintKey), findsNothing);
+      expect(state.isTickerActive, isFalse);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+    },
+  );
+
+  testWidgets(
     'stops Ticker on hidden/paused/inactive lifecycle and resumes on resumed',
     (WidgetTester tester) async {
       final program = await FragmentProgram.fromAsset(
@@ -167,11 +214,18 @@ void main() {
           isFalse,
           reason: 'Ticker must stop on $hiddenState',
         );
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(
+          SchedulerBinding.instance.hasScheduledFrame,
+          isFalse,
+          reason: 'No frame must remain scheduled on $hiddenState',
+        );
       }
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
       expect(state.isTickerActive, isTrue);
+      expect(SchedulerBinding.instance.hasScheduledFrame, isTrue);
 
       // Cleanly restore lifecycle state before teardown.
       await tester.pumpWidget(const SizedBox.shrink());

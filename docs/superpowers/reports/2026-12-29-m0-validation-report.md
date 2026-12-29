@@ -18,7 +18,7 @@
 | Audio Server | PipeWire `1.6.12` (routed via `pipewire-alsa` for `cpal`) |
 | Rust Toolchain | `rustc 1.100.1` / `cargo 1.100.1` (Fedora RPM toolchain, no `rustup`), edition `2024` |
 | Flutter / Dart | Flutter `3.50.4` (stable), Dart `3.14.4` |
-| Bridge / Deps | `flutter_rust_bridge` `2.13.0`, `flutter_riverpod` `3.5.0`, `tokio` `1.55.1`, `symphonia` `0.6.1`, `rubato` `5.2.0`, `cpal` `0.18.2`, `ringbuf` `0.6.1`, `reqwest` `0.12` (`rustls-tls`) |
+| Bridge / Deps | `flutter_rust_bridge` `2.13.0`, `flutter_riverpod` `3.5.0`, `tokio` `1.55.1`, `symphonia` `0.6.1`, `rubato` `5.2.0`, `cpal` `0.18.2`, `ringbuf` `0.6.1`, `reqwest` `0.12` (`rustls-tls`, `core`), `hyper` `1.13` / `hyper-util` `0.1` / `hyper-rustls` `0.27` (`ring`, `engine`) |
 | TLS / Codec Hygiene | Zero `openssl`, `openssl-sys`, or `native-tls` entries in `rust/Cargo.lock`; zero FFmpeg/GStreamer runtime deps |
 
 ---
@@ -38,14 +38,15 @@
 
 ## 3. Release Build & Automated Test Verification
 
-Measured at Task 5 completion (after `shaders/fluid_glow.frag`, `FluidGlowBackground`, and `M0HarnessPage` wiring):
+Measured after the Final Review Fix Wave (post-`d7ed373`):
 
-- `flutter analyze`: **Pass** (`No issues found!`, 5.2s)
-- `flutter test`: **Pass** (`11 passed; 0 failed` across `widget_test.dart`, `fluid_glow_background_test.dart`, `bridge_session_test.dart`, `lyrics_clock_test.dart`)
-- `cargo test --manifest-path rust/Cargo.toml --workspace`: **Pass** (`147 passed; 0 failed; 2 ignored` live tests)
+- `flutter analyze`: **Pass** (`No issues found!`, 6.1s)
+- `flutter test`: **Pass** (`13 passed; 0 failed` across `widget_test.dart`, `fluid_glow_background_test.dart`, `bridge_session_test.dart`, `lyrics_clock_test.dart`)
+- `cargo test --manifest-path rust/Cargo.toml --workspace`: **Pass** (`151 passed; 0 failed; 2 ignored` live tests)
   - `bilibeats-bridge`: 6 unit tests passed
-  - `bilibeats-core`: 117 unit + 6 `credential_and_codec_policy` integration tests passed
-  - `bilibeats-engine`: 2 unit + 7 `audio_pipeline_tests` (1 ignored live network test) + 9 `output_and_burst_tests` (1 ignored live PipeWire test) passed
+  - `bilibeats-core`: 118 unit + 6 `credential_and_codec_policy` integration tests passed
+  - `bilibeats-engine`: 3 unit + 7 `audio_pipeline_tests` (1 ignored live network test) + 11 `output_and_burst_tests` (1 ignored live PipeWire test) passed
+- `http_range_source_streams_large_200_ok_without_redownload_or_unbounded_cache` (10× repeat): **Pass** (`10/10`)
 - `cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings`: **Pass** (0 warnings, 0 errors)
 - `flutter build linux --release`: **Pass** (`build/linux/x64/release/bundle`, total bundle size **32 MB**):
   - `bilibeats` launcher: `20 KB`
@@ -111,3 +112,9 @@ Local fragmented MP4 fixture verification (`tests/fixtures/flac_frag.m4s`, `test
    - Sample active shader FPS (Flutter DevTools / `--profile`) and GPU % (`intel_gpu_top` on Intel Arc Pro 130T/140T) while playing vs paused/minimized.
 8. **Deferred Cross-Platform Verification:**  
    macOS build (`macos/`, `rust_builder/macos/`, `IOPlatformUUID` local credential salt path) and Ubuntu LTS acceptance remain uncompiled/untested on this Fedora 45 Linux host and are scheduled in M2/M3.
+9. **M1 Follow-Up Items (Non-Blocking Hardening Deferred From M0):**
+   - Call `stopPlayback()` from `BridgeSession.dispose()` so shutting down the UI explicitly cancels active engine playback before dropping the session.
+   - Add timestamped SQLite DB backups before future schema migrations.
+   - Redact `qrcode_key` in auth diagnostic logs / error formatting alongside existing cookie/token redaction.
+   - Validate `Content-Range` start byte offset in `parse_content_range` (in addition to `total_len`) for `206 Partial Content` responses.
+   - Trigger `OutputDeviceState::Unavailable` recovery automatically when `play_bvid()` is invoked while no output device is active.

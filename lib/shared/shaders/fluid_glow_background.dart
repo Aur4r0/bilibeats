@@ -27,6 +27,7 @@ class FluidGlowBackground extends StatefulWidget {
     required this.animate,
     required this.reducedMotion,
     this.programOverride,
+    this.programLoader,
     this.child,
   });
 
@@ -42,6 +43,10 @@ class FluidGlowBackground extends StatefulWidget {
   final bool animate;
   final bool reducedMotion;
   final FragmentProgram? programOverride;
+
+  /// Optional shader asset loader (defaults to loading
+  /// `shaders/fluid_glow.frag` via [FragmentProgram.fromAsset]).
+  final Future<FragmentProgram> Function()? programLoader;
   final Widget? child;
 
   @override
@@ -101,7 +106,10 @@ class FluidGlowBackgroundState extends State<FluidGlowBackground>
     if (_loadingProgram || _program != null || _loadFailed) return;
     _loadingProgram = true;
     try {
-      final loaded = await FragmentProgram.fromAsset('shaders/fluid_glow.frag');
+      final loader =
+          widget.programLoader ??
+          () => FragmentProgram.fromAsset('shaders/fluid_glow.frag');
+      final loaded = await loader();
       if (!mounted) return;
       if (widget.programOverride != null) return;
       setState(() {
@@ -151,12 +159,17 @@ class FluidGlowBackgroundState extends State<FluidGlowBackground>
           unawaited(_loadShaderAsset());
         }
       }
-    } else if (oldWidget.reducedMotion &&
-        !widget.reducedMotion &&
+    } else if ((oldWidget.programLoader != widget.programLoader ||
+            (oldWidget.reducedMotion && !widget.reducedMotion)) &&
         _program == null &&
-        !_loadFailed &&
-        widget.programOverride == null) {
-      unawaited(_loadShaderAsset());
+        widget.programOverride == null &&
+        !widget.reducedMotion) {
+      if (oldWidget.programLoader != widget.programLoader) {
+        _loadFailed = false;
+      }
+      if (!_loadFailed) {
+        unawaited(_loadShaderAsset());
+      }
     }
     _syncAnimation();
   }
