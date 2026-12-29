@@ -260,18 +260,16 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
   void _cyclePlayMode(PlayMode current) {
     final next = _nextPlayMode(current);
     setState(() => _optimisticPlayMode = next);
-    unawaited(
-      _invoke((s) async {
-        try {
-          await s.setPlayMode(next);
-        } on Object {
-          if (mounted && _optimisticPlayMode == next) {
-            setState(() => _optimisticPlayMode = null);
-          }
-          rethrow;
+    unawaited(() async {
+      try {
+        await ref.read(appPreferencesProvider.notifier).setPlayMode(next);
+      } on Object catch (error) {
+        if (mounted && _optimisticPlayMode == next) {
+          setState(() => _optimisticPlayMode = null);
         }
-      }),
-    );
+        _reportError(error);
+      }
+    }());
   }
 
   Future<void> _writeVolume({
@@ -287,7 +285,7 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
       _lastNonZeroVolume = nextLastNonZero;
     });
     try {
-      await ref.read(bridgeSessionProvider).setVolume(target);
+      await ref.read(appPreferencesProvider.notifier).setVolume(target);
     } on Object catch (error) {
       if (mounted && writeId == _volumeWriteSeq) {
         setState(() {

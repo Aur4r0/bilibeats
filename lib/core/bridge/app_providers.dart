@@ -142,27 +142,116 @@ final recentTracksProvider =
     );
 
 class AppPreferencesNotifier extends AsyncNotifier<AppPreferences> {
+  Future<void> _queue = Future<void>.value();
+
   @override
   Future<AppPreferences> build() {
     return ref.watch(bridgeSessionProvider).preferences();
   }
 
-  Future<AppPreferences> updatePreferences(AppPreferences prefs) async {
-    final session = ref.read(bridgeSessionProvider);
-    final saved = await session.updatePreferences(prefs);
-    if (ref.mounted) {
-      state = AsyncData(saved);
-    }
-    return saved;
+  Future<T> _enqueue<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _queue = _queue.then((_) async {
+      try {
+        completer.complete(await action());
+      } on Object catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
   }
 
-  Future<void> refresh() async {
-    final session = ref.read(bridgeSessionProvider);
-    final prefs = await session.preferences();
-    if (!ref.mounted) {
-      return;
-    }
-    state = AsyncData(prefs);
+  Future<AppPreferences> updatePreferences(AppPreferences prefs) {
+    return _enqueue(() async {
+      final session = ref.read(bridgeSessionProvider);
+      final saved = await session.updatePreferences(prefs);
+      if (ref.mounted) {
+        state = AsyncData(saved);
+      }
+      return saved;
+    });
+  }
+
+  Future<AppPreferences?> patchPreferences({
+    String? themeMode,
+    String? locale,
+    String? motionMode,
+    AudioQuality? audioQuality,
+    double? volume,
+    PlayMode? playMode,
+  }) {
+    return _enqueue(() async {
+      final current = state.value;
+      if (current == null) {
+        return null;
+      }
+      final next = AppPreferences(
+        themeMode: themeMode ?? current.themeMode,
+        locale: locale ?? current.locale,
+        motionMode: motionMode ?? current.motionMode,
+        audioQuality: audioQuality ?? current.audioQuality,
+        volume: volume ?? current.volume,
+        playMode: playMode ?? current.playMode,
+      );
+      final session = ref.read(bridgeSessionProvider);
+      final saved = await session.updatePreferences(next);
+      if (ref.mounted) {
+        state = AsyncData(saved);
+      }
+      return saved;
+    });
+  }
+
+  Future<void> setVolume(double volume) {
+    final clamped = volume.clamp(0.0, 1.0);
+    return _enqueue(() async {
+      final session = ref.read(bridgeSessionProvider);
+      await session.setVolume(clamped);
+      final current = state.value;
+      if (ref.mounted && current != null) {
+        state = AsyncData(
+          AppPreferences(
+            themeMode: current.themeMode,
+            locale: current.locale,
+            motionMode: current.motionMode,
+            audioQuality: current.audioQuality,
+            volume: clamped,
+            playMode: current.playMode,
+          ),
+        );
+      }
+    });
+  }
+
+  Future<void> setPlayMode(PlayMode mode) {
+    return _enqueue(() async {
+      final session = ref.read(bridgeSessionProvider);
+      await session.setPlayMode(mode);
+      final current = state.value;
+      if (ref.mounted && current != null) {
+        state = AsyncData(
+          AppPreferences(
+            themeMode: current.themeMode,
+            locale: current.locale,
+            motionMode: current.motionMode,
+            audioQuality: current.audioQuality,
+            volume: current.volume,
+            playMode: mode,
+          ),
+        );
+      }
+    });
+  }
+
+  Future<void> refresh() {
+    return _enqueue(() async {
+      final session = ref.read(bridgeSessionProvider);
+      final prefs = await session.preferences();
+      if (!ref.mounted) {
+        return;
+      }
+      state = AsyncData(prefs);
+    });
   }
 }
 

@@ -1350,7 +1350,10 @@ const _: fn() = || {
     {
         let ToastEvent = None::<crate::api::ToastEvent>.unwrap();
         let _: crate::api::ToastLevel = ToastEvent.level;
+        let _: crate::api::ToastCode = ToastEvent.code;
         let _: String = ToastEvent.message;
+        let _: Option<String> = ToastEvent.detail;
+        let _: Option<u32> = ToastEvent.count;
     }
     {
         let Track = None::<crate::api::Track>.unwrap();
@@ -1725,6 +1728,17 @@ impl SseDecode for Option<crate::api::LyricsDocument> {
     }
 }
 
+impl SseDecode for Option<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<u32>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<u64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1883,14 +1897,40 @@ impl SseDecode for crate::api::QueueSnapshot {
     }
 }
 
+impl SseDecode for crate::api::ToastCode {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::ToastCode::QueueEnd,
+            1 => crate::api::ToastCode::LoginProfileFetchFailed,
+            2 => crate::api::ToastCode::CredentialStoreUnavailable,
+            3 => crate::api::ToastCode::SessionRestoreFailed,
+            4 => crate::api::ToastCode::AutoAdvanceFailed,
+            5 => crate::api::ToastCode::ConsecutiveErrorsStopped,
+            6 => crate::api::ToastCode::TrackSkippedOnError,
+            7 => crate::api::ToastCode::SkipFailed,
+            8 => crate::api::ToastCode::PlaybackFailed,
+            9 => crate::api::ToastCode::Custom,
+            _ => unreachable!("Invalid variant for ToastCode: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::ToastEvent {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_level = <crate::api::ToastLevel>::sse_decode(deserializer);
+        let mut var_code = <crate::api::ToastCode>::sse_decode(deserializer);
         let mut var_message = <String>::sse_decode(deserializer);
+        let mut var_detail = <Option<String>>::sse_decode(deserializer);
+        let mut var_count = <Option<u32>>::sse_decode(deserializer);
         return crate::api::ToastEvent {
             level: var_level,
+            code: var_code,
             message: var_message,
+            detail: var_detail,
+            count: var_count,
         };
     }
 }
@@ -2477,11 +2517,43 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::QueueSnapshot>>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::ToastCode> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self.0 {
+            crate::api::ToastCode::QueueEnd => 0.into_dart(),
+            crate::api::ToastCode::LoginProfileFetchFailed => 1.into_dart(),
+            crate::api::ToastCode::CredentialStoreUnavailable => 2.into_dart(),
+            crate::api::ToastCode::SessionRestoreFailed => 3.into_dart(),
+            crate::api::ToastCode::AutoAdvanceFailed => 4.into_dart(),
+            crate::api::ToastCode::ConsecutiveErrorsStopped => 5.into_dart(),
+            crate::api::ToastCode::TrackSkippedOnError => 6.into_dart(),
+            crate::api::ToastCode::SkipFailed => 7.into_dart(),
+            crate::api::ToastCode::PlaybackFailed => 8.into_dart(),
+            crate::api::ToastCode::Custom => 9.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<crate::api::ToastCode>
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::ToastCode>>
+    for crate::api::ToastCode
+{
+    fn into_into_dart(self) -> FrbWrapper<crate::api::ToastCode> {
+        self.into()
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::ToastEvent> {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.0.level.into_into_dart().into_dart(),
+            self.0.code.into_into_dart().into_dart(),
             self.0.message.into_into_dart().into_dart(),
+            self.0.detail.into_into_dart().into_dart(),
+            self.0.count.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2853,6 +2925,16 @@ impl SseEncode for Option<crate::api::LyricsDocument> {
     }
 }
 
+impl SseEncode for Option<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <u32>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<u64> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2998,11 +3080,38 @@ impl SseEncode for crate::api::QueueSnapshot {
     }
 }
 
+impl SseEncode for crate::api::ToastCode {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::ToastCode::QueueEnd => 0,
+                crate::api::ToastCode::LoginProfileFetchFailed => 1,
+                crate::api::ToastCode::CredentialStoreUnavailable => 2,
+                crate::api::ToastCode::SessionRestoreFailed => 3,
+                crate::api::ToastCode::AutoAdvanceFailed => 4,
+                crate::api::ToastCode::ConsecutiveErrorsStopped => 5,
+                crate::api::ToastCode::TrackSkippedOnError => 6,
+                crate::api::ToastCode::SkipFailed => 7,
+                crate::api::ToastCode::PlaybackFailed => 8,
+                crate::api::ToastCode::Custom => 9,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::ToastEvent {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::ToastLevel>::sse_encode(self.level, serializer);
+        <crate::api::ToastCode>::sse_encode(self.code, serializer);
         <String>::sse_encode(self.message, serializer);
+        <Option<String>>::sse_encode(self.detail, serializer);
+        <Option<u32>>::sse_encode(self.count, serializer);
     }
 }
 

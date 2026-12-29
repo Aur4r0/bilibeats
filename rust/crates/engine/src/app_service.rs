@@ -45,11 +45,30 @@ pub enum ToastLevel {
     Error,
 }
 
+/// Stable machine-readable identifier for user-facing toast notifications.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToastCode {
+    QueueEnd,
+    LoginProfileFetchFailed,
+    CredentialStoreUnavailable,
+    SessionRestoreFailed,
+    AutoAdvanceFailed,
+    ConsecutiveErrorsStopped,
+    TrackSkippedOnError,
+    SkipFailed,
+    PlaybackFailed,
+    Custom,
+}
+
 /// Redacted user-facing notification emitted by [`AppService`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToastEvent {
     pub level: ToastLevel,
+    pub code: ToastCode,
     pub message: String,
+    pub detail: Option<String>,
+    pub count: Option<u32>,
 }
 
 /// Persistent user preferences exposed across the bridge boundary.
@@ -222,11 +241,20 @@ impl ServiceCore {
         let _ = self.queue_tx.send(inner.queue.snapshot(pos));
     }
 
-    fn emit_toast(&self, level: ToastLevel, message: impl Into<String>) {
-        let redacted = redact_sensitive(&message.into());
+    fn emit_toast(
+        &self,
+        level: ToastLevel,
+        code: ToastCode,
+        detail: Option<String>,
+        count: Option<u32>,
+    ) {
+        let redacted_detail = detail.map(|value| redact_sensitive(&value));
         let _ = self.toast_tx.send(ToastEvent {
             level,
-            message: redacted,
+            code,
+            message: String::new(),
+            detail: redacted_detail,
+            count,
         });
     }
 
@@ -516,7 +544,8 @@ impl AppService {
             inner.active_started_at = None;
             self.core.controller.stop_playback()?;
             self.core.emit_queue_locked(&inner);
-            self.core.emit_toast(ToastLevel::Info, "已到队列末尾");
+            self.core
+                .emit_toast(ToastLevel::Info, ToastCode::QueueEnd, None, None);
             return Ok(());
         };
         let track = inner.queue.items()[next_idx].clone();
@@ -607,8 +636,12 @@ impl AppService {
                 }
                 Err(err) => {
                     let redacted = redact_sensitive(&err.to_string());
-                    self.core
-                        .emit_toast(ToastLevel::Warning, format!("登录成功，但获取用户信息失败：{redacted}"));
+                    self.core.emit_toast(
+                        ToastLevel::Warning,
+                        ToastCode::LoginProfileFetchFailed,
+                        Some(redacted),
+                        None,
+                    );
                     let mut inner = self.core.inner.lock().unwrap();
                     inner.auth_status.logged_in = true;
                     let status = inner.auth_status.clone();
@@ -644,14 +677,22 @@ impl AppService {
                     inner.auth_status = degraded.clone();
                     let _ = self.core.auth_tx.send(degraded.clone());
                 }
-                self.core
-                    .emit_toast(ToastLevel::Warning, format!("凭据存储不可用：{redacted}"));
+                self.core.emit_toast(
+                    ToastLevel::Warning,
+                    ToastCode::CredentialStoreUnavailable,
+                    Some(redacted),
+                    None,
+                );
                 Ok(degraded)
             }
             Err(err) => {
                 let redacted = redact_sensitive(&err.to_string());
-                self.core
-                    .emit_toast(ToastLevel::Error, format!("恢复登录状态失败：{redacted}"));
+                self.core.emit_toast(
+                    ToastLevel::Error,
+                    ToastCode::SessionRestoreFailed,
+                    Some(redacted),
+                    None,
+                );
                 Err(err)
             }
         }
@@ -837,7 +878,9 @@ async fn run_outcome_watcher(
                                 inner.active_generation = None;
                                 core.emit_toast(
                                     ToastLevel::Error,
-                                    format!("自动切歌失败：{err}"),
+                                    ToastCode::AutoAdvanceFailed,
+                                    Some(err.to_string()),
+                                    None,
                                 );
                             }
                         } else {
@@ -859,7 +902,9 @@ async fn run_outcome_watcher(
                             inner.active_generation = None;
                             core.emit_toast(
                                 ToastLevel::Error,
-                                format!("连续 {MAX_CONSECUTIVE_ERRORS} 首播放失败，已停止自动切歌：{redacted}"),
+                                ToastCode::ConsecutiveErrorsStopped,
+                                Some(redacted),
+                                Some(MAX_CONSECUTIVE_ERRORS),
                             );
                             continue;
                         }
@@ -867,21 +912,27 @@ async fn run_outcome_watcher(
                         if let Some(next_idx) = inner.queue.manual_next_index() {
                             core.emit_toast(
                                 ToastLevel::Error,
-                                format!("播放失败，已跳过：{redacted}"),
+                                ToastCode::TrackSkippedOnError,
+                                Some(redacted),
+                                None,
                             );
                             let next_track = inner.queue.items()[next_idx].clone();
                             if let Err(err) = core.start_track_locked(&mut inner, next_track, next_idx, false) {
                                 inner.active_generation = None;
                                 core.emit_toast(
                                     ToastLevel::Error,
-                                    format!("跳过失败：{err}"),
+                                    ToastCode::SkipFailed,
+                                    Some(err.to_string()),
+                                    None,
                                 );
                             }
                         } else {
                             inner.active_generation = None;
                             core.emit_toast(
                                 ToastLevel::Error,
-                                format!("播放失败：{redacted}"),
+                                ToastCode::PlaybackFailed,
+                                Some(redacted),
+                                None,
                             );
                         }
                     }

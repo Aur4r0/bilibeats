@@ -143,18 +143,6 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
     }
   }
 
-  AppPreferences _currentOrDefaultPrefs() {
-    return ref.read(appPreferencesProvider).value ??
-        const AppPreferences(
-          themeMode: 'system',
-          locale: 'zh',
-          motionMode: 'immersive',
-          audioQuality: AudioQuality.high,
-          volume: 0.8,
-          playMode: PlayMode.sequential,
-        );
-  }
-
   void _reportError(Object error) {
     if (!mounted) {
       return;
@@ -166,43 +154,29 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
   }
 
   void _toggleThemeMode() {
-    final current = _currentOrDefaultPrefs();
+    if (ref.read(appPreferencesProvider).value == null) {
+      return;
+    }
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final nextMode = isDark ? 'light' : 'dark';
     unawaited(
       ref
           .read(appPreferencesProvider.notifier)
-          .updatePreferences(
-            AppPreferences(
-              themeMode: nextMode,
-              locale: current.locale,
-              motionMode: current.motionMode,
-              audioQuality: current.audioQuality,
-              volume: current.volume,
-              playMode: current.playMode,
-            ),
-          )
+          .patchPreferences(themeMode: nextMode)
           .then<void>((_) {}, onError: _reportError),
     );
   }
 
   void _toggleLocale() {
-    final current = _currentOrDefaultPrefs();
+    if (ref.read(appPreferencesProvider).value == null) {
+      return;
+    }
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final nextLocale = isZh ? 'en' : 'zh';
     unawaited(
       ref
           .read(appPreferencesProvider.notifier)
-          .updatePreferences(
-            AppPreferences(
-              themeMode: current.themeMode,
-              locale: nextLocale,
-              motionMode: current.motionMode,
-              audioQuality: current.audioQuality,
-              volume: current.volume,
-              playMode: current.playMode,
-            ),
-          )
+          .patchPreferences(locale: nextLocale)
           .then<void>((_) {}, onError: _reportError),
     );
   }
@@ -263,6 +237,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
     final tokens = BiliBeatsTokens.of(context);
     final l10n = AppLocalizations.of(context);
     final auth = ref.watch(authStatusProvider).value;
+    final prefsLoaded = ref.watch(appPreferencesProvider).value != null;
 
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
@@ -309,8 +284,12 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                                     tokens: tokens,
                                     l10n: l10n,
                                     onSearchSubmit: _submitSearch,
-                                    onToggleTheme: _toggleThemeMode,
-                                    onToggleLocale: _toggleLocale,
+                                    onToggleTheme: prefsLoaded
+                                        ? _toggleThemeMode
+                                        : null,
+                                    onToggleLocale: prefsLoaded
+                                        ? _toggleLocale
+                                        : null,
                                   ),
                                   Expanded(
                                     child: ClipRect(
@@ -456,7 +435,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                                     )
                                   : _ToastBanner(
                                       key: ValueKey<String>(
-                                        'toast_${_activeToast!.level.name}_${_activeToast!.message}',
+                                        'toast_${_activeToast!.level.name}_${_activeToast!.code.name}_${_activeToast!.count ?? ''}_${_activeToast!.detail ?? ''}_${_activeToast!.message}',
                                       ),
                                       event: _activeToast!,
                                       tokens: tokens,
@@ -742,8 +721,8 @@ class _TopBar extends StatelessWidget {
   final BiliBeatsTokens tokens;
   final AppLocalizations l10n;
   final ValueChanged<String> onSearchSubmit;
-  final VoidCallback onToggleTheme;
-  final VoidCallback onToggleLocale;
+  final VoidCallback? onToggleTheme;
+  final VoidCallback? onToggleLocale;
 
   @override
   Widget build(BuildContext context) {
@@ -996,11 +975,24 @@ class _ToastBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (Color bg, IconData icon) = switch (event.level) {
-      ToastLevel.info => (tokens.toastInfo, Icons.info_outline_rounded),
-      ToastLevel.warning => (tokens.toastWarning, Icons.warning_amber_rounded),
-      ToastLevel.error => (tokens.toastError, Icons.error_outline_rounded),
+    final (Color bg, Color fg, IconData icon) = switch (event.level) {
+      ToastLevel.info => (
+        tokens.toastInfo,
+        tokens.toastInfoForeground,
+        Icons.info_outline_rounded,
+      ),
+      ToastLevel.warning => (
+        tokens.toastWarning,
+        tokens.toastWarningForeground,
+        Icons.warning_amber_rounded,
+      ),
+      ToastLevel.error => (
+        tokens.toastError,
+        tokens.toastErrorForeground,
+        Icons.error_outline_rounded,
+      ),
     };
+    final displayMessage = formatToastMessage(l10n, event);
 
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 360),
@@ -1019,17 +1011,17 @@ class _ToastBanner extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(icon, size: 18, color: Colors.white),
+              Icon(icon, size: 18, color: fg),
               SizedBox(width: tokens.spaceSm),
               Flexible(
                 child: Text(
-                  event.message,
+                  displayMessage,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
-                    color: Colors.white,
+                    color: fg,
                   ),
                 ),
               ),
@@ -1044,7 +1036,7 @@ class _ToastBanner extends StatelessWidget {
                   height: 28,
                 ),
                 padding: EdgeInsets.zero,
-                style: IconButton.styleFrom(foregroundColor: Colors.white70),
+                style: IconButton.styleFrom(foregroundColor: fg),
                 icon: const Icon(Icons.close_rounded),
               ),
             ],

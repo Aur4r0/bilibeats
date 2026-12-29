@@ -27,7 +27,13 @@ class LocalToastNotifier extends Notifier<LocalToastMessage?> {
   }
 
   void showError(String message) {
-    show(ToastEvent(level: ToastLevel.error, message: message));
+    show(
+      ToastEvent(
+        level: ToastLevel.error,
+        code: ToastCode.custom,
+        message: message,
+      ),
+    );
   }
 
   void clear() {
@@ -39,6 +45,32 @@ final localToastProvider =
     NotifierProvider<LocalToastNotifier, LocalToastMessage?>(
       LocalToastNotifier.new,
     );
+
+/// Formats a structured [ToastEvent] using [AppLocalizations].
+String formatToastMessage(AppLocalizations l10n, ToastEvent event) {
+  final detail = event.detail?.trim();
+  final resolvedDetail = (detail != null && detail.isNotEmpty)
+      ? detail
+      : l10n.errorGeneric;
+  return switch (event.code) {
+    ToastCode.queueEnd => l10n.toastQueueEnd,
+    ToastCode.loginProfileFetchFailed =>
+      l10n.toastLoginProfileFetchFailed(resolvedDetail),
+    ToastCode.credentialStoreUnavailable =>
+      l10n.toastCredentialStoreUnavailable(resolvedDetail),
+    ToastCode.sessionRestoreFailed =>
+      l10n.toastSessionRestoreFailed(resolvedDetail),
+    ToastCode.autoAdvanceFailed =>
+      l10n.toastAutoAdvanceFailed(resolvedDetail),
+    ToastCode.consecutiveErrorsStopped =>
+      l10n.toastConsecutiveErrorsStopped(event.count ?? 0, resolvedDetail),
+    ToastCode.trackSkippedOnError =>
+      l10n.toastTrackSkippedOnError(resolvedDetail),
+    ToastCode.skipFailed => l10n.toastSkipFailed(resolvedDetail),
+    ToastCode.playbackFailed => l10n.toastPlaybackFailed(resolvedDetail),
+    ToastCode.custom => event.message,
+  };
+}
 
 /// Formats a command failure using localized [AppLocalizations] strings.
 String formatCommandError(AppLocalizations l10n, Object error) {

@@ -67,7 +67,6 @@ class _PrefsPatch {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _isLoggingOut = false;
   AppPreferences? _optimisticPrefs;
-  Future<void> _updateQueue = Future<void>.value();
   int _inFlightUpdates = 0;
 
   void _reportError(Object error) {
@@ -89,20 +88,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     setState(() {
       _optimisticPrefs = patch.applyTo(base);
     });
-    _updateQueue = _updateQueue.then((_) => _commitPrefsPatch(patch));
+    unawaited(_commitPrefsPatch(patch));
   }
 
   Future<void> _commitPrefsPatch(_PrefsPatch patch) async {
     try {
-      if (!mounted) {
-        return;
-      }
-      final current = ref.read(appPreferencesProvider).value;
-      if (current == null) {
-        return;
-      }
-      final next = patch.applyTo(current);
-      await ref.read(appPreferencesProvider.notifier).updatePreferences(next);
+      await ref
+          .read(appPreferencesProvider.notifier)
+          .patchPreferences(
+            themeMode: patch.themeMode,
+            locale: patch.locale,
+            motionMode: patch.motionMode,
+            audioQuality: patch.audioQuality,
+          );
     } on Object catch (error) {
       _reportError(error);
     } finally {

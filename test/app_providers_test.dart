@@ -268,6 +268,7 @@ void main() {
     );
     const expectedToast = ToastEvent(
       level: ToastLevel.warning,
+      code: ToastCode.custom,
       message: 'Network retried',
     );
 
@@ -468,4 +469,104 @@ void main() {
       expect(uncaught, isEmpty);
     },
   );
+
+  test(
+    'AppPreferencesNotifier serializes mutations, preserves volume/playMode, and isolates failures',
+    () async {
+      final api = _FakeBridgeApi();
+      final container = ProviderContainer(
+        overrides: [
+          bridgeSessionProvider.overrideWith((ref) {
+            final session = BridgeSession(
+              api: api,
+              onInit: () async {},
+              onDispose: () {},
+            );
+            ref.onDispose(() {
+              unawaited(session.dispose());
+            });
+            return session;
+          }),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await Future<void>.delayed(Duration.zero);
+        await api.close();
+      });
+
+      await container.read(appPreferencesProvider.future);
+      final notifier = container.read(appPreferencesProvider.notifier);
+
+      await notifier.setVolume(0.32);
+      await notifier.setPlayMode(PlayMode.shuffle);
+      final patched = await notifier.patchPreferences(
+        themeMode: 'dark',
+        locale: 'en',
+      );
+
+      expect(patched, isNotNull);
+      expect(patched!.themeMode, 'dark');
+      expect(patched.locale, 'en');
+      expect(patched.volume, closeTo(0.32, 0.001));
+      expect(patched.playMode, PlayMode.shuffle);
+      expect(api.prefs.volume, closeTo(0.32, 0.001));
+      expect(api.prefs.playMode, PlayMode.shuffle);
+
+      // Simulate a failing queued update followed by a valid patch.
+      final failingApi = _FailingPrefsBridgeApi(initial: api.prefs);
+      final failContainer = ProviderContainer(
+        overrides: [
+          bridgeSessionProvider.overrideWith((ref) {
+            final session = BridgeSession(
+              api: failingApi,
+              onInit: () async {},
+              onDispose: () {},
+            );
+            ref.onDispose(() {
+              unawaited(session.dispose());
+            });
+            return session;
+          }),
+        ],
+      );
+      addTearDown(() async {
+        failContainer.dispose();
+        await Future<void>.delayed(Duration.zero);
+        await failingApi.close();
+      });
+
+      await failContainer.read(appPreferencesProvider.future);
+      final failNotifier = failContainer.read(appPreferencesProvider.notifier);
+      failingApi.failNextUpdate = true;
+
+      final f1 = failNotifier.patchPreferences(themeMode: 'light');
+      final f2 = failNotifier.patchPreferences(motionMode: 'reduced');
+      await expectLater(f1, throwsA(isA<BridgeError>()));
+      final second = await f2;
+      expect(second!.themeMode, 'dark');
+      expect(second.motionMode, 'reduced');
+      expect(second.volume, closeTo(0.32, 0.001));
+      expect(second.playMode, PlayMode.shuffle);
+    },
+  );
+}
+
+class _FailingPrefsBridgeApi extends _FakeBridgeApi {
+  _FailingPrefsBridgeApi({required AppPreferences initial}) {
+    prefs = initial;
+  }
+
+  bool failNextUpdate = false;
+
+  @override
+  Future<AppPreferences> crateApiUpdatePreferences({
+    required AppPreferences prefs,
+  }) async {
+    if (failNextUpdate) {
+      failNextUpdate = false;
+      throw const BridgeError(code: 'CFG', message: 'disk full');
+    }
+    return super.crateApiUpdatePreferences(prefs: prefs);
+  }
 }

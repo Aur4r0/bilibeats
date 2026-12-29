@@ -501,14 +501,41 @@ class QueueSnapshot {
           playMode == other.playMode;
 }
 
+enum ToastCode {
+  queueEnd,
+  loginProfileFetchFailed,
+  credentialStoreUnavailable,
+  sessionRestoreFailed,
+  autoAdvanceFailed,
+  consecutiveErrorsStopped,
+  trackSkippedOnError,
+  skipFailed,
+  playbackFailed,
+  custom,
+}
+
 class ToastEvent {
   final ToastLevel level;
+  final ToastCode code;
   final String message;
+  final String? detail;
+  final int? count;
 
-  const ToastEvent({required this.level, required this.message});
+  const ToastEvent({
+    required this.level,
+    required this.code,
+    required this.message,
+    this.detail,
+    this.count,
+  });
 
   @override
-  int get hashCode => level.hashCode ^ message.hashCode;
+  int get hashCode =>
+      level.hashCode ^
+      code.hashCode ^
+      message.hashCode ^
+      detail.hashCode ^
+      count.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -516,7 +543,10 @@ class ToastEvent {
       other is ToastEvent &&
           runtimeType == other.runtimeType &&
           level == other.level &&
-          message == other.message;
+          code == other.code &&
+          message == other.message &&
+          detail == other.detail &&
+          count == other.count;
 }
 
 enum ToastLevel { info, warning, error }

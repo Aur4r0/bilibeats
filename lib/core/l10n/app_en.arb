@@ -131,6 +131,15 @@
   "lyricsInstrumentalHint": "Instrumental or no synced lyrics available",
 
   "toastDismiss": "Dismiss notification",
+  "toastQueueEnd": "Reached the end of the queue",
+  "toastLoginProfileFetchFailed": "Signed in, but failed to load profile: {detail}",
+  "toastCredentialStoreUnavailable": "Credential storage unavailable: {detail}",
+  "toastSessionRestoreFailed": "Failed to restore session: {detail}",
+  "toastAutoAdvanceFailed": "Failed to advance to next track: {detail}",
+  "toastConsecutiveErrorsStopped": "Stopped auto-advance after {count} consecutive failures: {detail}",
+  "toastTrackSkippedOnError": "Playback failed; skipped track: {detail}",
+  "toastSkipFailed": "Failed to skip track: {detail}",
+  "toastPlaybackFailed": "Playback failed: {detail}",
   "errorGeneric": "Action failed. Please try again",
   "errorWithDetail": "Action failed: {message}"
 }

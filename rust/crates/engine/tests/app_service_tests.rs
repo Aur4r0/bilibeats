@@ -15,7 +15,7 @@ use bilibeats_core::models::{
 use bilibeats_core::storage::LibraryStore;
 use bilibeats_engine::app_service::{
     AppPreferences, AppService, AppServiceComponents, AuthProvider, CatalogProvider,
-    LyricsProvider, ToastLevel,
+    LyricsProvider, ToastCode, ToastLevel,
 };
 use bilibeats_engine::controller::{
     DecoderLaunchResult, DecoderLauncher, ResolvedTrackSource, TrackResolver,
@@ -605,9 +605,23 @@ async fn app_service_caps_consecutive_error_skips_at_five_and_redacts_toasts() {
     assert!(!toasts.is_empty(), "expected error toast events");
     for toast in &toasts {
         assert_eq!(toast.level, ToastLevel::Error);
-        assert!(!toast.message.contains("secret_sess_"));
-        assert!(!toast.message.contains("qr_secret_"));
+        assert!(
+            matches!(
+                toast.code,
+                ToastCode::TrackSkippedOnError | ToastCode::ConsecutiveErrorsStopped
+            ),
+            "unexpected toast code: {:?}",
+            toast.code
+        );
+        assert!(toast.message.is_empty());
+        let detail = toast.detail.as_deref().unwrap_or_default();
+        assert!(!detail.contains("secret_sess_"));
+        assert!(!detail.contains("qr_secret_"));
+        assert!(detail.contains("<redacted>"));
     }
+    let stopped = toasts.last().expect("expected final stopped toast");
+    assert_eq!(stopped.code, ToastCode::ConsecutiveErrorsStopped);
+    assert_eq!(stopped.count, Some(5));
 }
 
 #[tokio::test]

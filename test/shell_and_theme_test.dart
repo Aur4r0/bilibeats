@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show ImmutableBuffer;
 
 import 'package:bilibeats/app/app.dart';
@@ -10,6 +11,7 @@ import 'package:bilibeats/core/bridge/frb_generated.dart';
 import 'package:bilibeats/core/design_system/tokens.dart';
 import 'package:bilibeats/core/l10n/generated/app_localizations.dart';
 import 'package:bilibeats/core/theme/app_theme.dart';
+import 'package:bilibeats/features/settings/settings_page.dart';
 import 'package:bilibeats/shared/widgets/artwork_image.dart';
 import 'package:bilibeats/shared/widgets/player_bar.dart';
 import 'package:bilibeats/shared/widgets/queue_drawer.dart';
@@ -91,6 +93,7 @@ class _FakeBridgeApi implements RustLibApi {
   final List<int> removedQueueIndices = [];
   final List<double> volumeCalls = [];
   final List<BigInt> seekCalls = [];
+  final List<AppPreferences> updatedPrefs = [];
   int prevCalls = 0;
   int nextCalls = 0;
   int togglePauseCalls = 0;
@@ -98,6 +101,7 @@ class _FakeBridgeApi implements RustLibApi {
   Object? setVolumeError;
   Object? clearQueueError;
   Completer<void>? setVolumeCompleter;
+  Completer<AppPreferences>? prefsCompleter;
   AppPreferences prefs = const AppPreferences(
     themeMode: 'light',
     locale: 'zh',
@@ -253,13 +257,20 @@ class _FakeBridgeApi implements RustLibApi {
   Future<LyricsDocument?> crateApiCurrentLyrics() async => null;
 
   @override
-  Future<AppPreferences> crateApiPreferences() async => prefs;
+  Future<AppPreferences> crateApiPreferences() async {
+    final completer = prefsCompleter;
+    if (completer != null) {
+      return completer.future;
+    }
+    return prefs;
+  }
 
   @override
   Future<AppPreferences> crateApiUpdatePreferences({
     required AppPreferences prefs,
   }) async {
     this.prefs = prefs;
+    updatedPrefs.add(prefs);
     return prefs;
   }
 
@@ -337,6 +348,47 @@ void main() {
       expect(lt.copyWith(accent: Colors.blue).accent, Colors.blue);
       final mid = lt.lerp(dt, 0.5);
       expect(mid.bgCanvas, Color.lerp(lt.bgCanvas, dt.bgCanvas, 0.5));
+    });
+
+    test('all toast variants meet WCAG AA 4.5:1 contrast in light and dark', () {
+      double linearize(double channel) {
+        return channel <= 0.04045
+            ? channel / 12.92
+            : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
+      }
+
+      double luminance(Color c) {
+        return 0.2126 * linearize(c.r) +
+            0.7152 * linearize(c.g) +
+            0.0722 * linearize(c.b);
+      }
+
+      double contrastRatio(Color fg, Color bg) {
+        final l1 = math.max(luminance(fg), luminance(bg));
+        final l2 = math.min(luminance(fg), luminance(bg));
+        return (l1 + 0.05) / (l2 + 0.05);
+      }
+
+      for (final (name, tokens) in const [
+        ('light', BiliBeatsTokens.light),
+        ('dark', BiliBeatsTokens.dark),
+      ]) {
+        expect(
+          contrastRatio(tokens.toastInfoForeground, tokens.toastInfo),
+          greaterThanOrEqualTo(4.5),
+          reason: '$name toastInfo contrast must be >= 4.5:1',
+        );
+        expect(
+          contrastRatio(tokens.toastWarningForeground, tokens.toastWarning),
+          greaterThanOrEqualTo(4.5),
+          reason: '$name toastWarning contrast must be >= 4.5:1',
+        );
+        expect(
+          contrastRatio(tokens.toastErrorForeground, tokens.toastError),
+          greaterThanOrEqualTo(4.5),
+          reason: '$name toastError contrast must be >= 4.5:1',
+        );
+      }
     });
   });
 
@@ -836,7 +888,11 @@ void main() {
       await tester.pumpAndSettle();
 
       api.toastsController.add(
-        const ToastEvent(level: ToastLevel.warning, message: 'Reconnecting...'),
+        const ToastEvent(
+          level: ToastLevel.warning,
+          code: ToastCode.custom,
+          message: 'Reconnecting...',
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
@@ -847,7 +903,11 @@ void main() {
       expect(find.text('Reconnecting...'), findsNothing);
 
       api.toastsController.add(
-        const ToastEvent(level: ToastLevel.error, message: 'Stream failed'),
+        const ToastEvent(
+          level: ToastLevel.error,
+          code: ToastCode.custom,
+          message: 'Stream failed',
+        ),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
@@ -860,6 +920,279 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     });
+
+    testWidgets(
+      'localizes backend ToastCode events in English and Simplified Chinese',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final api = _FakeBridgeApi()
+          ..prefs = const AppPreferences(
+            themeMode: 'dark',
+            locale: 'en',
+            motionMode: 'immersive',
+            audioQuality: AudioQuality.high,
+            volume: 0.8,
+            playMode: PlayMode.sequential,
+          );
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapApp(api: api, child: const BiliBeatsApp()),
+        );
+        await tester.pumpAndSettle();
+
+        final l10nEn = await AppLocalizations.delegate.load(const Locale('en'));
+        final l10nZh = await AppLocalizations.delegate.load(const Locale('zh'));
+
+        final cases = <(ToastEvent, String Function(AppLocalizations))>[
+          (
+            const ToastEvent(
+              level: ToastLevel.info,
+              code: ToastCode.queueEnd,
+              message: '',
+            ),
+            (l) => l.toastQueueEnd,
+          ),
+          (
+            const ToastEvent(
+              level: ToastLevel.warning,
+              code: ToastCode.loginProfileFetchFailed,
+              message: '',
+              detail: 'timeout',
+            ),
+            (l) => l.toastLoginProfileFetchFailed('timeout'),
+          ),
+          (
+            const ToastEvent(
+              level: ToastLevel.warning,
+              code: ToastCode.credentialStoreUnavailable,
+              message: '',
+              detail: 'keyring locked',
+            ),
+            (l) => l.toastCredentialStoreUnavailable('keyring locked'),
+          ),
+          (
+            const ToastEvent(
+              level: ToastLevel.error,
+              code: ToastCode.sessionRestoreFailed,
+              message: '',
+              detail: 'network down',
+            ),
+            (l) => l.toastSessionRestoreFailed('network down'),
+          ),
+          (
+            const ToastEvent(
+              level: ToastLevel.error,
+              code: ToastCode.autoAdvanceFailed,
+              message: '',
+              detail: 'decode error',
+            ),
+            (l) => l.toastAutoAdvanceFailed('decode error'),
+          ),
+          (
+            const ToastEvent(
+              level: ToastLevel.error,
+              code: ToastCode.consecutiveErrorsStopped,
+              message: '',
+              detail: 'http 503',
+              count: 5,
+            ),
+            (l) => l.toastConsecutiveErrorsStopped(5, 'http 503'),
+          ),
+          (
+            const ToastEvent(
+              level: ToastLevel.error,
+              code: ToastCode.trackSkippedOnError,
+              message: '',
+              detail: 'not found',
+            ),
+            (l) => l.toastTrackSkippedOnError('not found'),
+          ),
+          (
+            const ToastEvent(
+              level: ToastLevel.error,
+              code: ToastCode.skipFailed,
+              message: '',
+              detail: 'busy',
+            ),
+            (l) => l.toastSkipFailed('busy'),
+          ),
+          (
+            const ToastEvent(
+              level: ToastLevel.error,
+              code: ToastCode.playbackFailed,
+              message: '',
+              detail: 'sink lost',
+            ),
+            (l) => l.toastPlaybackFailed('sink lost'),
+          ),
+        ];
+
+        for (final (event, expectedBuilder) in cases) {
+          api.toastsController.add(event);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(find.text(expectedBuilder(l10nEn)), findsOneWidget);
+        }
+
+        // Switch locale to zh and confirm backend toasts render in Chinese.
+        await tester.tap(find.byKey(BiliBeatsShell.localeToggleKey));
+        await tester.pumpAndSettle();
+
+        for (final (event, expectedBuilder) in cases) {
+          api.toastsController.add(event);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(find.text(expectedBuilder(l10nZh)), findsOneWidget);
+        }
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'preserves PlayerBar volume and playMode across top-bar toggles and SettingsPage changes',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final api = _FakeBridgeApi()
+          ..prefs = const AppPreferences(
+            themeMode: 'light',
+            locale: 'en',
+            motionMode: 'immersive',
+            audioQuality: AudioQuality.high,
+            volume: 0.75,
+            playMode: PlayMode.sequential,
+          );
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapApp(api: api, child: const BiliBeatsApp()),
+        );
+        await tester.pumpAndSettle();
+
+        // Adjust volume & playMode via PlayerBar.
+        tester
+            .widget<Slider>(find.byKey(PlayerBar.volumeSliderKey))
+            .onChanged!(0.33);
+        await tester.tap(find.byKey(PlayerBar.playModeButtonKey));
+        await tester.pumpAndSettle();
+
+        expect(api.volumeCalls.last, closeTo(0.33, 0.001));
+        expect(api.playModes.last, PlayMode.loopAll);
+
+        // Toggle theme and locale from the top bar.
+        await tester.tap(find.byKey(BiliBeatsShell.themeToggleKey));
+        await tester.tap(find.byKey(BiliBeatsShell.localeToggleKey));
+        await tester.pumpAndSettle();
+
+        // Navigate to SettingsPage and update quality and motion.
+        await tester.tap(
+          find.byKey(BiliBeatsShell.navItemKey(AppSection.settings)),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(SettingsPage.qualityOptionKey(AudioQuality.hiRes)),
+        );
+        await tester.tap(find.byKey(SettingsPage.motionOptionKey('reduced')));
+        await tester.pumpAndSettle();
+
+        expect(api.updatedPrefs.length, 4);
+        for (final saved in api.updatedPrefs) {
+          expect(saved.volume, closeTo(0.33, 0.001));
+          expect(saved.playMode, PlayMode.loopAll);
+        }
+        expect(api.prefs.themeMode, 'dark');
+        expect(api.prefs.locale, 'zh');
+        expect(api.prefs.audioQuality, AudioQuality.hiRes);
+        expect(api.prefs.motionMode, 'reduced');
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'ignores and disables top-bar theme and locale toggles while preferences are still loading',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final completer = Completer<AppPreferences>();
+        final api = _FakeBridgeApi()..prefsCompleter = completer;
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapApp(api: api, child: const BiliBeatsApp()),
+        );
+        await tester.pump();
+
+        expect(
+          tester
+              .widget<IconButton>(find.byKey(BiliBeatsShell.themeToggleKey))
+              .onPressed,
+          isNull,
+        );
+        expect(
+          tester
+              .widget<OutlinedButton>(
+                find.byKey(BiliBeatsShell.localeToggleKey),
+              )
+              .onPressed,
+          isNull,
+        );
+
+        await tester.tap(
+          find.byKey(BiliBeatsShell.themeToggleKey),
+          warnIfMissed: false,
+        );
+        await tester.tap(
+          find.byKey(BiliBeatsShell.localeToggleKey),
+          warnIfMissed: false,
+        );
+        await tester.pump();
+        expect(api.updatedPrefs, isEmpty);
+
+        completer.complete(
+          const AppPreferences(
+            themeMode: 'dark',
+            locale: 'en',
+            motionMode: 'reduced',
+            audioQuality: AudioQuality.hiRes,
+            volume: 0.42,
+            playMode: PlayMode.shuffle,
+          ),
+        );
+        api.prefsCompleter = null;
+        await tester.pumpAndSettle();
+
+        expect(
+          tester
+              .widget<IconButton>(find.byKey(BiliBeatsShell.themeToggleKey))
+              .onPressed,
+          isNotNull,
+        );
+        expect(
+          tester
+              .widget<OutlinedButton>(
+                find.byKey(BiliBeatsShell.localeToggleKey),
+              )
+              .onPressed,
+          isNotNull,
+        );
+
+        await tester.tap(find.byKey(BiliBeatsShell.themeToggleKey));
+        await tester.pumpAndSettle();
+        expect(api.updatedPrefs.length, 1);
+        expect(api.updatedPrefs.single.themeMode, 'light');
+        expect(api.updatedPrefs.single.locale, 'en');
+        expect(api.updatedPrefs.single.motionMode, 'reduced');
+        expect(api.updatedPrefs.single.audioQuality, AudioQuality.hiRes);
+        expect(api.updatedPrefs.single.volume, closeTo(0.42, 0.001));
+        expect(api.updatedPrefs.single.playMode, PlayMode.shuffle);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
 
     testWidgets(
       'resets seek drag state on track change and ignores stale onChangeEnd',
@@ -1072,7 +1405,7 @@ void main() {
           closeTo(0.2, 0.001),
         );
 
-        // While a local write is in flight, stale external updates are ignored.
+        // While a local write is in flight, a queued external update waits until completion.
         final completer = Completer<void>();
         api.setVolumeCompleter = completer;
         tester
@@ -1084,7 +1417,7 @@ void main() {
           closeTo(0.45, 0.001),
         );
 
-        await container
+        final queuedExternalWrite = container
             .read(appPreferencesProvider.notifier)
             .updatePreferences(
               const AppPreferences(
@@ -1104,7 +1437,12 @@ void main() {
 
         completer.complete();
         api.setVolumeCompleter = null;
+        await queuedExternalWrite;
         await tester.pumpAndSettle();
+        expect(
+          tester.widget<Slider>(find.byKey(PlayerBar.volumeSliderKey)).value,
+          closeTo(0.9, 0.001),
+        );
 
         // After completion, external updates apply again.
         await container

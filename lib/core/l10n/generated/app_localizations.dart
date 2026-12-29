@@ -827,6 +827,60 @@ abstract class AppLocalizations {
   /// **'关闭提示'**
   String get toastDismiss;
 
+  /// No description provided for @toastQueueEnd.
+  ///
+  /// In zh, this message translates to:
+  /// **'已到队列末尾'**
+  String get toastQueueEnd;
+
+  /// No description provided for @toastLoginProfileFetchFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录成功，但获取用户信息失败：{detail}'**
+  String toastLoginProfileFetchFailed(String detail);
+
+  /// No description provided for @toastCredentialStoreUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'凭据存储不可用：{detail}'**
+  String toastCredentialStoreUnavailable(String detail);
+
+  /// No description provided for @toastSessionRestoreFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复登录状态失败：{detail}'**
+  String toastSessionRestoreFailed(String detail);
+
+  /// No description provided for @toastAutoAdvanceFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动切歌失败：{detail}'**
+  String toastAutoAdvanceFailed(String detail);
+
+  /// No description provided for @toastConsecutiveErrorsStopped.
+  ///
+  /// In zh, this message translates to:
+  /// **'连续 {count} 首播放失败，已停止自动切歌：{detail}'**
+  String toastConsecutiveErrorsStopped(int count, String detail);
+
+  /// No description provided for @toastTrackSkippedOnError.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放失败，已跳过：{detail}'**
+  String toastTrackSkippedOnError(String detail);
+
+  /// No description provided for @toastSkipFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'跳过失败：{detail}'**
+  String toastSkipFailed(String detail);
+
+  /// No description provided for @toastPlaybackFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放失败：{detail}'**
+  String toastPlaybackFailed(String detail);
+
   /// No description provided for @errorGeneric.
   ///
   /// In zh, this message translates to:

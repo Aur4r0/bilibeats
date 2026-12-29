@@ -66,8 +66,11 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     required this.playerBarFill,
     required this.drawerFill,
     required this.toastInfo,
+    required this.toastInfoForeground,
     required this.toastWarning,
+    required this.toastWarningForeground,
     required this.toastError,
+    required this.toastErrorForeground,
     required this.shadowColor,
     this.spaceXs = BiliBeatsSpacing.xs,
     this.spaceSm = BiliBeatsSpacing.sm,
@@ -100,8 +103,11 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
   final Color playerBarFill;
   final Color drawerFill;
   final Color toastInfo;
+  final Color toastInfoForeground;
   final Color toastWarning;
+  final Color toastWarningForeground;
   final Color toastError;
+  final Color toastErrorForeground;
   final Color shadowColor;
 
   final double spaceXs;
@@ -137,8 +143,11 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     playerBarFill: Color(0xDDFBFBFD),
     drawerFill: Color(0xF5FFFFFF),
     toastInfo: Color(0xFF1D1D1F),
-    toastWarning: Color(0xFFD97706),
+    toastInfoForeground: Color(0xFFFFFFFF),
+    toastWarning: Color(0xFFB45309),
+    toastWarningForeground: Color(0xFFFFFFFF),
     toastError: Color(0xFFDC2626),
+    toastErrorForeground: Color(0xFFFFFFFF),
     shadowColor: Color(0x14000000),
   );
 
@@ -157,8 +166,11 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     playerBarFill: Color(0xDD16161B),
     drawerFill: Color(0xF519191F),
     toastInfo: Color(0xFF2C2C36),
+    toastInfoForeground: Color(0xFFFFFFFF),
     toastWarning: Color(0xFFF59E0B),
-    toastError: Color(0xFFFF453A),
+    toastWarningForeground: Color(0xFF1D1D1F),
+    toastError: Color(0xFFDC2626),
+    toastErrorForeground: Color(0xFFFFFFFF),
     shadowColor: Color(0x52000000),
   );
 
@@ -186,8 +198,11 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     Color? playerBarFill,
     Color? drawerFill,
     Color? toastInfo,
+    Color? toastInfoForeground,
     Color? toastWarning,
+    Color? toastWarningForeground,
     Color? toastError,
+    Color? toastErrorForeground,
     Color? shadowColor,
     double? spaceXs,
     double? spaceSm,
@@ -220,8 +235,12 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
       playerBarFill: playerBarFill ?? this.playerBarFill,
       drawerFill: drawerFill ?? this.drawerFill,
       toastInfo: toastInfo ?? this.toastInfo,
+      toastInfoForeground: toastInfoForeground ?? this.toastInfoForeground,
       toastWarning: toastWarning ?? this.toastWarning,
+      toastWarningForeground:
+          toastWarningForeground ?? this.toastWarningForeground,
       toastError: toastError ?? this.toastError,
+      toastErrorForeground: toastErrorForeground ?? this.toastErrorForeground,
       shadowColor: shadowColor ?? this.shadowColor,
       spaceXs: spaceXs ?? this.spaceXs,
       spaceSm: spaceSm ?? this.spaceSm,
@@ -265,9 +284,22 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
           Color.lerp(playerBarFill, other.playerBarFill, t) ?? playerBarFill,
       drawerFill: Color.lerp(drawerFill, other.drawerFill, t) ?? drawerFill,
       toastInfo: Color.lerp(toastInfo, other.toastInfo, t) ?? toastInfo,
+      toastInfoForeground:
+          Color.lerp(toastInfoForeground, other.toastInfoForeground, t) ??
+          toastInfoForeground,
       toastWarning:
           Color.lerp(toastWarning, other.toastWarning, t) ?? toastWarning,
+      toastWarningForeground:
+          Color.lerp(
+            toastWarningForeground,
+            other.toastWarningForeground,
+            t,
+          ) ??
+          toastWarningForeground,
       toastError: Color.lerp(toastError, other.toastError, t) ?? toastError,
+      toastErrorForeground:
+          Color.lerp(toastErrorForeground, other.toastErrorForeground, t) ??
+          toastErrorForeground,
       shadowColor: Color.lerp(shadowColor, other.shadowColor, t) ?? shadowColor,
       spaceXs: lerpDouble(spaceXs, other.spaceXs, t) ?? spaceXs,
       spaceSm: lerpDouble(spaceSm, other.spaceSm, t) ?? spaceSm,

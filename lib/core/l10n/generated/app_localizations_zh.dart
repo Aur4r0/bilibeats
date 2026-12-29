@@ -392,6 +392,49 @@ class AppLocalizationsZh extends AppLocalizations {
   String get toastDismiss => '关闭提示';
 
   @override
+  String get toastQueueEnd => '已到队列末尾';
+
+  @override
+  String toastLoginProfileFetchFailed(String detail) {
+    return '登录成功，但获取用户信息失败：$detail';
+  }
+
+  @override
+  String toastCredentialStoreUnavailable(String detail) {
+    return '凭据存储不可用：$detail';
+  }
+
+  @override
+  String toastSessionRestoreFailed(String detail) {
+    return '恢复登录状态失败：$detail';
+  }
+
+  @override
+  String toastAutoAdvanceFailed(String detail) {
+    return '自动切歌失败：$detail';
+  }
+
+  @override
+  String toastConsecutiveErrorsStopped(int count, String detail) {
+    return '连续 $count 首播放失败，已停止自动切歌：$detail';
+  }
+
+  @override
+  String toastTrackSkippedOnError(String detail) {
+    return '播放失败，已跳过：$detail';
+  }
+
+  @override
+  String toastSkipFailed(String detail) {
+    return '跳过失败：$detail';
+  }
+
+  @override
+  String toastPlaybackFailed(String detail) {
+    return '播放失败：$detail';
+  }
+
+  @override
   String get errorGeneric => '操作未能完成，请重试';
 
   @override

@@ -382,7 +382,8 @@ class BridgeSession {
   }
 
   Stream<bridge_api.EngineStates> statesStream() => _streamFor(
-    () => _injectedApi?.crateApiSubscribeStates() ?? bridge_api.subscribeStates(),
+    () =>
+        _injectedApi?.crateApiSubscribeStates() ?? bridge_api.subscribeStates(),
   );
 
   Stream<bridge_api.PlaybackClockAnchor> clockStream() => _streamFor(
@@ -394,7 +395,8 @@ class BridgeSession {
   );
 
   Stream<bridge_api.LyricsDocument?> lyricsStream() => _streamFor(
-    () => _injectedApi?.crateApiSubscribeLyrics() ?? bridge_api.subscribeLyrics(),
+    () =>
+        _injectedApi?.crateApiSubscribeLyrics() ?? bridge_api.subscribeLyrics(),
   );
 
   Stream<bridge_api.AuthStatus> authStream() => _streamFor(
@@ -402,7 +404,8 @@ class BridgeSession {
   );
 
   Stream<bridge_api.ToastEvent> toastsStream() => _streamFor(
-    () => _injectedApi?.crateApiSubscribeToasts() ?? bridge_api.subscribeToasts(),
+    () =>
+        _injectedApi?.crateApiSubscribeToasts() ?? bridge_api.subscribeToasts(),
   );
 
   Future<StreamSubscription<BigInt>> subscribeHeartbeat({

@@ -190,6 +190,74 @@
   "lyricsInstrumentalHint": "纯音乐或暂无同步歌词",
 
   "toastDismiss": "关闭提示",
+  "toastQueueEnd": "已到队列末尾",
+  "toastLoginProfileFetchFailed": "登录成功，但获取用户信息失败：{detail}",
+  "@toastLoginProfileFetchFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "toastCredentialStoreUnavailable": "凭据存储不可用：{detail}",
+  "@toastCredentialStoreUnavailable": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "toastSessionRestoreFailed": "恢复登录状态失败：{detail}",
+  "@toastSessionRestoreFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "toastAutoAdvanceFailed": "自动切歌失败：{detail}",
+  "@toastAutoAdvanceFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "toastConsecutiveErrorsStopped": "连续 {count} 首播放失败，已停止自动切歌：{detail}",
+  "@toastConsecutiveErrorsStopped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "toastTrackSkippedOnError": "播放失败，已跳过：{detail}",
+  "@toastTrackSkippedOnError": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "toastSkipFailed": "跳过失败：{detail}",
+  "@toastSkipFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "toastPlaybackFailed": "播放失败：{detail}",
+  "@toastPlaybackFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "errorGeneric": "操作未能完成，请重试",
   "errorWithDetail": "操作失败：{message}",
   "@errorWithDetail": {

@@ -401,6 +401,49 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toastDismiss => 'Dismiss notification';
 
   @override
+  String get toastQueueEnd => 'Reached the end of the queue';
+
+  @override
+  String toastLoginProfileFetchFailed(String detail) {
+    return 'Signed in, but failed to load profile: $detail';
+  }
+
+  @override
+  String toastCredentialStoreUnavailable(String detail) {
+    return 'Credential storage unavailable: $detail';
+  }
+
+  @override
+  String toastSessionRestoreFailed(String detail) {
+    return 'Failed to restore session: $detail';
+  }
+
+  @override
+  String toastAutoAdvanceFailed(String detail) {
+    return 'Failed to advance to next track: $detail';
+  }
+
+  @override
+  String toastConsecutiveErrorsStopped(int count, String detail) {
+    return 'Stopped auto-advance after $count consecutive failures: $detail';
+  }
+
+  @override
+  String toastTrackSkippedOnError(String detail) {
+    return 'Playback failed; skipped track: $detail';
+  }
+
+  @override
+  String toastSkipFailed(String detail) {
+    return 'Failed to skip track: $detail';
+  }
+
+  @override
+  String toastPlaybackFailed(String detail) {
+    return 'Playback failed: $detail';
+  }
+
+  @override
   String get errorGeneric => 'Action failed. Please try again';
 
   @override

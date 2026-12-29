@@ -14,7 +14,9 @@ pub use bilibeats_core::models::{
     Artist, AudioQuality, AuthStatus, LyricLine, LyricWord, LyricsDocument, PageInfo, PlayMode,
     QrLoginInfo, QrPollStatus, QueueSnapshot, Track, TrackId,
 };
-pub use bilibeats_engine::app_service::{AppPreferences, AppService, ToastEvent, ToastLevel};
+pub use bilibeats_engine::app_service::{
+    AppPreferences, AppService, ToastCode, ToastEvent, ToastLevel,
+};
 pub use bilibeats_engine::controller::PlaybackClockAnchor;
 pub use bilibeats_engine::state::{EngineStates, NetworkState, OutputDeviceState, PlaybackState};
 
@@ -173,10 +175,27 @@ pub enum _ToastLevel {
     Error,
 }
 
+#[frb(mirror(ToastCode))]
+pub enum _ToastCode {
+    QueueEnd,
+    LoginProfileFetchFailed,
+    CredentialStoreUnavailable,
+    SessionRestoreFailed,
+    AutoAdvanceFailed,
+    ConsecutiveErrorsStopped,
+    TrackSkippedOnError,
+    SkipFailed,
+    PlaybackFailed,
+    Custom,
+}
+
 #[frb(mirror(ToastEvent))]
 pub struct _ToastEvent {
     pub level: ToastLevel,
+    pub code: ToastCode,
     pub message: String,
+    pub detail: Option<String>,
+    pub count: Option<u32>,
 }
 
 #[frb(mirror(AppPreferences))]
@@ -251,6 +270,7 @@ fn redact_auth_status(mut status: AuthStatus) -> AuthStatus {
 
 fn redact_toast(mut event: ToastEvent) -> ToastEvent {
     event.message = redact_sensitive(&event.message);
+    event.detail = event.detail.map(|detail| redact_sensitive(&detail));
     event
 }
 
@@ -811,12 +831,21 @@ mod tests {
 
         let toast = ToastEvent {
             level: ToastLevel::Warning,
+            code: ToastCode::CredentialStoreUnavailable,
             message: "failed with qrcode_key=qr_secret".into(),
+            detail: Some("token SESSDATA=detail_secret&bili_jct=csrf_secret".into()),
+            count: Some(5),
         };
         let redacted_toast = redact_toast(toast);
         assert_eq!(redacted_toast.level, ToastLevel::Warning);
+        assert_eq!(redacted_toast.code, ToastCode::CredentialStoreUnavailable);
+        assert_eq!(redacted_toast.count, Some(5));
         assert!(!redacted_toast.message.contains("qr_secret"));
         assert!(redacted_toast.message.contains("<redacted>"));
+        let redacted_detail = redacted_toast.detail.unwrap();
+        assert!(!redacted_detail.contains("detail_secret"));
+        assert!(!redacted_detail.contains("csrf_secret"));
+        assert!(redacted_detail.contains("<redacted>"));
     }
 
     #[test]
