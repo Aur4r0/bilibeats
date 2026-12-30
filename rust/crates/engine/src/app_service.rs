@@ -475,14 +475,17 @@ impl ServiceCore {
         let _ = self.lyrics_tx.send(None);
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn states(&self) -> EngineStates {
         self.controller.states()
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn clock_anchor(&self) -> PlaybackClockAnchor {
         self.controller.clock_anchor()
     }
 
+    #[cfg(target_os = "linux")]
     pub(crate) fn queue_snapshot(&self) -> QueueSnapshot {
         let inner = self.inner.lock().unwrap();
         self.current_queue_snapshot_locked(&inner)

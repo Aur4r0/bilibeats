@@ -434,7 +434,20 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                                 tokens: tokens,
                                 l10n: l10n,
                                 onSelectSection: (section) {
-                                  _searchFocusNode.unfocus();
+                                  final primary =
+                                      FocusManager.instance.primaryFocus;
+                                  if (primary != null &&
+                                      primary != _shellFocusScopeNode &&
+                                      _shellFocusScopeNode.descendants
+                                          .contains(primary)) {
+                                    primary.unfocus(
+                                      disposition: UnfocusDisposition.scope,
+                                    );
+                                  }
+                                  _searchFocusNode.unfocus(
+                                    disposition: UnfocusDisposition.scope,
+                                  );
+                                  _shellFocusScopeNode.requestFocus();
                                   setState(() {
                                     _section = section;
                                     _visitedSections.add(section);

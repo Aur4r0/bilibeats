@@ -806,4 +806,84 @@ void main() {
 
     await unmountApp(tester);
   });
+
+  testWidgets(
+    'Switching sidebar tabs unfocuses inline tab TextField so Space/L/Q fire immediately',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final inlineFocusNode = FocusNode(debugLabel: 'inline_filter_focus');
+      final inlineController = TextEditingController();
+      addTearDown(inlineFocusNode.dispose);
+      addTearDown(inlineController.dispose);
+
+      await tester.pumpWidget(
+        wrapWithSession(
+          MaterialApp(
+            theme: BiliBeatsTheme.light(),
+            darkTheme: BiliBeatsTheme.dark(),
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: BiliBeatsShell(
+              initialSection: AppSection.search,
+              searchBuilder: (_, _) => Center(
+                child: TextField(
+                  key: const ValueKey<String>('inline_search_local_filter'),
+                  controller: inlineController,
+                  focusNode: inlineFocusNode,
+                ),
+              ),
+              libraryBuilder: (_) => const Center(child: Text('library_tab')),
+              lyricsOverlayBuilder: (_, onClose) => const Center(
+                child: Text('lyrics_overlay_view'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Focus the inline TextField inside Search tab's IndexedStack slot.
+      await tester.tap(
+        find.byKey(const ValueKey<String>('inline_search_local_filter')),
+      );
+      await tester.pumpAndSettle();
+      expect(inlineFocusNode.hasFocus, isTrue);
+
+      // Shortcuts must remain suppressed while the inline field is focused.
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(api.togglePauseCalls, 0);
+
+      // Switch to Library via sidebar without clicking anything else.
+      await tester.tap(
+        find.byKey(BiliBeatsShell.navItemKey(AppSection.library)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('library_tab'), findsOneWidget);
+      expect(inlineFocusNode.hasFocus, isFalse);
+
+      // Space, L, and Q must all fire immediately on the new tab.
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(api.togglePauseCalls, 1);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('shell_queue_drawer_open')),
+        findsOneWidget,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+      await tester.pumpAndSettle();
+      expect(find.text('lyrics_overlay_view'), findsOneWidget);
+
+      await unmountApp(tester);
+    },
+  );
 }
