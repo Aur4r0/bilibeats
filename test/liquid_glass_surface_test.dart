@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:bilibeats/core/bridge/api.dart';
 import 'package:bilibeats/core/bridge/app_providers.dart';
@@ -76,6 +77,15 @@ class _MutablePrefsNotifier extends AppPreferencesNotifier {
   }
 }
 
+class _PendingPrefsNotifier extends AppPreferencesNotifier {
+  _PendingPrefsNotifier(this.completer);
+
+  final Completer<AppPreferences> completer;
+
+  @override
+  Future<AppPreferences> build() => completer.future;
+}
+
 class _RecordingCoverPaletteExtractor extends CoverPaletteExtractor {
   _RecordingCoverPaletteExtractor({
     required this.loader,
@@ -144,6 +154,16 @@ bool _hasFilledDecoratedBox(WidgetTester tester, Finder root, Color expected) {
 }
 
 bool _hasOuterShadow(WidgetTester tester, Finder root) {
+  return find
+      .descendant(
+        of: root,
+        matching: find.byKey(LiquidGlassSurface.shadowPaintKey),
+      )
+      .evaluate()
+      .isNotEmpty;
+}
+
+bool _hasDecoratedBoxShadow(WidgetTester tester, Finder root) {
   final boxes = tester.widgetList<DecoratedBox>(
     find.descendant(of: root, matching: find.byType(DecoratedBox)),
   );
@@ -497,6 +517,10 @@ void main() {
           isFalse,
         );
         expect(
+          _hasDecoratedBoxShadow(tester, find.byType(LiquidGlassSurface)),
+          isFalse,
+        );
+        expect(
           _hasFilledDecoratedBox(
             tester,
             find.byType(LiquidGlassSurface),
@@ -576,6 +600,72 @@ void main() {
         isTrue,
       );
     });
+
+    testWidgets(
+      'paints drop shadows strictly outside the glass RRect with zero interior bleed',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: BiliBeatsTheme.light(),
+            home: const Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 100,
+                  height: 60,
+                  child: LiquidGlassSurface(
+                    reducedMotion: false,
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          _hasDecoratedBoxShadow(tester, find.byType(LiquidGlassSurface)),
+          isFalse,
+        );
+
+        final shadowPaint = tester.widget<CustomPaint>(
+          find.byKey(LiquidGlassSurface.shadowPaintKey),
+        );
+        expect(shadowPaint.painter, isNotNull);
+
+        const canvasW = 260;
+        const canvasH = 220;
+        const originX = 80.0;
+        const originY = 80.0;
+        const surfaceSize = Size(100, 60);
+
+        final rgba = await tester.runAsync(() async {
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder);
+          canvas.translate(originX, originY);
+          shadowPaint.painter!.paint(canvas, surfaceSize);
+          final picture = recorder.endRecording();
+          final image = await picture.toImage(canvasW, canvasH);
+          try {
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.rawRgba,
+            );
+            return bytes!.buffer.asUint8List();
+          } finally {
+            image.dispose();
+            picture.dispose();
+          }
+        });
+
+        int alphaAt(int x, int y) => rgba![(y * canvasW + x) * 4 + 3];
+
+        // Interior center and near-bottom pixels must have zero shadow bleed.
+        expect(alphaAt(130, 110), 0);
+        expect(alphaAt(130, 138), 0);
+        // Exterior pixel below the island bottom edge must show shadow alpha.
+        expect(alphaAt(130, 146), greaterThan(0));
+      },
+    );
 
     testWidgets(
       'modal and capsule variants use their respective glass fills and radii',
@@ -991,6 +1081,120 @@ void main() {
       expect(state.activePalette, staticPalette);
       expect(state.isAnimating, isFalse);
     });
+
+    testWidgets(
+      'waits for pending appPreferencesProvider before calling CoverPaletteExtractor',
+      (WidgetTester tester) async {
+        // Pending -> standard and pending -> reduced must never invoke extractor.
+        for (final resolvedMode in <String>['standard', 'reduced']) {
+          final prefsCompleter = Completer<AppPreferences>();
+          final extractor = _RecordingCoverPaletteExtractor(
+            loader: (_) async => null,
+          );
+          final queueController = StreamController<QueueSnapshot>.broadcast();
+          addTearDown(queueController.close);
+
+          await tester.pumpWidget(
+            ProviderScope(
+              key: ValueKey<String>('pending_$resolvedMode'),
+              overrides: [
+                appPreferencesProvider.overrideWith(
+                  () => _PendingPrefsNotifier(prefsCompleter),
+                ),
+                queueSnapshotProvider.overrideWith(
+                  (_) => queueController.stream,
+                ),
+              ],
+              child: MaterialApp(
+                theme: BiliBeatsTheme.light(),
+                home: Scaffold(
+                  body: AmbientGlassCanvas(paletteExtractor: extractor),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+
+          queueController.add(
+            _snapshotWithCover(
+              'https://i0.hdslb.com/pending-$resolvedMode.jpg',
+            ),
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+
+          expect(
+            extractor.requestedUrls,
+            isEmpty,
+            reason: 'Must not extract while preferences are still loading',
+          );
+
+          prefsCompleter.complete(_prefs(motionMode: resolvedMode));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+
+          final state = tester.state<AmbientGlassCanvasState>(
+            find.byType(AmbientGlassCanvas),
+          );
+          expect(extractor.requestedUrls, isEmpty);
+          expect(state.isAnimating, isFalse);
+          expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+        }
+
+        // Pending -> immersive skips extraction while loading, then starts on resolution.
+        final immersiveCompleter = Completer<AppPreferences>();
+        final extractor = _RecordingCoverPaletteExtractor(
+          loader: (_) async => null,
+        );
+        const coverUrl = 'https://i0.hdslb.com/deferred-immersive.jpg';
+        extractor.results[coverUrl] = const <Color>[
+          Color(0xFF882233),
+          Color(0xFF553366),
+          Color(0xFF224466),
+          Color(0xFF111822),
+        ];
+        final queueController = StreamController<QueueSnapshot>.broadcast();
+        addTearDown(queueController.close);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey<String>('pending_immersive'),
+            overrides: [
+              appPreferencesProvider.overrideWith(
+                () => _PendingPrefsNotifier(immersiveCompleter),
+              ),
+              queueSnapshotProvider.overrideWith((_) => queueController.stream),
+            ],
+            child: MaterialApp(
+              theme: BiliBeatsTheme.light(),
+              home: Scaffold(
+                body: AmbientGlassCanvas(paletteExtractor: extractor),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        queueController.add(_snapshotWithCover(coverUrl, bvid: 'BVD'));
+        await tester.pump();
+        expect(extractor.requestedUrls, isEmpty);
+
+        immersiveCompleter.complete(_prefs(motionMode: 'immersive'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(extractor.requestedUrls, <String?>[coverUrl]);
+        final state = tester.state<AmbientGlassCanvasState>(
+          find.byType(AmbientGlassCanvas),
+        );
+        expect(state.isAnimating, isTrue);
+
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(state.isAnimating, isFalse);
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+      },
+    );
   });
 
   group('BiliBeatsShellInsets', () {

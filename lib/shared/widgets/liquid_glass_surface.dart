@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,6 +45,9 @@ class LiquidGlassSurface extends StatelessWidget {
 
   /// Key attached to the Fresnel specular border [CustomPaint].
   static const borderPaintKey = ValueKey<String>('liquid_glass_border_paint');
+
+  /// Key attached to the exterior-clipped floating drop shadow [CustomPaint].
+  static const shadowPaintKey = ValueKey<String>('liquid_glass_shadow_paint');
 
   final Widget child;
   final LiquidGlassVariant variant;
@@ -96,9 +100,9 @@ class LiquidGlassSurface extends StatelessWidget {
     };
   }
 
-  List<BoxShadow>? _resolveShadows(BiliBeatsTokens tokens) {
+  List<BoxShadow> _resolveShadows(BiliBeatsTokens tokens) {
     if (!showShadow) {
-      return null;
+      return const <BoxShadow>[];
     }
     final shadow = tokens.glassShadow;
     return switch (variant) {
@@ -221,10 +225,12 @@ class LiquidGlassSurface extends StatelessWidget {
       return clipped;
     }
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
+    return CustomPaint(
+      key: LiquidGlassSurface.shadowPaintKey,
+      painter: _LiquidGlassShadowPainter(
         borderRadius: resolvedRadius,
-        boxShadow: _resolveShadows(tokens),
+        shadows: _resolveShadows(tokens),
+        textDirection: textDirection,
       ),
       child: clipped,
     );
@@ -257,6 +263,77 @@ class LiquidGlassSurface extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+class _LiquidGlassShadowPainter extends CustomPainter {
+  const _LiquidGlassShadowPainter({
+    required this.borderRadius,
+    required this.shadows,
+    required this.textDirection,
+  });
+
+  final BorderRadius borderRadius;
+  final List<BoxShadow> shadows;
+  final TextDirection? textDirection;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || shadows.isEmpty) {
+      return;
+    }
+    final rect = Offset.zero & size;
+    final innerRRect = borderRadius.resolve(textDirection).toRRect(rect);
+
+    double maxPad = 0;
+    for (final shadow in shadows) {
+      final pad =
+          shadow.blurSigma * 3.0 +
+          shadow.spreadRadius.abs() +
+          math.max(shadow.offset.dx.abs(), shadow.offset.dy.abs());
+      if (pad > maxPad) {
+        maxPad = pad;
+      }
+    }
+    final outerRect = rect.inflate(maxPad + 8.0);
+    final clipPath = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(outerRect)
+      ..addRRect(innerRRect);
+
+    canvas.save();
+    canvas.clipPath(clipPath);
+    for (final shadow in shadows) {
+      final shadowRRect = innerRRect
+          .shift(shadow.offset)
+          .inflate(shadow.spreadRadius);
+      final paint = Paint()
+        ..color = shadow.color
+        ..maskFilter = shadow.blurSigma > 0
+            ? MaskFilter.blur(shadow.blurStyle, shadow.blurSigma)
+            : null;
+      canvas.drawRRect(shadowRRect, paint);
+    }
+    canvas.restore();
+  }
+
+  static bool _shadowsEqual(List<BoxShadow> a, List<BoxShadow> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidGlassShadowPainter oldDelegate) {
+    return oldDelegate.borderRadius != borderRadius ||
+        oldDelegate.textDirection != textDirection ||
+        !_shadowsEqual(oldDelegate.shadows, shadows);
   }
 }
 

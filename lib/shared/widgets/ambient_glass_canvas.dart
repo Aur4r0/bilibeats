@@ -54,7 +54,7 @@ class AmbientGlassCanvasState extends ConsumerState<AmbientGlassCanvas>
 
   Brightness _brightness = Brightness.light;
   BiliBeatsTokens _tokens = BiliBeatsTokens.light;
-  String _motionMode = 'immersive';
+  String _motionMode = 'standard';
   String? _rawCoverUrl;
 
   Color _fromBase = _lightBase;
@@ -143,7 +143,7 @@ class AmbientGlassCanvasState extends ConsumerState<AmbientGlassCanvas>
   }
 
   String _readMotionMode() {
-    return (ref.read(appPreferencesProvider).value?.motionMode ?? 'immersive')
+    return (ref.read(appPreferencesProvider).value?.motionMode ?? 'standard')
         .trim()
         .toLowerCase();
   }
@@ -317,7 +317,7 @@ class AmbientGlassCanvasState extends ConsumerState<AmbientGlassCanvas>
     ref.listen<String>(
       appPreferencesProvider.select(
         (async) =>
-            (async.value?.motionMode ?? 'immersive').trim().toLowerCase(),
+            (async.value?.motionMode ?? 'standard').trim().toLowerCase(),
       ),
       (_, nextMode) {
         if (nextMode == _motionMode) {
