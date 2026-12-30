@@ -75,8 +75,10 @@ class LibraryPage extends ConsumerStatefulWidget {
   static Key savedCollectionTrackRowKey(int colIndex, int trackIndex) =>
       ValueKey<String>('library_saved_collection_${colIndex}_track_$trackIndex');
 
-  static Key favFolderItemKey(int folderId) =>
-      ValueKey<String>('library_fav_folder_$folderId');
+  static Key favFolderItemKey(int folderId, {bool isSeason = false}) =>
+      ValueKey<String>(
+        'library_fav_folder_${isSeason ? 'season' : 'folder'}_$folderId',
+      );
 
   static Key favTrackRowKey(int index) =>
       ValueKey<String>('library_fav_track_row_$index');
@@ -1047,7 +1049,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            SizedBox(height: 176, child: master),
+            if (customPlaylists.isEmpty)
+              master
+            else
+              SizedBox(height: 140, child: master),
             SizedBox(height: tokens.spaceSm),
             Divider(height: 1, color: tokens.hairline),
             SizedBox(height: tokens.spaceSm),
@@ -1085,6 +1090,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   }) {
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
     return Column(
+      mainAxisSize: customPlaylists.isEmpty
+          ? MainAxisSize.min
+          : MainAxisSize.max,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Row(
@@ -1118,80 +1126,78 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             ),
           ],
         ),
-        SizedBox(height: tokens.spaceSm),
-        Expanded(
-          child: customPlaylists.isEmpty
-              ? const SizedBox.shrink()
-              : ListView.separated(
-                  itemCount: customPlaylists.length,
-                  separatorBuilder: (_, _) => SizedBox(height: tokens.spaceXs),
-                  itemBuilder: (context, index) {
-                    final playlist = customPlaylists[index];
-                    final selected = selectedPlaylist?.id == playlist.id;
-                    return Material(
-                      color: selected ? tokens.accentSoft : tokens.bgSurface,
-                      borderRadius: BorderRadius.circular(tokens.radiusSm),
-                      child: InkWell(
-                        key: LibraryPage.playlistItemKey(playlist.id),
-                        onTap: () => unawaited(_loadPlaylistTracks(playlist)),
-                        borderRadius: BorderRadius.circular(tokens.radiusSm),
-                        hoverColor: selected
-                            ? tokens.accentSoft
-                            : tokens.hoverOverlay,
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: tokens.spaceMd,
-                            vertical: tokens.spaceSm,
-                          ),
-                          child: Row(
-                            children: <Widget>[
-                              Icon(
-                                Icons.queue_music_rounded,
-                                size: 18,
-                                color: selected
-                                    ? tokens.accent
-                                    : tokens.textSecondary,
-                              ),
-                              SizedBox(width: tokens.spaceSm),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: <Widget>[
-                                    Text(
-                                      playlist.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: selected
-                                            ? FontWeight.w600
-                                            : FontWeight.w500,
-                                        color: selected
-                                            ? tokens.accent
-                                            : tokens.textPrimary,
-                                      ),
-                                    ),
-                                    Text(
-                                      l10n.libraryTrackCount(
-                                        playlist.trackCount.toInt(),
-                                      ),
-                                      maxLines: 1,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+        if (customPlaylists.isNotEmpty) ...<Widget>[
+          SizedBox(height: tokens.spaceSm),
+          Expanded(
+            child: ListView.separated(
+              itemCount: customPlaylists.length,
+              separatorBuilder: (_, _) => SizedBox(height: tokens.spaceXs),
+              itemBuilder: (context, index) {
+                final playlist = customPlaylists[index];
+                final selected = selectedPlaylist?.id == playlist.id;
+                return Material(
+                  color: selected ? tokens.accentSoft : tokens.bgSurface,
+                  borderRadius: BorderRadius.circular(tokens.radiusSm),
+                  child: InkWell(
+                    key: LibraryPage.playlistItemKey(playlist.id),
+                    onTap: () => unawaited(_loadPlaylistTracks(playlist)),
+                    borderRadius: BorderRadius.circular(tokens.radiusSm),
+                    hoverColor: selected
+                        ? tokens.accentSoft
+                        : tokens.hoverOverlay,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.spaceMd,
+                        vertical: tokens.spaceSm,
                       ),
-                    );
-                  },
-                ),
-        ),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            Icons.queue_music_rounded,
+                            size: 18,
+                            color: selected
+                                ? tokens.accent
+                                : tokens.textSecondary,
+                          ),
+                          SizedBox(width: tokens.spaceSm),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Text(
+                                  playlist.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: selected
+                                        ? tokens.accent
+                                        : tokens.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  l10n.libraryTrackCount(
+                                    playlist.trackCount.toInt(),
+                                  ),
+                                  maxLines: 1,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1449,7 +1455,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   }) {
     if (!isLoggedIn) {
       final onPrimary = Theme.of(context).colorScheme.onPrimary;
-      return Center(
+      return _CenteredScrollContainer(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Padding(
@@ -1552,7 +1558,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            SizedBox(height: 168, child: master),
+            SizedBox(height: 136, child: master),
             SizedBox(height: tokens.spaceSm),
             Divider(height: 1, color: tokens.hairline),
             SizedBox(height: tokens.spaceSm),
@@ -1602,7 +1608,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           color: selected ? tokens.accentSoft : tokens.bgSurface,
           borderRadius: BorderRadius.circular(tokens.radiusSm),
           child: InkWell(
-            key: LibraryPage.favFolderItemKey(folder.id),
+            key: LibraryPage.favFolderItemKey(
+              folder.id,
+              isSeason: folder.isSeason,
+            ),
             onTap: () => unawaited(_loadFavItemsFirstPage(folder)),
             borderRadius: BorderRadius.circular(tokens.radiusSm),
             hoverColor: selected ? tokens.accentSoft : tokens.hoverOverlay,
@@ -2440,6 +2449,29 @@ class _SmallBadge extends StatelessWidget {
   }
 }
 
+class _CenteredScrollContainer extends StatelessWidget {
+  const _CenteredScrollContainer({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final minHeight = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : 0.0;
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: Center(child: child),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _LibraryLoadingState extends StatelessWidget {
   const _LibraryLoadingState({
     required this.tokens,
@@ -2451,24 +2483,27 @@ class _LibraryLoadingState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.2,
-              color: tokens.accent,
+    return _CenteredScrollContainer(
+      child: Padding(
+        padding: EdgeInsets.all(tokens.spaceMd),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: tokens.accent,
+              ),
             ),
-          ),
-          SizedBox(height: tokens.spaceMd),
-          Text(
-            l10n.loading,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
+            SizedBox(height: tokens.spaceMd),
+            Text(
+              l10n.loading,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2489,7 +2524,7 @@ class _LibraryEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
+    return _CenteredScrollContainer(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
         child: Padding(
@@ -2544,7 +2579,7 @@ class _LibraryErrorState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
-    return Center(
+    return _CenteredScrollContainer(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: Padding(

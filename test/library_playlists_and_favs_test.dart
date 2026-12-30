@@ -1004,7 +1004,9 @@ void main() {
               ? pages[page - 1]
               : const FavItemsPage(items: [], hasMore: false);
         };
-        await tester.tap(find.byKey(LibraryPage.favFolderItemKey(202)));
+        await tester.tap(
+          find.byKey(LibraryPage.favFolderItemKey(202, isSeason: true)),
+        );
         await tester.pumpAndSettle();
         expect(find.text(l10n.errorWithDetail('fav timeout')), findsOneWidget);
         expect(find.byKey(LibraryPage.favItemsRetryKey), findsOneWidget);
@@ -1023,7 +1025,9 @@ void main() {
         };
         await tester.tap(find.byKey(LibraryPage.favFolderItemKey(101)));
         await tester.pump();
-        await tester.tap(find.byKey(LibraryPage.favFolderItemKey(202)));
+        await tester.tap(
+          find.byKey(LibraryPage.favFolderItemKey(202, isSeason: true)),
+        );
         await tester.pump();
 
         fastFolder.complete(
@@ -1044,6 +1048,70 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Fresh Season'), findsOneWidget);
         expect(find.text('Stale Folder'), findsNothing);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'distinguishes regular folder and collected season sharing the same numeric id without duplicate keys',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final api = _FakeBridgeApi()
+          ..currentAuth = const AuthStatus(
+            loggedIn: true,
+            uid: '42',
+            username: 'Tester',
+          )
+          ..favFolders.addAll([
+            _folder(777, 'Shared Folder', mediaCount: 1, isSeason: false),
+            _folder(777, 'Shared Season', mediaCount: 1, isSeason: true),
+          ])
+          ..onFetchFavItems = (folder, page, pageSize) async {
+            if (folder.isSeason) {
+              return FavItemsPage(
+                items: [_track('BV1shs', '2', title: 'Season Exclusive')],
+                hasMore: false,
+              );
+            }
+            return FavItemsPage(
+              items: [_track('BV1shf', '1', title: 'Folder Exclusive')],
+              hasMore: false,
+            );
+          };
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapApp(
+            api: api,
+            child: const BiliBeatsApp(initialSection: AppSection.library),
+          ),
+        );
+        await tester.pumpAndSettle();
+        api.authController.add(api.currentAuth);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(LibraryPage.favsTabKey));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Folder Exclusive'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(LibraryPage.favFolderItemKey(777, isSeason: true)),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Season Exclusive'), findsOneWidget);
+        expect(find.text('Folder Exclusive'), findsNothing);
+
+        await tester.tap(
+          find.byKey(LibraryPage.favFolderItemKey(777, isSeason: false)),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Folder Exclusive'), findsOneWidget);
+        expect(find.text('Season Exclusive'), findsNothing);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
@@ -1298,6 +1366,99 @@ void main() {
           },
         );
       }
+    }
+
+    for (final localeCode in const ['zh', 'en']) {
+      testWidgets(
+        'LibraryPage stacked empty and error states render overflow-free inside BiliBeatsShell at 960x640 in $localeCode',
+        (tester) async {
+          await _setSurfaceSize(tester, const Size(960, 640));
+          var failPlaylistTracks = false;
+          var failFavItems = false;
+          final api = _FakeBridgeApi()
+            ..prefs = AppPreferences(
+              themeMode: 'light',
+              locale: localeCode,
+              motionMode: 'standard',
+              audioQuality: AudioQuality.high,
+              volume: 0.75,
+              playMode: PlayMode.sequential,
+            )
+            ..currentAuth = const AuthStatus(
+              loggedIn: true,
+              uid: '99',
+              username: 'ResponsiveUser',
+            )
+            ..favFolders.add(
+              _folder(501, 'Empty Folder', mediaCount: 0),
+            )
+            ..onPlaylistTracks = (playlistId) async {
+              if (failPlaylistTracks) {
+                throw const BridgeError(
+                  code: 'DB',
+                  message: 'playlist read failed',
+                );
+              }
+              return const <Track>[];
+            }
+            ..onFetchFavItems = (folder, page, pageSize) async {
+              if (failFavItems) {
+                throw const BridgeError(
+                  code: 'NET',
+                  message: 'favorite folder request timed out',
+                );
+              }
+              return const FavItemsPage(items: [], hasMore: false);
+            };
+          addTearDown(api.close);
+
+          await tester.pumpWidget(
+            _wrapApp(
+              api: api,
+              child: const BiliBeatsApp(initialSection: AppSection.library),
+            ),
+          );
+          await tester.pumpAndSettle();
+          api.authController.add(api.currentAuth);
+          await tester.pumpAndSettle();
+
+          // 1) 0 custom playlists
+          await tester.tap(find.byKey(LibraryPage.playlistsTabKey));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          // 2) Empty selected playlist
+          await tester.tap(find.byKey(LibraryPage.newPlaylistButtonKey));
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.byKey(LibraryPage.playlistNameFieldKey),
+            'Empty List',
+          );
+          await tester.tap(find.byKey(LibraryPage.playlistDialogConfirmKey));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          // 3) Playlist track load error
+          failPlaylistTracks = true;
+          await tester.tap(find.byKey(LibraryPage.refreshButtonKey));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          // 4) Empty favorite folder
+          await tester.tap(find.byKey(LibraryPage.favsTabKey));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          // 5) Favorite items load error
+          failFavItems = true;
+          await tester.tap(find.byKey(LibraryPage.refreshButtonKey));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        },
+      );
     }
   });
 }
