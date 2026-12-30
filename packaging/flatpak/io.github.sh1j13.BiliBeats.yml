@@ -1,0 +1,37 @@
+app-id: io.github.sh1j13.BiliBeats
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: bilibeats
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+  - --own-name=org.mpris.MediaPlayer2.BiliBeats
+
+modules:
+  - name: bilibeats
+    buildsystem: simple
+    build-commands:
+      - install -d /app/lib/bilibeats /app/bin
+      - cp -a bundle/bilibeats bundle/lib bundle/data /app/lib/bilibeats/
+      - |
+        cat > /app/bin/bilibeats << 'EOF'
+        #!/usr/bin/env sh
+        exec /app/lib/bilibeats/bilibeats "$@"
+        EOF
+      - chmod 0755 /app/bin/bilibeats
+      - install -Dm0644 bundle/share/applications/io.github.sh1j13.BiliBeats.desktop /app/share/applications/io.github.sh1j13.BiliBeats.desktop
+      - install -Dm0644 bundle/share/icons/hicolor/scalable/apps/io.github.sh1j13.BiliBeats.svg /app/share/icons/hicolor/scalable/apps/io.github.sh1j13.BiliBeats.svg
+      - install -Dm0644 bundle/share/icons/hicolor/256x256/apps/io.github.sh1j13.BiliBeats.png /app/share/icons/hicolor/256x256/apps/io.github.sh1j13.BiliBeats.png
+      - install -Dm0644 bundle/share/metainfo/io.github.sh1j13.BiliBeats.metainfo.xml /app/share/metainfo/io.github.sh1j13.BiliBeats.metainfo.xml
+      - install -Dm0644 bundle/LICENSE /app/share/licenses/io.github.sh1j13.BiliBeats/LICENSE
+    sources:
+      - type: archive
+        path: ../../dist/bilibeats-1.0.0-linux-x86_64.tar.gz
+        dest: bundle

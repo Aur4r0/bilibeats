@@ -1,5 +1,5 @@
 import 'package:bilibeats/core/bridge/api.dart';
-import 'package:bilibeats/features/m0_harness/lyrics_clock.dart';
+import 'package:bilibeats/shared/utils/lyrics_clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

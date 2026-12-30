@@ -24,7 +24,7 @@ pub const FAILURE_COOLDOWN: Duration = Duration::from_secs(180);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 const TRANSLATION_MATCH_TOLERANCE_MS: u64 = 500;
 const NETEASE_REFERER: &str = "https://music.163.com/";
-const LRCLIB_USER_AGENT: &str = "bilibeats/0.1 (https://github.com/sh1j13/bilibeats)";
+const LRCLIB_USER_AGENT: &str = "bilibeats/1.0 (https://github.com/sh1j13/bilibeats)";
 
 const NOISE_KEYWORDS: &[&str] = &[
     "hi-res",

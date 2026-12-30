@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-linux:
+    name: Rust Engine & Guardrails (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux audio headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Verify zero OpenSSL dependencies
+        run: |
+          if grep -E '^name = "(openssl|openssl-sys|native-tls)"' rust/Cargo.lock; then
+            echo "Forbidden OpenSSL dependency found in rust/Cargo.lock" >&2
+            exit 1
+          fi
+
+      - name: Run Clippy (-D warnings)
+        working-directory: rust
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run Rust workspace tests
+        working-directory: rust
+        run: cargo test --workspace
+
+  flutter-linux:
+    name: Flutter Analyze, Tests & Metadata (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install desktop validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends desktop-file-utils appstream
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install pub dependencies
+        run: flutter pub get
+
+      - name: Run Flutter analyzer
+        run: flutter analyze
+
+      - name: Run Flutter widget & unit tests
+        run: flutter test
+
+      - name: Validate Freedesktop & AppStream metadata
+        run: |
+          desktop-file-validate packaging/desktop/io.github.sh1j13.BiliBeats.desktop
+          appstreamcli validate --no-net packaging/desktop/io.github.sh1j13.BiliBeats.metainfo.xml
+
+  rust-macos:
+    name: Rust Engine & Credential Store (macOS arm64)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Run Clippy (-D warnings) on macOS
+        working-directory: rust
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run Rust workspace tests on macOS
+        working-directory: rust
+        run: cargo test --workspace

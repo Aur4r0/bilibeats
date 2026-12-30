@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sh1j13.BiliBeats</id>
+  <name>BiliBeats</name>
+  <summary>Modern Bilibili music player with Liquid Glass UI</summary>
+  <summary xml:lang="zh_CN">现代液态玻璃风格哔哩哔哩音乐播放器</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+
+  <developer id="io.github.sh1j13">
+    <name>sh1j13</name>
+  </developer>
+
+  <description>
+    <p>
+      BiliBeats is an open-source cross-platform desktop Bilibili music player built with Rust and Flutter, featuring a floating Liquid Glass design system and low-latency native audio decoding.
+    </p>
+    <p xml:lang="zh_CN">
+      BiliBeats 是一款基于 Rust 与 Flutter 构建的开源跨平台桌面端哔哩哔哩音乐播放器，采用悬浮液态玻璃（Liquid Glass）视觉体系与低资源占用的原生音频引擎。
+    </p>
+    <ul>
+      <li>Floating Liquid Glass Islands UI with Light and Dark themes plus Ambient, Standard, and Reduced visual presets</li>
+      <li>Pure-Rust Symphonia + Rubato + CPAL audio engine supporting Standard, High, and Hi-Res FLAC DASH streams</li>
+      <li>Three-tier synchronized lyrics engine with word-level karaoke sweep and fine timing offset</li>
+      <li>Discover charts, infinite music roaming, multi-part BV/URL playback, UP collections, and local SQLite playlists</li>
+      <li>System Secret Service credential protection and Linux MPRIS 2.2 media controls</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">io.github.sh1j13.BiliBeats.desktop</launchable>
+
+  <url type="homepage">https://github.com/sh1j13/bilibeats</url>
+  <url type="bugtracker">https://github.com/sh1j13/bilibeats/issues</url>
+  <url type="vcs-browser">https://github.com/sh1j13/bilibeats</url>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#FF7A9E</color>
+    <color type="primary" scheme_preference="dark">#2A1F3D</color>
+  </branding>
+
+  <provides>
+    <binary>bilibeats</binary>
+  </provides>
+
+  <recommends>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <display_length compare="ge">960</display_length>
+  </recommends>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="1.0.0" date="2026-12-30">
+      <description>
+        <p>Initial stable v1.0.0 release featuring Floating Liquid Glass Islands UI, pure-Rust DASH fMP4/FLAC audio streaming, word-sweep lyrics, Discover roaming, local playlists, Secret Service / AES-256-GCM session security, and MPRIS 2.2 desktop media controls.</p>
+      </description>
+    </release>
+  </releases>
+</component>

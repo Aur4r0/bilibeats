@@ -1,0 +1,159 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version string (e.g. 1.0.0) when running manually'
+        required: false
+        default: '1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux Packages (.tar.gz, .deb, .rpm, .flatpak)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          else
+            VER="${{ inputs.version || '1.0.0' }}"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Linux build & packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev libasound2-dev \
+            rpm dpkg-dev flatpak flatpak-builder \
+            desktop-file-utils appstream
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build all Linux release packages
+        run: |
+          flutter pub get
+          bash scripts/package-linux.sh "${{ steps.meta.outputs.version }}"
+          rm -f dist/SHA256SUMS.txt
+          ls -lh dist/
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x86_64
+          path: dist/*
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS Universal (.dmg, arm64 + x86_64)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          else
+            VER="${{ inputs.version || '1.0.0' }}"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build macOS Universal release & ad-hoc signed DMG
+        run: |
+          flutter config --enable-macos-desktop
+          flutter pub get
+          flutter build macos --release --build-name="${{ steps.meta.outputs.version }}"
+          bash packaging/macos/build-dmg.sh "${{ steps.meta.outputs.version }}" universal
+          ls -lh dist/
+
+      - name: Upload macOS release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-universal
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release & SHA256SUMS
+    runs-on: ubuntu-24.04
+    needs: [build-linux, build-macos]
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate unified SHA256SUMS.txt
+        run: |
+          cd release-assets
+          rm -f SHA256SUMS.txt
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload combined artifacts with checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: bilibeats-all-releases
+          path: release-assets/*
+
+      - name: Publish to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
+          body: |
+            ## BiliBeats ${{ github.ref_name }}
+
+            ### Downloads / 安装包说明
+            - **Fedora / RHEL / openSUSE (`x86_64`)**: `bilibeats-*.x86_64.rpm` (`sudo dnf install ./bilibeats-*.x86_64.rpm`)
+            - **Ubuntu / Debian / Linux Mint (`amd64`)**: `bilibeats_*_amd64.deb` (`sudo apt install ./bilibeats_*_amd64.deb`)
+            - **Flatpak (Universal Linux `x86_64`)**: `BiliBeats-*-x86_64.flatpak` (`flatpak install --user ./BiliBeats-*-x86_64.flatpak`)
+            - **Linux Portable (`x86_64`)**: `bilibeats-*-linux-x86_64.tar.gz`
+            - **macOS Universal (`arm64` Apple Silicon + `x86_64` Intel)**: `BiliBeats-*-macos-universal.dmg`
+
+            > **macOS Sideload Note / macOS 侧载提示**:
+            > Because the macOS `.dmg` is ad-hoc signed without an Apple Developer ID certificate, run the following command once after dragging **BiliBeats.app** into `/Applications` if Gatekeeper warns that the app cannot be verified:
+            > ```bash
+            > sudo xattr -cr /Applications/BiliBeats.app
+            > ```

@@ -4,14 +4,14 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'bilibeats_bridge'
-  s.version          = '0.0.1'
-  s.summary          = 'A new Flutter FFI plugin project.'
+  s.version          = '1.0.0'
+  s.summary          = 'Rust audio engine and Bilibili protocol FFI bridge for BiliBeats.'
   s.description      = <<-DESC
-A new Flutter FFI plugin project.
+Rust audio engine, bounded HTTP Range streaming, and Bilibili protocol FFI bridge for BiliBeats.
                        DESC
-  s.homepage         = 'http://example.com'
+  s.homepage         = 'https://github.com/sh1j13/bilibeats'
   s.license          = { :file => '../LICENSE' }
-  s.author           = { 'Your Company' => 'email@example.com' }
+  s.author           = { 'sh1j13' => 'https://github.com/sh1j13' }
 
   # This will ensure the source files in Classes/ are included in the native
   # builds of apps using this FFI plugin. Podspec does not support relative

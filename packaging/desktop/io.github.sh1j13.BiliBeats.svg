@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF3B6B"/>
+      <stop offset="46%" stop-color="#FB7299"/>
+      <stop offset="78%" stop-color="#6C5CE7"/>
+      <stop offset="100%" stop-color="#1A1D35"/>
+    </linearGradient>
+    <radialGradient id="ambientGlow" cx="28%" cy="22%" r="72%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.46"/>
+      <stop offset="45%" stop-color="#FF9BB8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#1A1D35" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glassRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.68"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.34"/>
+    </linearGradient>
+    <linearGradient id="glassCard" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="noteFill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FFEAF1"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded macOS / GNOME squircle base -->
+  <rect x="28" y="28" width="456" height="456" rx="108" fill="url(#bgGrad)"/>
+  <rect x="28" y="28" width="456" height="456" rx="108" fill="url(#ambientGlow)"/>
+
+  <!-- Outer Liquid Glass Fresnel rim -->
+  <rect x="30" y="30" width="452" height="452" rx="106" fill="none" stroke="url(#glassRim)" stroke-width="4"/>
+
+  <!-- Floating inner Liquid Glass island -->
+  <rect x="86" y="86" width="340" height="340" rx="82" fill="url(#glassCard)" stroke="url(#glassRim)" stroke-width="2.5"/>
+
+  <!-- Subtle top glass sheen arc -->
+  <path d="M116 122 C190 92, 322 92, 396 122" fill="none" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Double eighth-note musical emblem -->
+  <path d="M222 174 L338 148 C347 146, 355 153, 355 162 L355 304 C355 327, 335 345, 310 345 C287 345, 269 329, 269 308 C269 287, 287 271, 310 271 C318 271, 325 273, 331 276 L331 196 L236 217 L236 330 C236 353, 216 371, 191 371 C168 371, 150 355, 150 334 C150 313, 168 297, 191 297 C199 297, 206 299, 212 302 L212 188 C212 181, 216 175, 222 174 Z" fill="url(#noteFill)"/>
+</svg>

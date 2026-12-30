@@ -1,0 +1,16 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=BiliBeats
+GenericName=Music Player
+GenericName[zh_CN]=音乐播放器
+Comment=Modern Bilibili music player with Liquid Glass UI
+Comment[zh_CN]=现代液态玻璃风格哔哩哔哩音乐播放器
+Exec=bilibeats
+Icon=io.github.sh1j13.BiliBeats
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+Keywords=bilibili;music;audio;player;lyrics;bilibeats;
+Keywords[zh_CN]=哔哩哔哩;B站;音乐;播放器;歌词;bilibeats;
+StartupNotify=true
+StartupWMClass=io.github.sh1j13.BiliBeats

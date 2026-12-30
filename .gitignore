@@ -50,3 +50,13 @@ app.*.map.json
 # Rust build artifacts
 /rust/target/
 
+# Local packaging & scratch outputs
+.superpowers/
+/dist/
+/rpmbuild/
+*.rpm
+*.deb
+*.flatpak
+*.dmg
+
+
