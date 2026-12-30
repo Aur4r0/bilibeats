@@ -16,10 +16,7 @@ import 'liquid_glass_surface.dart';
 /// Slide-over playback queue panel with active highlight, click-to-jump,
 /// per-item removal, and clear-all action.
 class QueueDrawer extends ConsumerWidget {
-  const QueueDrawer({
-    super.key,
-    required this.onClose,
-  });
+  const QueueDrawer({super.key, required this.onClose});
 
   static const clearButtonKey = ValueKey<String>('queue_drawer_clear');
   static const closeButtonKey = ValueKey<String>('queue_drawer_close');
@@ -60,130 +57,130 @@ class QueueDrawer extends ConsumerWidget {
         variant: LiquidGlassVariant.island,
         borderRadius: BorderRadius.circular(BiliBeatsLayout.islandRadius),
         child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  tokens.spaceLg,
-                  tokens.spaceMd,
-                  tokens.spaceSm,
-                  tokens.spaceMd,
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Row(
-                        children: <Widget>[
-                          Flexible(
-                            child: Text(
-                              l10n.queueTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleMedium,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                tokens.spaceLg,
+                tokens.spaceMd,
+                tokens.spaceSm,
+                tokens.spaceMd,
+              ),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            l10n.queueTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        SizedBox(width: tokens.spaceSm),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.bgSurface,
+                            borderRadius: BiliBeatsRadii.borderPill,
+                            border: Border.all(color: tokens.hairline),
+                          ),
+                          child: Text(
+                            l10n.queueCount(items.length),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: tokens.textSecondary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
-                          SizedBox(width: tokens.spaceSm),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: tokens.bgSurface,
-                              borderRadius: BiliBeatsRadii.borderPill,
-                              border: Border.all(color: tokens.hairline),
-                            ),
-                            child: Text(
-                              l10n.queueCount(items.length),
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: tokens.textSecondary,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    key: clearButtonKey,
+                    onPressed: items.isEmpty
+                        ? null
+                        : () => unawaited(
+                            _invoke(context, ref, (s) => s.clearQueue()),
+                          ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: tokens.accent,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.spaceSm,
+                        vertical: tokens.spaceXs,
+                      ),
+                      minimumSize: const Size(0, 30),
+                    ),
+                    child: Text(
+                      l10n.queueClear,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  IconButton(
+                    key: closeButtonKey,
+                    tooltip: l10n.close,
+                    onPressed: onClose,
+                    iconSize: 18,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 30,
+                      height: 30,
+                    ),
+                    padding: EdgeInsets.zero,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: tokens.hairline),
+            Expanded(
+              child: items.isEmpty
+                  ? _EmptyQueueState(l10n: l10n, tokens: tokens)
+                  : ListView.builder(
+                      padding: EdgeInsets.symmetric(
+                        vertical: tokens.spaceSm,
+                        horizontal: tokens.spaceSm,
+                      ),
+                      itemCount: items.length,
+                      itemBuilder: (context, index) {
+                        final track = items[index];
+                        final isActive = index == currentIndex;
+                        return _QueueItemRow(
+                          key: itemKey(index),
+                          index: index,
+                          track: track,
+                          isActive: isActive,
+                          tokens: tokens,
+                          l10n: l10n,
+                          onTap: () => unawaited(
+                            _invoke(
+                              context,
+                              ref,
+                              (s) => s.playQueueIndex(index),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                    TextButton(
-                      key: clearButtonKey,
-                      onPressed: items.isEmpty
-                          ? null
-                          : () => unawaited(
-                              _invoke(context, ref, (s) => s.clearQueue()),
+                          onRemove: () => unawaited(
+                            _invoke(
+                              context,
+                              ref,
+                              (s) => s.removeQueueIndex(index),
                             ),
-                      style: TextButton.styleFrom(
-                        foregroundColor: tokens.accent,
-                        padding: EdgeInsets.symmetric(
-                          horizontal: tokens.spaceSm,
-                          vertical: tokens.spaceXs,
-                        ),
-                        minimumSize: const Size(0, 30),
-                      ),
-                      child: Text(
-                        l10n.queueClear,
-                        style: const TextStyle(fontSize: 12),
-                      ),
+                          ),
+                        );
+                      },
                     ),
-                    IconButton(
-                      key: closeButtonKey,
-                      tooltip: l10n.close,
-                      onPressed: onClose,
-                      iconSize: 18,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 30,
-                        height: 30,
-                      ),
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-              ),
-              Divider(height: 1, color: tokens.hairline),
-              Expanded(
-                child: items.isEmpty
-                    ? _EmptyQueueState(l10n: l10n, tokens: tokens)
-                    : ListView.builder(
-                        padding: EdgeInsets.symmetric(
-                          vertical: tokens.spaceSm,
-                          horizontal: tokens.spaceSm,
-                        ),
-                        itemCount: items.length,
-                        itemBuilder: (context, index) {
-                          final track = items[index];
-                          final isActive = index == currentIndex;
-                          return _QueueItemRow(
-                            key: itemKey(index),
-                            index: index,
-                            track: track,
-                            isActive: isActive,
-                            tokens: tokens,
-                            l10n: l10n,
-                            onTap: () => unawaited(
-                              _invoke(
-                                context,
-                                ref,
-                                (s) => s.playQueueIndex(index),
-                              ),
-                            ),
-                            onRemove: () => unawaited(
-                              _invoke(
-                                context,
-                                ref,
-                                (s) => s.removeQueueIndex(index),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
-      );
+      ),
+    );
   }
 }
 
@@ -269,11 +266,7 @@ class _QueueItemRow extends StatelessWidget {
                     borderRadius: BiliBeatsRadii.borderPill,
                   ),
                 ),
-                ArtworkImage(
-                  url: track.coverUrl,
-                  size: 38,
-                  borderRadius: 6,
-                ),
+                ArtworkImage(url: track.coverUrl, size: 38, borderRadius: 6),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(

@@ -39,12 +39,7 @@ class AmbientGlassCanvasState extends ConsumerState<AmbientGlassCanvas>
     0.08,
     0.09,
   ];
-  static const List<double> _darkBloomAlphas = <double>[
-    0.25,
-    0.21,
-    0.18,
-    0.20,
-  ];
+  static const List<double> _darkBloomAlphas = <double>[0.25, 0.21, 0.18, 0.20];
 
   late final AnimationController _controller;
   bool _initialized = false;
@@ -285,39 +280,42 @@ class AmbientGlassCanvasState extends ConsumerState<AmbientGlassCanvas>
     final CoverPaletteExtractor extractor =
         widget.paletteExtractor ?? ref.read(coverPaletteExtractorProvider);
     unawaited(
-      extractor.extract(normalized).then(
-        (palette) {
-          if (!mounted || gen != _requestGen || _motionMode != 'immersive') {
-            return;
-          }
-          _extractedPalette = palette;
-          _applyTarget(animate: true);
-        },
-        onError: (Object _) {
-          if (!mounted || gen != _requestGen) {
-            return;
-          }
-          _extractedPalette = null;
-          _applyTarget(animate: _motionMode == 'immersive');
-        },
-      ),
+      extractor
+          .extract(normalized)
+          .then(
+            (palette) {
+              if (!mounted ||
+                  gen != _requestGen ||
+                  _motionMode != 'immersive') {
+                return;
+              }
+              _extractedPalette = palette;
+              _applyTarget(animate: true);
+            },
+            onError: (Object _) {
+              if (!mounted || gen != _requestGen) {
+                return;
+              }
+              _extractedPalette = null;
+              _applyTarget(animate: _motionMode == 'immersive');
+            },
+          ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<String?>(
-      queueSnapshotProvider.select(_selectCoverUrl),
-      (_, nextCoverUrl) {
-        _rawCoverUrl = nextCoverUrl;
-        _syncCoverPalette(_rawCoverUrl, _motionMode);
-      },
-    );
+    ref.listen<String?>(queueSnapshotProvider.select(_selectCoverUrl), (
+      _,
+      nextCoverUrl,
+    ) {
+      _rawCoverUrl = nextCoverUrl;
+      _syncCoverPalette(_rawCoverUrl, _motionMode);
+    });
 
     ref.listen<String>(
       appPreferencesProvider.select(
-        (async) =>
-            (async.value?.motionMode ?? 'standard').trim().toLowerCase(),
+        (async) => (async.value?.motionMode ?? 'standard').trim().toLowerCase(),
       ),
       (_, nextMode) {
         if (nextMode == _motionMode) {

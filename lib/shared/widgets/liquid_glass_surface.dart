@@ -107,11 +107,7 @@ class LiquidGlassSurface extends StatelessWidget {
     final shadow = tokens.glassShadow;
     return switch (variant) {
       LiquidGlassVariant.island => <BoxShadow>[
-        BoxShadow(
-          color: shadow,
-          blurRadius: 28,
-          offset: const Offset(0, 10),
-        ),
+        BoxShadow(color: shadow, blurRadius: 28, offset: const Offset(0, 10)),
         BoxShadow(
           color: shadow.withValues(alpha: shadow.a * 0.45),
           blurRadius: 8,
@@ -131,11 +127,7 @@ class LiquidGlassSurface extends StatelessWidget {
         ),
       ],
       LiquidGlassVariant.modal => <BoxShadow>[
-        BoxShadow(
-          color: shadow,
-          blurRadius: 40,
-          offset: const Offset(0, 18),
-        ),
+        BoxShadow(color: shadow, blurRadius: 40, offset: const Offset(0, 18)),
         BoxShadow(
           color: shadow.withValues(alpha: shadow.a * 0.50),
           blurRadius: 12,

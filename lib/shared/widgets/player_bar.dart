@@ -319,22 +319,12 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
 
   void _toggleMute() {
     if (_volume > 0.001) {
-      unawaited(
-        _writeVolume(
-          target: 0.0,
-          nextLastNonZero: _volume,
-        ),
-      );
+      unawaited(_writeVolume(target: 0.0, nextLastNonZero: _volume));
     } else {
       final restored = _lastNonZeroVolume > 0.01
           ? _lastNonZeroVolume
           : _defaultVolume;
-      unawaited(
-        _writeVolume(
-          target: restored,
-          nextLastNonZero: restored,
-        ),
-      );
+      unawaited(_writeVolume(target: restored, nextLastNonZero: restored));
     }
   }
 
@@ -389,7 +379,8 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
     final tokens = widget.isLyricsOpen
         ? BiliBeatsTokens.dark
         : BiliBeatsTokens.of(context);
-    final useOverlayBackdrop = widget.isLyricsOpen || widget.keepOverlayBackdrop;
+    final useOverlayBackdrop =
+        widget.isLyricsOpen || widget.keepOverlayBackdrop;
     final l10n = AppLocalizations.of(context);
     final queue = ref.watch(queueSnapshotProvider).value;
     final states = ref.watch(engineStatesProvider).value;
@@ -440,270 +431,270 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
           child: SizedBox(
             height: BiliBeatsLayout.playerBarHeight,
             child: Row(
-                children: <Widget>[
-                  // Left: artwork, track info, like
-                  Expanded(
-                    flex: 3,
-                    child: _NowPlayingCluster(
-                      track: track,
-                      isLiked: isLiked,
-                      l10n: l10n,
-                      tokens: tokens,
-                      onOpenLyrics: widget.onOpenLyrics,
-                      onToggleLike: track == null
-                          ? null
-                          : () {
-                              unawaited(
-                                ref
-                                    .read(likedTracksProvider.notifier)
-                                    .toggleLike(track)
-                                    .then<void>((_) {}, onError: _reportError),
-                              );
-                            },
-                    ),
+              children: <Widget>[
+                // Left: artwork, track info, like
+                Expanded(
+                  flex: 3,
+                  child: _NowPlayingCluster(
+                    track: track,
+                    isLiked: isLiked,
+                    l10n: l10n,
+                    tokens: tokens,
+                    onOpenLyrics: widget.onOpenLyrics,
+                    onToggleLike: track == null
+                        ? null
+                        : () {
+                            unawaited(
+                              ref
+                                  .read(likedTracksProvider.notifier)
+                                  .toggleLike(track)
+                                  .then<void>((_) {}, onError: _reportError),
+                            );
+                          },
                   ),
-                  SizedBox(width: tokens.spaceMd),
-                  // Center: transport controls + seek bar
-                  Expanded(
-                    flex: 4,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            IconButton(
-                              key: PlayerBar.playModeButtonKey,
-                              tooltip: _playModeLabel(l10n, playMode),
-                              onPressed: () => _cyclePlayMode(playMode),
-                              iconSize: 18,
-                              constraints: const BoxConstraints.tightFor(
-                                width: 32,
-                                height: 32,
-                              ),
-                              padding: EdgeInsets.zero,
-                              style: IconButton.styleFrom(
-                                foregroundColor: playMode == PlayMode.sequential
-                                    ? tokens.textSecondary
-                                    : tokens.accent,
-                              ),
-                              icon: Icon(_playModeIcon(playMode)),
+                ),
+                SizedBox(width: tokens.spaceMd),
+                // Center: transport controls + seek bar
+                Expanded(
+                  flex: 4,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          IconButton(
+                            key: PlayerBar.playModeButtonKey,
+                            tooltip: _playModeLabel(l10n, playMode),
+                            onPressed: () => _cyclePlayMode(playMode),
+                            iconSize: 18,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 32,
+                              height: 32,
                             ),
-                            SizedBox(width: tokens.spaceXs),
-                            IconButton(
-                              key: PlayerBar.prevButtonKey,
-                              tooltip: l10n.playerPrevious,
-                              onPressed: () =>
-                                  unawaited(_invoke((s) => s.prevTrack())),
-                              iconSize: 22,
-                              constraints: const BoxConstraints.tightFor(
-                                width: 34,
-                                height: 34,
-                              ),
-                              padding: EdgeInsets.zero,
-                              style: IconButton.styleFrom(
-                                foregroundColor: tokens.textPrimary,
-                              ),
-                              icon: const Icon(Icons.skip_previous_rounded),
+                            padding: EdgeInsets.zero,
+                            style: IconButton.styleFrom(
+                              foregroundColor: playMode == PlayMode.sequential
+                                  ? tokens.textSecondary
+                                  : tokens.accent,
                             ),
-                            SizedBox(width: tokens.spaceXs),
-                            _PlayPauseButton(
-                              key: PlayerBar.playPauseButtonKey,
-                              isPlaying: isPlaying,
-                              isBusy: isBusy,
-                              tooltip: isPlaying
-                                  ? l10n.playerPause
-                                  : l10n.playerPlay,
-                              tokens: tokens,
-                              onPressed: () =>
-                                  unawaited(_invoke((s) => s.togglePause())),
-                            ),
-                            SizedBox(width: tokens.spaceXs),
-                            IconButton(
-                              key: PlayerBar.nextButtonKey,
-                              tooltip: l10n.playerNext,
-                              onPressed: () =>
-                                  unawaited(_invoke((s) => s.nextTrack())),
-                              iconSize: 22,
-                              constraints: const BoxConstraints.tightFor(
-                                width: 34,
-                                height: 34,
-                              ),
-                              padding: EdgeInsets.zero,
-                              style: IconButton.styleFrom(
-                                foregroundColor: tokens.textPrimary,
-                              ),
-                              icon: const Icon(Icons.skip_next_rounded),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Row(
-                          children: <Widget>[
-                            SizedBox(
-                              width: 40,
-                              child: Text(
-                                formatDurationMs(effectivePosMs),
-                                textAlign: TextAlign.end,
-                                maxLines: 1,
-                                overflow: TextOverflow.clip,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: tokens.textTertiary,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            SizedBox(width: tokens.spaceSm),
-                            Expanded(
-                              child: Semantics(
-                                label: l10n.playerSeek,
-                                child: SizedBox(
-                                  height: 18,
-                                  child: Slider(
-                                    key: PlayerBar.seekSliderKey,
-                                    min: 0,
-                                    max: sliderMax,
-                                    value: effectivePosMs.toDouble().clamp(
-                                      0.0,
-                                      sliderMax,
-                                    ),
-                                    onChangeStart: canSeek
-                                        ? (value) {
-                                            setState(() {
-                                              _isDraggingSeek = true;
-                                              _dragSeekMs = value;
-                                            });
-                                          }
-                                        : null,
-                                    onChanged: canSeek
-                                        ? (value) {
-                                            setState(() => _dragSeekMs = value);
-                                          }
-                                        : null,
-                                    onChangeEnd: canSeek ? _commitSeek : null,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            SizedBox(width: tokens.spaceSm),
-                            SizedBox(
-                              width: 40,
-                              child: Text(
-                                formatDurationMs(durationMs),
-                                textAlign: TextAlign.start,
-                                maxLines: 1,
-                                overflow: TextOverflow.clip,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: tokens.textTertiary,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(width: tokens.spaceMd),
-                  // Right: lyrics, queue, volume
-                  Expanded(
-                    flex: 3,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: <Widget>[
-                        IconButton(
-                          key: PlayerBar.lyricsButtonKey,
-                          tooltip: l10n.playerLyrics,
-                          onPressed: widget.onOpenLyrics,
-                          iconSize: 19,
-                          constraints: const BoxConstraints.tightFor(
-                            width: 32,
-                            height: 32,
+                            icon: Icon(_playModeIcon(playMode)),
                           ),
-                          padding: EdgeInsets.zero,
-                          style: IconButton.styleFrom(
-                            backgroundColor: widget.isLyricsOpen
-                                ? tokens.accentSoft
-                                : Colors.transparent,
-                            foregroundColor: widget.isLyricsOpen
-                                ? tokens.accent
-                                : tokens.textSecondary,
+                          SizedBox(width: tokens.spaceXs),
+                          IconButton(
+                            key: PlayerBar.prevButtonKey,
+                            tooltip: l10n.playerPrevious,
+                            onPressed: () =>
+                                unawaited(_invoke((s) => s.prevTrack())),
+                            iconSize: 22,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 34,
+                              height: 34,
+                            ),
+                            padding: EdgeInsets.zero,
+                            style: IconButton.styleFrom(
+                              foregroundColor: tokens.textPrimary,
+                            ),
+                            icon: const Icon(Icons.skip_previous_rounded),
                           ),
-                          icon: const Icon(Icons.lyrics_outlined),
-                        ),
-                        const SizedBox(width: 2),
-                        IconButton(
-                          key: PlayerBar.queueButtonKey,
-                          tooltip: l10n.playerQueue,
-                          onPressed: widget.onToggleQueue,
-                          iconSize: 20,
-                          constraints: const BoxConstraints.tightFor(
-                            width: 32,
-                            height: 32,
+                          SizedBox(width: tokens.spaceXs),
+                          _PlayPauseButton(
+                            key: PlayerBar.playPauseButtonKey,
+                            isPlaying: isPlaying,
+                            isBusy: isBusy,
+                            tooltip: isPlaying
+                                ? l10n.playerPause
+                                : l10n.playerPlay,
+                            tokens: tokens,
+                            onPressed: () =>
+                                unawaited(_invoke((s) => s.togglePause())),
                           ),
-                          padding: EdgeInsets.zero,
-                          style: IconButton.styleFrom(
-                            backgroundColor: widget.isQueueOpen
-                                ? tokens.accentSoft
-                                : Colors.transparent,
-                            foregroundColor: widget.isQueueOpen
-                                ? tokens.accent
-                                : tokens.textSecondary,
+                          SizedBox(width: tokens.spaceXs),
+                          IconButton(
+                            key: PlayerBar.nextButtonKey,
+                            tooltip: l10n.playerNext,
+                            onPressed: () =>
+                                unawaited(_invoke((s) => s.nextTrack())),
+                            iconSize: 22,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 34,
+                              height: 34,
+                            ),
+                            padding: EdgeInsets.zero,
+                            style: IconButton.styleFrom(
+                              foregroundColor: tokens.textPrimary,
+                            ),
+                            icon: const Icon(Icons.skip_next_rounded),
                           ),
-                          icon: const Icon(Icons.queue_music_rounded),
-                        ),
-                        const SizedBox(width: 2),
-                        IconButton(
-                          key: PlayerBar.muteButtonKey,
-                          tooltip: _volume <= 0.001
-                              ? l10n.playerUnmute
-                              : l10n.playerMute,
-                          onPressed: _toggleMute,
-                          iconSize: 19,
-                          constraints: const BoxConstraints.tightFor(
-                            width: 32,
-                            height: 32,
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: <Widget>[
+                          SizedBox(
+                            width: 40,
+                            child: Text(
+                              formatDurationMs(effectivePosMs),
+                              textAlign: TextAlign.end,
+                              maxLines: 1,
+                              overflow: TextOverflow.clip,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: tokens.textSecondary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
                           ),
-                          padding: EdgeInsets.zero,
-                          style: IconButton.styleFrom(
-                            foregroundColor: tokens.textSecondary,
-                          ),
-                          icon: Icon(_volumeIcon(_volume)),
-                        ),
-                        SizedBox(width: tokens.spaceXs),
-                        Flexible(
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: volumeWidth),
+                          SizedBox(width: tokens.spaceSm),
+                          Expanded(
                             child: Semantics(
-                              label: l10n.playerVolume,
+                              label: l10n.playerSeek,
                               child: SizedBox(
-                                height: 24,
+                                height: 18,
                                 child: Slider(
-                                  key: PlayerBar.volumeSliderKey,
-                                  min: 0.0,
-                                  max: 1.0,
-                                  value: _volume.clamp(0.0, 1.0),
-                                  onChanged: _setVolume,
+                                  key: PlayerBar.seekSliderKey,
+                                  min: 0,
+                                  max: sliderMax,
+                                  value: effectivePosMs.toDouble().clamp(
+                                    0.0,
+                                    sliderMax,
+                                  ),
+                                  onChangeStart: canSeek
+                                      ? (value) {
+                                          setState(() {
+                                            _isDraggingSeek = true;
+                                            _dragSeekMs = value;
+                                          });
+                                        }
+                                      : null,
+                                  onChanged: canSeek
+                                      ? (value) {
+                                          setState(() => _dragSeekMs = value);
+                                        }
+                                      : null,
+                                  onChangeEnd: canSeek ? _commitSeek : null,
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
+                          SizedBox(width: tokens.spaceSm),
+                          SizedBox(
+                            width: 40,
+                            child: Text(
+                              formatDurationMs(durationMs),
+                              textAlign: TextAlign.start,
+                              maxLines: 1,
+                              overflow: TextOverflow.clip,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: tokens.textSecondary,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                SizedBox(width: tokens.spaceMd),
+                // Right: lyrics, queue, volume
+                Expanded(
+                  flex: 3,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: <Widget>[
+                      IconButton(
+                        key: PlayerBar.lyricsButtonKey,
+                        tooltip: l10n.playerLyrics,
+                        onPressed: widget.onOpenLyrics,
+                        iconSize: 19,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 32,
+                          height: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          backgroundColor: widget.isLyricsOpen
+                              ? tokens.accentSoft
+                              : Colors.transparent,
+                          foregroundColor: widget.isLyricsOpen
+                              ? tokens.accent
+                              : tokens.textSecondary,
+                        ),
+                        icon: const Icon(Icons.lyrics_outlined),
+                      ),
+                      const SizedBox(width: 2),
+                      IconButton(
+                        key: PlayerBar.queueButtonKey,
+                        tooltip: l10n.playerQueue,
+                        onPressed: widget.onToggleQueue,
+                        iconSize: 20,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 32,
+                          height: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          backgroundColor: widget.isQueueOpen
+                              ? tokens.accentSoft
+                              : Colors.transparent,
+                          foregroundColor: widget.isQueueOpen
+                              ? tokens.accent
+                              : tokens.textSecondary,
+                        ),
+                        icon: const Icon(Icons.queue_music_rounded),
+                      ),
+                      const SizedBox(width: 2),
+                      IconButton(
+                        key: PlayerBar.muteButtonKey,
+                        tooltip: _volume <= 0.001
+                            ? l10n.playerUnmute
+                            : l10n.playerMute,
+                        onPressed: _toggleMute,
+                        iconSize: 19,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 32,
+                          height: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          foregroundColor: tokens.textSecondary,
+                        ),
+                        icon: Icon(_volumeIcon(_volume)),
+                      ),
+                      SizedBox(width: tokens.spaceXs),
+                      Flexible(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: volumeWidth),
+                          child: Semantics(
+                            label: l10n.playerVolume,
+                            child: SizedBox(
+                              height: 24,
+                              child: Slider(
+                                key: PlayerBar.volumeSliderKey,
+                                min: 0.0,
+                                max: 1.0,
+                                value: _volume.clamp(0.0, 1.0),
+                                onChanged: _setVolume,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          );
+          ),
+        );
       },
     );
 

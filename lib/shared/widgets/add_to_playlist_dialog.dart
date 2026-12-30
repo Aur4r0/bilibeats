@@ -28,7 +28,9 @@ class AddToPlaylistDialog extends ConsumerStatefulWidget {
   );
   static const closeButtonKey = ValueKey<String>('add_to_playlist_close');
   static const retryButtonKey = ValueKey<String>('add_to_playlist_retry');
-  static const inlineErrorKey = ValueKey<String>('add_to_playlist_inline_error');
+  static const inlineErrorKey = ValueKey<String>(
+    'add_to_playlist_inline_error',
+  );
 
   static Key playlistOptionKey(int playlistId) =>
       ValueKey<String>('add_to_playlist_option_$playlistId');
@@ -48,10 +50,8 @@ class AddToPlaylistDialog extends ConsumerStatefulWidget {
       context: context,
       barrierDismissible: true,
       barrierColor: BiliBeatsTokens.of(context).modalBarrier,
-      builder: (_) => AddToPlaylistDialog(
-        track: track,
-        sourcePlaylistId: sourcePlaylistId,
-      ),
+      builder: (_) =>
+          AddToPlaylistDialog(track: track, sourcePlaylistId: sourcePlaylistId),
     );
   }
 
@@ -212,9 +212,7 @@ class _AddToPlaylistDialogState extends ConsumerState<AddToPlaylistDialog> {
     final playlistsAsync = ref.watch(playlistsProvider);
 
     final targets = playlistsAsync.value
-        ?.where(
-          (p) => !p.isBuiltinLiked && p.id != widget.sourcePlaylistId,
-        )
+        ?.where((p) => !p.isBuiltinLiked && p.id != widget.sourcePlaylistId)
         .toList();
 
     final radius = BorderRadius.circular(BiliBeatsLayout.islandRadius);
@@ -235,277 +233,278 @@ class _AddToPlaylistDialogState extends ConsumerState<AddToPlaylistDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      _isMoveMode
-                          ? l10n.playlistMoveDialogTitle
-                          : l10n.playlistAddDialogTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    key: AddToPlaylistDialog.closeButtonKey,
-                    tooltip: l10n.close,
-                    onPressed: _isBusy
-                        ? null
-                        : () => Navigator.of(context).pop(null),
-                    icon: const Icon(Icons.close_rounded, size: 19),
-                  ),
-                ],
-              ),
-              SizedBox(height: tokens.spaceSm),
-              Container(
-                padding: EdgeInsets.all(tokens.spaceSm),
-                decoration: BoxDecoration(
-                  color: tokens.bgSurface,
-                  borderRadius: BorderRadius.circular(tokens.radiusMd),
-                  border: Border.all(color: tokens.hairline),
-                ),
-                child: Row(
+                Row(
                   children: <Widget>[
-                    ArtworkImage(
-                      url: widget.track.coverUrl,
-                      size: 40,
-                      borderRadius: 6,
-                    ),
-                    SizedBox(width: tokens.spaceMd),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Text(
-                            widget.track.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                          if (widget.track.artist.name.trim().isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              widget.track.artist.name.trim(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ],
+                      child: Text(
+                        _isMoveMode
+                            ? l10n.playlistMoveDialogTitle
+                            : l10n.playlistAddDialogTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
+                    ),
+                    IconButton(
+                      key: AddToPlaylistDialog.closeButtonKey,
+                      tooltip: l10n.close,
+                      onPressed: _isBusy
+                          ? null
+                          : () => Navigator.of(context).pop(null),
+                      icon: const Icon(Icons.close_rounded, size: 19),
                     ),
                   ],
                 ),
-              ),
-              SizedBox(height: tokens.spaceMd),
-              if (targets == null)
-                if (playlistsAsync.hasError)
-                  Padding(
-                    padding: EdgeInsets.symmetric(vertical: tokens.spaceMd),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          formatCommandError(l10n, playlistsAsync.error!),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: tokens.errorText,
+                SizedBox(height: tokens.spaceSm),
+                Container(
+                  padding: EdgeInsets.all(tokens.spaceSm),
+                  decoration: BoxDecoration(
+                    color: tokens.bgSurface,
+                    borderRadius: BorderRadius.circular(tokens.radiusMd),
+                    border: Border.all(color: tokens.hairline),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      ArtworkImage(
+                        url: widget.track.coverUrl,
+                        size: 40,
+                        borderRadius: 6,
+                      ),
+                      SizedBox(width: tokens.spaceMd),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              widget.track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                            if (widget.track.artist.name.trim().isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                widget.track.artist.name.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: tokens.spaceMd),
+                if (targets == null)
+                  if (playlistsAsync.hasError)
+                    Padding(
+                      padding: EdgeInsets.symmetric(vertical: tokens.spaceMd),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            formatCommandError(l10n, playlistsAsync.error!),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: tokens.errorText,
+                            ),
+                          ),
+                          SizedBox(height: tokens.spaceSm),
+                          OutlinedButton.icon(
+                            key: AddToPlaylistDialog.retryButtonKey,
+                            onPressed: _isBusy
+                                ? null
+                                : () => ref.invalidate(playlistsProvider),
+                            icon: const Icon(Icons.refresh_rounded, size: 16),
+                            label: Text(l10n.retry),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    Padding(
+                      padding: EdgeInsets.symmetric(vertical: tokens.spaceLg),
+                      child: Center(
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: tokens.accent,
                           ),
                         ),
-                        SizedBox(height: tokens.spaceSm),
-                        OutlinedButton.icon(
-                          key: AddToPlaylistDialog.retryButtonKey,
-                          onPressed: _isBusy
-                              ? null
-                              : () => ref.invalidate(playlistsProvider),
-                          icon: const Icon(Icons.refresh_rounded, size: 16),
-                          label: Text(l10n.retry),
-                        ),
-                      ],
+                      ),
+                    )
+                else if (targets.isEmpty)
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: tokens.spaceMd),
+                    child: Text(
+                      l10n.playlistPickerNoTargets,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
                   )
                 else
-                  Padding(
-                    padding: EdgeInsets.symmetric(vertical: tokens.spaceLg),
-                    child: Center(
-                      child: SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          color: tokens.accent,
-                        ),
-                      ),
-                    ),
-                  )
-              else if (targets.isEmpty)
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: tokens.spaceMd),
-                  child: Text(
-                    l10n.playlistPickerNoTargets,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                )
-              else
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 220),
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: targets.length,
-                    separatorBuilder: (_, _) => SizedBox(height: tokens.spaceXs),
-                    itemBuilder: (context, index) {
-                      final playlist = targets[index];
-                      return Material(
-                        color: tokens.bgSurface,
-                        borderRadius: BorderRadius.circular(tokens.radiusSm),
-                        child: InkWell(
-                          key: AddToPlaylistDialog.playlistOptionKey(
-                            playlist.id,
-                          ),
-                          onTap: _isBusy
-                              ? null
-                              : () => unawaited(_selectTarget(playlist)),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: targets.length,
+                      separatorBuilder: (_, _) =>
+                          SizedBox(height: tokens.spaceXs),
+                      itemBuilder: (context, index) {
+                        final playlist = targets[index];
+                        return Material(
+                          color: tokens.bgSurface,
                           borderRadius: BorderRadius.circular(tokens.radiusSm),
-                          hoverColor: tokens.hoverOverlay,
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: tokens.spaceMd,
-                              vertical: tokens.spaceSm,
+                          child: InkWell(
+                            key: AddToPlaylistDialog.playlistOptionKey(
+                              playlist.id,
                             ),
-                            child: Row(
-                              children: <Widget>[
-                                Icon(
-                                  Icons.queue_music_rounded,
-                                  size: 18,
-                                  color: tokens.accent,
-                                ),
-                                SizedBox(width: tokens.spaceMd),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      Text(
-                                        playlist.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.bodyMedium?.copyWith(
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                      Text(
-                                        l10n.libraryTrackCount(
-                                          playlist.trackCount.toInt(),
-                                        ),
-                                        maxLines: 1,
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.bodySmall,
-                                      ),
-                                    ],
+                            onTap: _isBusy
+                                ? null
+                                : () => unawaited(_selectTarget(playlist)),
+                            borderRadius: BorderRadius.circular(
+                              tokens.radiusSm,
+                            ),
+                            hoverColor: tokens.hoverOverlay,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: tokens.spaceMd,
+                                vertical: tokens.spaceSm,
+                              ),
+                              child: Row(
+                                children: <Widget>[
+                                  Icon(
+                                    Icons.queue_music_rounded,
+                                    size: 18,
+                                    color: tokens.accent,
                                   ),
-                                ),
-                                Icon(
-                                  _isMoveMode
-                                      ? Icons.drive_file_move_outlined
-                                      : Icons.add_rounded,
-                                  size: 18,
-                                  color: tokens.textTertiary,
-                                ),
-                              ],
+                                  SizedBox(width: tokens.spaceMd),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        Text(
+                                          playlist.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodyMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                        ),
+                                        Text(
+                                          l10n.libraryTrackCount(
+                                            playlist.trackCount.toInt(),
+                                          ),
+                                          maxLines: 1,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Icon(
+                                    _isMoveMode
+                                        ? Icons.drive_file_move_outlined
+                                        : Icons.add_rounded,
+                                    size: 18,
+                                    color: tokens.textTertiary,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
+                SizedBox(height: tokens.spaceMd),
+                Divider(height: 1, color: tokens.hairline),
+                SizedBox(height: tokens.spaceMd),
+                Text(
+                  l10n.libraryPlaylistNewTitle,
+                  style: Theme.of(context).textTheme.titleSmall,
                 ),
-              SizedBox(height: tokens.spaceMd),
-              Divider(height: 1, color: tokens.hairline),
-              SizedBox(height: tokens.spaceMd),
-              Text(
-                l10n.libraryPlaylistNewTitle,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              SizedBox(height: tokens.spaceSm),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: SizedBox(
-                      height: 38,
-                      child: TextField(
-                        key: AddToPlaylistDialog.createNameFieldKey,
-                        controller: _nameController,
-                        enabled: !_isBusy,
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: (_) => unawaited(_createAndApply()),
-                        onChanged: (_) {
-                          if (_inlineError != null) {
-                            setState(() => _inlineError = null);
-                          }
-                        },
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: tokens.textPrimary,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: l10n.libraryPlaylistNameHint,
-                        ),
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: tokens.spaceSm),
-                  FilledButton(
-                    key: AddToPlaylistDialog.createSubmitButtonKey,
-                    onPressed: _isBusy
-                        ? null
-                        : () => unawaited(_createAndApply()),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: tokens.accent,
-                      foregroundColor: onPrimary,
-                      disabledBackgroundColor: tokens.bgSurface,
-                      disabledForegroundColor: tokens.textTertiary,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: tokens.spaceMd,
-                        vertical: tokens.spaceSm,
-                      ),
-                      shape: const StadiumBorder(),
-                    ),
-                    child: _isBusy
-                        ? SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: onPrimary,
-                            ),
-                          )
-                        : Text(
-                            _isMoveMode
-                                ? l10n.playlistCreateAndMove
-                                : l10n.playlistCreateAndAdd,
+                SizedBox(height: tokens.spaceSm),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: SizedBox(
+                        height: 38,
+                        child: TextField(
+                          key: AddToPlaylistDialog.createNameFieldKey,
+                          controller: _nameController,
+                          enabled: !_isBusy,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => unawaited(_createAndApply()),
+                          onChanged: (_) {
+                            if (_inlineError != null) {
+                              setState(() => _inlineError = null);
+                            }
+                          },
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: tokens.textPrimary,
                           ),
+                          decoration: InputDecoration(
+                            hintText: l10n.libraryPlaylistNameHint,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: tokens.spaceSm),
+                    FilledButton(
+                      key: AddToPlaylistDialog.createSubmitButtonKey,
+                      onPressed: _isBusy
+                          ? null
+                          : () => unawaited(_createAndApply()),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: tokens.accent,
+                        foregroundColor: onPrimary,
+                        disabledBackgroundColor: tokens.bgSurface,
+                        disabledForegroundColor: tokens.textTertiary,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: tokens.spaceMd,
+                          vertical: tokens.spaceSm,
+                        ),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: _isBusy
+                          ? SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: onPrimary,
+                              ),
+                            )
+                          : Text(
+                              _isMoveMode
+                                  ? l10n.playlistCreateAndMove
+                                  : l10n.playlistCreateAndAdd,
+                            ),
+                    ),
+                  ],
+                ),
+                if (_inlineError != null) ...<Widget>[
+                  SizedBox(height: tokens.spaceSm),
+                  Text(
+                    _inlineError!,
+                    key: AddToPlaylistDialog.inlineErrorKey,
+                    style: TextStyle(fontSize: 12, color: tokens.errorText),
                   ),
                 ],
-              ),
-              if (_inlineError != null) ...<Widget>[
-                SizedBox(height: tokens.spaceSm),
-                Text(
-                  _inlineError!,
-                  key: AddToPlaylistDialog.inlineErrorKey,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: tokens.errorText,
-                  ),
-                ),
-              ],
               ],
             ),
           ),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bilibeats/app/shell_page.dart';
 import 'package:bilibeats/core/bridge/api.dart';
@@ -399,6 +400,14 @@ Widget _buildTestApp({
 void _expectNoFlutterErrors(WidgetTester tester) {
   final dynamic exception = tester.takeException();
   expect(exception, isNull, reason: 'Unexpected Flutter exception: $exception');
+}
+
+double _contrastRatio(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  final lighter = math.max(la, lb);
+  final darker = math.min(la, lb);
+  return (lighter + 0.05) / (darker + 0.05);
 }
 
 ListeningStats _populatedStats() {
@@ -855,6 +864,106 @@ void main() {
         Brightness.dark,
       );
       _expectNoFlutterErrors(tester);
+    },
+  );
+
+  testWidgets(
+    'PlayerBar elapsed and total timestamps use textSecondary with WCAG AA >= 4.5:1 in Light and Dark',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(960, 640));
+
+      for (final scenario in const <(String, ThemeMode, bool, BiliBeatsTokens, Color)>[
+        (
+          'light',
+          ThemeMode.light,
+          false,
+          BiliBeatsTokens.light,
+          Color(0xFFF4F5F8),
+        ),
+        (
+          'dark',
+          ThemeMode.dark,
+          false,
+          BiliBeatsTokens.dark,
+          Color(0xFF0A0B0F),
+        ),
+        (
+          'lyrics dark overlay under light theme',
+          ThemeMode.light,
+          true,
+          BiliBeatsTokens.dark,
+          Color(0xFF0A0B0F),
+        ),
+      ]) {
+        final (label, themeMode, isLyricsOpen, tokens, canvas) = scenario;
+        final api = _FakeBridgeApi(queueItems: <Track>[_sampleTrack(1)]);
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          KeyedSubtree(
+            key: ValueKey<String>(label),
+            child: _buildTestApp(
+              api: api,
+              themeMode: themeMode,
+              locale: const Locale('en'),
+              child: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 900,
+                    child: PlayerBar(isLyricsOpen: isLyricsOpen),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        api.clockController.add(
+          PlaybackClockAnchor(
+            positionMs: BigInt.from(30000),
+            durationMs: BigInt.from(210000),
+            monotonicAnchorMs: BigInt.zero,
+            isPlaying: false,
+            playbackRate: 1.0,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final elapsedText = tester.widget<Text>(find.text('0:30'));
+        final totalText = tester.widget<Text>(find.text('3:30'));
+        expect(
+          elapsedText.style?.color,
+          tokens.textSecondary,
+          reason: 'Elapsed timestamp color mismatch in $label',
+        );
+        expect(
+          totalText.style?.color,
+          tokens.textSecondary,
+          reason: 'Total timestamp color mismatch in $label',
+        );
+
+        final surfaceFill =
+            isLyricsOpen ? tokens.glassFillSubtle : tokens.glassFill;
+        final restingBg = Color.alphaBlend(surfaceFill, canvas);
+        final restingRatio = _contrastRatio(tokens.textSecondary, restingBg);
+        expect(
+          restingRatio,
+          greaterThanOrEqualTo(4.5),
+          reason:
+              'Resting timestamp contrast in $label was ${restingRatio.toStringAsFixed(2)}',
+        );
+
+        final glowBg = Color.alphaBlend(tokens.glassInnerGlow, restingBg);
+        final glowRatio = _contrastRatio(tokens.textSecondary, glowBg);
+        expect(
+          glowRatio,
+          greaterThanOrEqualTo(4.5),
+          reason:
+              'Top-glow timestamp contrast in $label was ${glowRatio.toStringAsFixed(2)}',
+        );
+        _expectNoFlutterErrors(tester);
+      }
     },
   );
 

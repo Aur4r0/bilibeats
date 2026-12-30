@@ -387,10 +387,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
     }
   }
 
-  Widget _buildSectionContent(
-    AppSection section,
-    BuildContext context,
-  ) {
+  Widget _buildSectionContent(AppSection section, BuildContext context) {
     if (!_visitedSections.contains(section)) {
       return const SizedBox.shrink();
     }
@@ -479,9 +476,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
               return Stack(
                 children: <Widget>[
                   // Layer 0: Full-window Ambient Cover-Glow Canvas.
-                  const Positioned.fill(
-                    child: AmbientGlassCanvas(),
-                  ),
+                  const Positioned.fill(child: AmbientGlassCanvas()),
                   // Layer 1: Full-bleed scroll-under content stage right of sidebar.
                   Positioned(
                     left: contentLeft,
@@ -766,7 +761,9 @@ class _Sidebar extends StatelessWidget {
     final subtitle = hasDegraded
         ? l10n.profileDegraded
         : (isLoggedIn
-              ? (auth?.uid != null ? l10n.authUidLabel(auth!.uid!) : l10n.profileLoggedIn)
+              ? (auth?.uid != null
+                    ? l10n.authUidLabel(auth!.uid!)
+                    : l10n.profileLoggedIn)
               : l10n.loginButton);
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1252,9 +1249,8 @@ class _AccountDialogState extends ConsumerState<_AccountDialog> {
                   Text(
                     l10n.authDegradedNotice,
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: tokens.toastWarning,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: tokens.toastWarning),
                   ),
                 ],
                 if (_errorMessage != null) ...<Widget>[
@@ -1262,9 +1258,8 @@ class _AccountDialogState extends ConsumerState<_AccountDialog> {
                   Text(
                     _errorMessage!,
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: tokens.errorText,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: tokens.errorText),
                   ),
                 ],
                 SizedBox(height: tokens.spaceLg),

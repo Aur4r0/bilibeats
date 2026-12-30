@@ -208,7 +208,8 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
     final nowVisible = _isVisible;
 
     if (wasVisible && !nowVisible && _anchor.isPlaying) {
-      final deltaMs = (_lastTickerElapsed - _anchorTickerElapsed).inMilliseconds;
+      final deltaMs =
+          (_lastTickerElapsed - _anchorTickerElapsed).inMilliseconds;
       _accumulatedHiddenMs += deltaMs < 0 ? 0 : deltaMs;
       _hiddenAt = _now();
       _stopTicker();
@@ -381,20 +382,22 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
     final CoverPaletteExtractor extractor =
         widget.paletteExtractor ?? ref.read(coverPaletteExtractorProvider);
     unawaited(
-      extractor.extract(normalized).then(
-        (palette) {
-          if (!mounted || gen != _paletteRequestGen) {
-            return;
-          }
-          setState(() => _coverPalette = palette);
-        },
-        onError: (Object _) {
-          if (!mounted || gen != _paletteRequestGen) {
-            return;
-          }
-          setState(() => _coverPalette = null);
-        },
-      ),
+      extractor
+          .extract(normalized)
+          .then(
+            (palette) {
+              if (!mounted || gen != _paletteRequestGen) {
+                return;
+              }
+              setState(() => _coverPalette = palette);
+            },
+            onError: (Object _) {
+              if (!mounted || gen != _paletteRequestGen) {
+                return;
+              }
+              setState(() => _coverPalette = null);
+            },
+          ),
     );
   }
 
@@ -578,9 +581,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
       if (!next.hasValue) {
         return;
       }
-      final mode = (next.value?.motionMode ?? 'immersive')
-          .trim()
-          .toLowerCase();
+      final mode = (next.value?.motionMode ?? 'immersive').trim().toLowerCase();
       _syncCoverPalette(
         _activeTrack(ref.read(queueSnapshotProvider).value)?.coverUrl,
         mode,
@@ -1283,124 +1284,124 @@ class _LyricOffsetBar extends StatelessWidget {
             border: Border.all(color: pillBorder, width: 0.9),
           ),
           child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Tooltip(
-              message: l10n.lyricsOffsetDecreaseTooltip,
-              child: InkWell(
-                key: LyricsOverlay.offsetDecreaseKey,
-                onTap: offsetMs <= LyricsOverlay.minOffsetMs
-                    ? null
-                    : onDecrease,
-                borderRadius: BorderRadius.horizontal(
-                  left: Radius.circular(tokens.radiusPill),
-                ),
-                hoverColor: tokens.textPrimary.withValues(alpha: 0.12),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: tokens.spaceMd,
-                    vertical: 6,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Tooltip(
+                message: l10n.lyricsOffsetDecreaseTooltip,
+                child: InkWell(
+                  key: LyricsOverlay.offsetDecreaseKey,
+                  onTap: offsetMs <= LyricsOverlay.minOffsetMs
+                      ? null
+                      : onDecrease,
+                  borderRadius: BorderRadius.horizontal(
+                    left: Radius.circular(tokens.radiusPill),
                   ),
-                  child: Text(
-                    l10n.lyricsOffsetDecrease,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: offsetMs <= LyricsOverlay.minOffsetMs
-                          ? tokens.textPrimary.withValues(alpha: 0.35)
-                          : tokens.textPrimary.withValues(alpha: 0.92),
+                  hoverColor: tokens.textPrimary.withValues(alpha: 0.12),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: tokens.spaceMd,
+                      vertical: 6,
                     ),
-                  ),
-                ),
-              ),
-            ),
-            SizedBox(
-              height: 16,
-              width: 1,
-              child: ColoredBox(color: hairline),
-            ),
-            Tooltip(
-              message: isNonZero
-                  ? l10n.lyricsOffsetResetTooltip
-                  : l10n.lyricsOffsetLabel,
-              child: InkWell(
-                key: LyricsOverlay.offsetValueKey,
-                onTap: onReset,
-                hoverColor: isNonZero
-                    ? tokens.textPrimary.withValues(alpha: 0.12)
-                    : Colors.transparent,
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: tokens.spaceMd,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      if (isNonZero) ...<Widget>[
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: accentColor,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const SizedBox(width: 6, height: 6),
-                        ),
-                        const SizedBox(width: 5),
-                      ],
-                      Text(
-                        displayText,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
-                          color: isNonZero
-                              ? tokens.textPrimary
-                              : tokens.textPrimary.withValues(alpha: 0.78),
-                        ),
+                    child: Text(
+                      l10n.lyricsOffsetDecrease,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: offsetMs <= LyricsOverlay.minOffsetMs
+                            ? tokens.textPrimary.withValues(alpha: 0.35)
+                            : tokens.textPrimary.withValues(alpha: 0.92),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            SizedBox(
-              height: 16,
-              width: 1,
-              child: ColoredBox(color: hairline),
-            ),
-            Tooltip(
-              message: l10n.lyricsOffsetIncreaseTooltip,
-              child: InkWell(
-                key: LyricsOverlay.offsetIncreaseKey,
-                onTap: offsetMs >= LyricsOverlay.maxOffsetMs
-                    ? null
-                    : onIncrease,
-                borderRadius: BorderRadius.horizontal(
-                  right: Radius.circular(tokens.radiusPill),
-                ),
-                hoverColor: tokens.textPrimary.withValues(alpha: 0.12),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: tokens.spaceMd,
-                    vertical: 6,
-                  ),
-                  child: Text(
-                    l10n.lyricsOffsetIncrease,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: offsetMs >= LyricsOverlay.maxOffsetMs
-                          ? tokens.textPrimary.withValues(alpha: 0.35)
-                          : tokens.textPrimary.withValues(alpha: 0.92),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
-        ),
+              SizedBox(
+                height: 16,
+                width: 1,
+                child: ColoredBox(color: hairline),
+              ),
+              Tooltip(
+                message: isNonZero
+                    ? l10n.lyricsOffsetResetTooltip
+                    : l10n.lyricsOffsetLabel,
+                child: InkWell(
+                  key: LyricsOverlay.offsetValueKey,
+                  onTap: onReset,
+                  hoverColor: isNonZero
+                      ? tokens.textPrimary.withValues(alpha: 0.12)
+                      : Colors.transparent,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: tokens.spaceMd,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        if (isNonZero) ...<Widget>[
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: accentColor,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const SizedBox(width: 6, height: 6),
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                        Text(
+                          displayText,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const <FontFeature>[
+                              FontFeature.tabularFigures(),
+                            ],
+                            color: isNonZero
+                                ? tokens.textPrimary
+                                : tokens.textPrimary.withValues(alpha: 0.78),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                height: 16,
+                width: 1,
+                child: ColoredBox(color: hairline),
+              ),
+              Tooltip(
+                message: l10n.lyricsOffsetIncreaseTooltip,
+                child: InkWell(
+                  key: LyricsOverlay.offsetIncreaseKey,
+                  onTap: offsetMs >= LyricsOverlay.maxOffsetMs
+                      ? null
+                      : onIncrease,
+                  borderRadius: BorderRadius.horizontal(
+                    right: Radius.circular(tokens.radiusPill),
+                  ),
+                  hoverColor: tokens.textPrimary.withValues(alpha: 0.12),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: tokens.spaceMd,
+                      vertical: 6,
+                    ),
+                    child: Text(
+                      l10n.lyricsOffsetIncrease,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: offsetMs >= LyricsOverlay.maxOffsetMs
+                            ? tokens.textPrimary.withValues(alpha: 0.35)
+                            : tokens.textPrimary.withValues(alpha: 0.92),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
