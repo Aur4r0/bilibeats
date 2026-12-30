@@ -412,42 +412,58 @@ final toplistProvider = AsyncNotifierProvider<ToplistNotifier, List<Track>>(
 );
 
 class RegionRcmdNotifier extends AsyncNotifier<List<Track>> {
+  int _generation = 0;
   int _nextPage = 1;
   bool _hasMore = true;
   bool _loadingMore = false;
+  bool _refreshing = false;
 
   bool get hasMore => _hasMore;
   bool get isLoadingMore => _loadingMore;
 
   @override
   Future<List<Track>> build() async {
+    final gen = ++_generation;
     _nextPage = 1;
     _hasMore = true;
     _loadingMore = false;
+    _refreshing = false;
     final tracks = await ref
         .watch(bridgeSessionProvider)
         .fetchRegionRcmd(page: 1, count: 20);
-    _nextPage = 2;
-    _hasMore = tracks.isNotEmpty;
+    if (gen == _generation && ref.mounted) {
+      _nextPage = 2;
+      _hasMore = tracks.isNotEmpty;
+    }
     return tracks;
   }
 
   Future<void> refresh() async {
-    final session = ref.read(bridgeSessionProvider);
-    final tracks = await session.fetchRegionRcmd(page: 1, count: 20);
-    if (!ref.mounted) {
-      return;
-    }
-    _nextPage = 2;
-    _hasMore = tracks.isNotEmpty;
+    final gen = ++_generation;
     _loadingMore = false;
-    state = AsyncData(tracks);
+    _refreshing = true;
+    try {
+      final session = ref.read(bridgeSessionProvider);
+      final tracks = await session.fetchRegionRcmd(page: 1, count: 20);
+      if (!ref.mounted || gen != _generation) {
+        return;
+      }
+      _nextPage = 2;
+      _hasMore = tracks.isNotEmpty;
+      _loadingMore = false;
+      state = AsyncData(tracks);
+    } finally {
+      if (gen == _generation) {
+        _refreshing = false;
+      }
+    }
   }
 
   Future<void> loadMore() async {
-    if (!_hasMore || _loadingMore) {
+    if (!_hasMore || _loadingMore || _refreshing) {
       return;
     }
+    final gen = _generation;
     _loadingMore = true;
     try {
       final session = ref.read(bridgeSessionProvider);
@@ -455,7 +471,7 @@ class RegionRcmdNotifier extends AsyncNotifier<List<Track>> {
         page: _nextPage,
         count: 20,
       );
-      if (!ref.mounted) {
+      if (!ref.mounted || gen != _generation) {
         return;
       }
       if (nextBatch.isEmpty) {
@@ -473,7 +489,9 @@ class RegionRcmdNotifier extends AsyncNotifier<List<Track>> {
       }
       state = AsyncData(merged);
     } finally {
-      _loadingMore = false;
+      if (gen == _generation) {
+        _loadingMore = false;
+      }
     }
   }
 }

@@ -906,6 +906,144 @@ void main() {
       expect(favSub.read().value, isEmpty);
     },
   );
+
+  test(
+    'RegionRcmdNotifier ignores stale loadMore and overlapping refresh after refresh or invalidate',
+    () async {
+      final api = _ControlledRegionBridgeApi();
+      final tOld1 = _sampleTrack('BV1OLD1', '1', title: 'Old 1');
+      final tStale2 = _sampleTrack('BV1STALE2', '2', title: 'Stale 2');
+      final tFresh1 = _sampleTrack('BV1FRESH1', '1', title: 'Fresh 1');
+      final tFresh2 = _sampleTrack('BV1FRESH2', '2', title: 'Fresh 2');
+      final tRebuilt1 = _sampleTrack('BV1REB1', '1', title: 'Rebuilt 1');
+      final tRebuilt2 = _sampleTrack('BV1REB2', '2', title: 'Rebuilt 2');
+      final tRefreshA = _sampleTrack('BV1REFA', '1', title: 'Refresh A');
+      final tRefreshB = _sampleTrack('BV1REFB', '1', title: 'Refresh B');
+
+      final container = ProviderContainer(
+        overrides: [
+          bridgeSessionProvider.overrideWith((ref) {
+            final session = BridgeSession(
+              api: api,
+              onInit: () async {},
+              onDispose: () {},
+            );
+            ref.onDispose(() {
+              unawaited(session.dispose());
+            });
+            return session;
+          }),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await Future<void>.delayed(Duration.zero);
+        await api.close();
+      });
+
+      final sub = container.listen(regionRcmdProvider, (_, _) {});
+      addTearDown(sub.close);
+
+      // Initial build (page 1)
+      final build1 = await api.nextRequest(1);
+      build1.complete([tOld1]);
+      expect(await container.read(regionRcmdProvider.future), [tOld1]);
+
+      final notifier = container.read(regionRcmdProvider.notifier);
+
+      // Start stale loadMore (page 2), then refresh (page 1) and start newer loadMore (page 2).
+      final staleLoadMoreFuture = notifier.loadMore();
+      final stalePage2 = await api.nextRequest(2);
+      expect(notifier.isLoadingMore, isTrue);
+
+      final refreshFuture = notifier.refresh();
+      final refreshPage1 = await api.nextRequest(1);
+      refreshPage1.complete([tFresh1]);
+      await refreshFuture;
+      expect(container.read(regionRcmdProvider).value, [tFresh1]);
+      expect(notifier.isLoadingMore, isFalse);
+
+      final newerLoadMoreFuture = notifier.loadMore();
+      final newerPage2 = await api.nextRequest(2);
+      expect(notifier.isLoadingMore, isTrue);
+
+      // Resolve stale loadMore (returns empty or stale tracks) -> must be ignored completely,
+      // leaving newer loadMore still active (isLoadingMore == true) and hasMore == true.
+      stalePage2.complete([tStale2]);
+      await staleLoadMoreFuture;
+      expect(container.read(regionRcmdProvider).value, [tFresh1]);
+      expect(notifier.hasMore, isTrue);
+      expect(notifier.isLoadingMore, isTrue);
+
+      // Resolve newer loadMore -> merges cleanly onto refreshed page 1.
+      newerPage2.complete([tFresh2]);
+      await newerLoadMoreFuture;
+      expect(container.read(regionRcmdProvider).value, [tFresh1, tFresh2]);
+      expect(notifier.isLoadingMore, isFalse);
+
+      // Start stale loadMore (page 3), then invalidate provider (re-runs build).
+      final staleAfterInvalidateFuture = notifier.loadMore();
+      final stalePage3 = await api.nextRequest(3);
+
+      container.invalidate(regionRcmdProvider);
+      final rebuiltPage1 = await api.nextRequest(1);
+      rebuiltPage1.complete([tRebuilt1]);
+      expect(await container.read(regionRcmdProvider.future), [tRebuilt1]);
+
+      final rebuiltNotifier = container.read(regionRcmdProvider.notifier);
+      stalePage3.complete([]);
+      await staleAfterInvalidateFuture;
+      expect(container.read(regionRcmdProvider).value, [tRebuilt1]);
+      expect(rebuiltNotifier.hasMore, isTrue);
+
+      // Overlapping refresh calls: stale refresh A completes after newer refresh B.
+      final refreshAFuture = rebuiltNotifier.refresh();
+      final refreshACompleter = await api.nextRequest(1);
+      final refreshBFuture = rebuiltNotifier.refresh();
+      final refreshBCompleter = await api.nextRequest(1);
+      refreshBCompleter.complete([tRefreshB]);
+      await refreshBFuture;
+      expect(container.read(regionRcmdProvider).value, [tRefreshB]);
+
+      refreshACompleter.complete([tRefreshA]);
+      await refreshAFuture;
+      expect(container.read(regionRcmdProvider).value, [tRefreshB]);
+
+      // Sanity: next loadMore after refresh B fetches page 2 and merges cleanly.
+      final afterRefreshLoadMore = rebuiltNotifier.loadMore();
+      final page2AfterRefresh = await api.nextRequest(2);
+      page2AfterRefresh.complete([tRebuilt2]);
+      await afterRefreshLoadMore;
+      expect(container.read(regionRcmdProvider).value, [tRefreshB, tRebuilt2]);
+    },
+  );
+}
+
+class _ControlledRegionBridgeApi extends _FakeBridgeApi {
+  final List<(int page, Completer<List<Track>> completer)> _pending = [];
+
+  Future<Completer<List<Track>>> nextRequest(int expectedPage) async {
+    for (var i = 0; i < 20; i++) {
+      final idx = _pending.indexWhere((entry) => entry.$1 == expectedPage);
+      if (idx >= 0) {
+        return _pending.removeAt(idx).$2;
+      }
+      await Future<void>.delayed(Duration.zero);
+    }
+    throw StateError(
+      'No pending fetchRegionRcmd(page: $expectedPage); pending=${_pending.map((e) => e.$1).toList()}',
+    );
+  }
+
+  @override
+  Future<List<Track>> crateApiFetchRegionRcmd({
+    required int page,
+    required int count,
+  }) {
+    final completer = Completer<List<Track>>();
+    _pending.add((page, completer));
+    return completer.future;
+  }
 }
 
 class _FailingPrefsBridgeApi extends _FakeBridgeApi {
