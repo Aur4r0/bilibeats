@@ -1382,6 +1382,68 @@ void main() {
         await tester.pumpAndSettle();
       },
     );
+
+    testWidgets(
+      'Local Library tab shows partial error banner when liked and recent fail while playlists succeed empty',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        var failLikedAndRecent = true;
+        final recoveredTrack = _track(
+          'BV1recempty01',
+          '1',
+          title: 'Recovered Liked Song',
+          artist: 'Recovered Artist',
+        );
+
+        final api = _FakeBridgeApi()
+          ..onListLiked = () async {
+            if (failLikedAndRecent) {
+              throw const BridgeError(code: 'DB', message: 'liked unavailable');
+            }
+            return [recoveredTrack];
+          }
+          ..onListRecent = () async {
+            if (failLikedAndRecent) {
+              throw const BridgeError(
+                code: 'DB',
+                message: 'recent unavailable',
+              );
+            }
+            return const [];
+          }
+          ..onListPlaylists = () async => const [];
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapWithApi(
+            api: api,
+            child: const BiliBeatsApp(initialSection: AppSection.search),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(SearchPage.localTabKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(SearchPage.localPartialErrorKey), findsOneWidget);
+        expect(find.byKey(SearchPage.localRetryKey), findsOneWidget);
+
+        failLikedAndRecent = false;
+        await tester.tap(find.byKey(SearchPage.localRetryKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(SearchPage.localPartialErrorKey), findsNothing);
+        await tester.enterText(
+          find.byKey(SearchPage.localFilterFieldKey),
+          'recovered',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Recovered Liked Song'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
   });
 
   group('Responsive layout without overflow', () {

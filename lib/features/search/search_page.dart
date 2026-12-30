@@ -1274,7 +1274,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             ),
           ),
         ),
-        if (anyError && hasAnyData && firstError != null)
+        if (anyError && (hasAnyData || !allErrored) && firstError != null)
           Padding(
             padding: EdgeInsets.fromLTRB(
               horizontalPadding,
