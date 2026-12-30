@@ -23,7 +23,7 @@ use bilibeats_core::models::{
 use bilibeats_core::storage::{LIKED_PLAYLIST_ID, LibraryStore};
 use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::controller::{
@@ -321,7 +321,7 @@ struct ServiceInner {
     lyrics_seq: u64,
 }
 
-struct ServiceCore {
+pub(crate) struct ServiceCore {
     paths: AppPaths,
     controller: Arc<M0PlaybackController>,
     store: Arc<Mutex<LibraryStore>>,
@@ -334,6 +334,7 @@ struct ServiceCore {
     lyrics_tx: broadcast::Sender<Option<LyricsDocument>>,
     auth_tx: broadcast::Sender<AuthStatus>,
     toast_tx: broadcast::Sender<ToastEvent>,
+    volume_tx: watch::Sender<f32>,
 }
 
 impl ServiceCore {
@@ -473,6 +474,112 @@ impl ServiceCore {
         inner.current_lyrics = None;
         let _ = self.lyrics_tx.send(None);
     }
+
+    pub(crate) fn states(&self) -> EngineStates {
+        self.controller.states()
+    }
+
+    pub(crate) fn clock_anchor(&self) -> PlaybackClockAnchor {
+        self.controller.clock_anchor()
+    }
+
+    pub(crate) fn queue_snapshot(&self) -> QueueSnapshot {
+        let inner = self.inner.lock().unwrap();
+        self.current_queue_snapshot_locked(&inner)
+    }
+
+    pub(crate) fn play_queue_index(self: &Arc<Self>, index: usize) -> Result<()> {
+        let mut inner = self.inner.lock().unwrap();
+        let track = inner
+            .queue
+            .items()
+            .get(index)
+            .cloned()
+            .ok_or_else(|| BiliError::InvalidArgument(format!("queue index {index} out of bounds")))?;
+        self.start_track_locked(&mut inner, track, index, true)
+    }
+
+    pub(crate) fn next_track(self: &Arc<Self>) -> Result<()> {
+        let mut inner = self.inner.lock().unwrap();
+        let Some(next_idx) = inner.queue.manual_next_index() else {
+            if let Some(prev_track) = inner.active_track.take() {
+                let prev_started = inner.active_started_at.take();
+                self.record_valid_play_if_elapsed(&prev_track, prev_started, false);
+            }
+            inner.active_generation = None;
+            inner.restored_position_ms = 0;
+            self.controller.stop_playback()?;
+            self.persist_queue_snapshot_locked(&inner);
+            self.emit_queue_locked(&inner);
+            self.emit_toast(ToastLevel::Info, ToastCode::QueueEnd, None, None);
+            return Ok(());
+        };
+        let track = inner.queue.items()[next_idx].clone();
+        self.start_track_locked(&mut inner, track, next_idx, true)
+    }
+
+    pub(crate) fn prev_track(self: &Arc<Self>) -> Result<()> {
+        let mut inner = self.inner.lock().unwrap();
+        let Some(prev_idx) = inner.queue.manual_prev_index() else {
+            return Ok(());
+        };
+        let track = inner.queue.items()[prev_idx].clone();
+        self.start_track_locked(&mut inner, track, prev_idx, true)
+    }
+
+    pub(crate) fn toggle_pause(&self) -> Result<()> {
+        self.controller.toggle_pause()
+    }
+
+    pub(crate) fn seek_ms(&self, ms: u64) -> Result<()> {
+        self.controller.seek_ms(ms)
+    }
+
+    pub(crate) fn set_volume(&self, vol: f32) -> Result<()> {
+        if !vol.is_finite() {
+            return Err(BiliError::InvalidArgument("volume must be finite".into()));
+        }
+        let clamped = vol.clamp(0.0, 1.0);
+        {
+            let mut inner = self.inner.lock().unwrap();
+            let mut candidate = inner.config.clone();
+            candidate.volume = clamped;
+            candidate.save(&self.paths)?;
+            inner.config = candidate;
+        }
+        self.controller.set_volume(clamped)?;
+        let _ = self.volume_tx.send(clamped);
+        Ok(())
+    }
+
+    pub(crate) fn set_play_mode(&self, mode: PlayMode) -> Result<()> {
+        let mut inner = self.inner.lock().unwrap();
+        let mut candidate = inner.config.clone();
+        candidate.default_play_mode = mode;
+        candidate.save(&self.paths)?;
+        inner.config = candidate;
+        inner.queue.set_play_mode(mode);
+        self.persist_queue_snapshot_locked(&inner);
+        self.emit_queue_locked(&inner);
+        Ok(())
+    }
+
+    pub(crate) fn stop_playback(&self) -> Result<()> {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.active_generation.is_some() {
+            inner.restored_position_ms = self.controller.clock_anchor().position_ms;
+        }
+        if let Some(prev_track) = inner.active_track.take() {
+            let prev_started = inner.active_started_at.take();
+            self.record_valid_play_if_elapsed(&prev_track, prev_started, false);
+        }
+        inner.active_generation = None;
+        inner.consecutive_errors = 0;
+        self.controller.stop_playback()?;
+        self.persist_queue_snapshot_locked(&inner);
+        self.emit_queue_locked(&inner);
+        Ok(())
+    }
 }
 
 /// Unified backend facade backing the BiliBeats desktop UI.
@@ -500,36 +607,40 @@ impl AppService {
         let lyrics_service = Arc::new(LyricsService::new(client, paths.lyrics_dir())?);
         let output: Arc<dyn AudioOutput> = Arc::new(CpalOutput::open_with_handle(rt_handle.clone())?);
 
-        Self::from_components(AppServiceComponents {
-            paths,
-            config,
-            store,
-            resolver: Arc::new(BiliTrackResolver::new(api.clone())),
-            output,
-            launcher: Arc::new(SymphoniaDecoderLauncher),
-            catalog: Arc::new(BiliCatalogProvider { api }),
-            lyrics: Arc::new(DefaultLyricsProvider {
-                service: lyrics_service,
-            }),
-            auth: Arc::new(DefaultAuthProvider {
-                qr: qr_service,
-                sms: sms_service,
-            }),
-            rt_handle,
-        })
+        Self::from_components(
+            AppServiceComponents {
+                paths,
+                config,
+                store,
+                resolver: Arc::new(BiliTrackResolver::new(api.clone())),
+                output,
+                launcher: Arc::new(SymphoniaDecoderLauncher),
+                catalog: Arc::new(BiliCatalogProvider { api }),
+                lyrics: Arc::new(DefaultLyricsProvider {
+                    service: lyrics_service,
+                }),
+                auth: Arc::new(DefaultAuthProvider {
+                    qr: qr_service,
+                    sms: sms_service,
+                }),
+                rt_handle,
+            },
+            true,
+        )
     }
 
     /// Construct an [`AppService`] with injected offline dependencies for deterministic tests.
     pub fn new_for_test(components: AppServiceComponents) -> Result<Self> {
-        Self::from_components(components)
+        Self::from_components(components, false)
     }
 
-    fn from_components(components: AppServiceComponents) -> Result<Self> {
+    fn from_components(components: AppServiceComponents, enable_mpris: bool) -> Result<Self> {
         let mut config = components.config;
         if !config.volume.is_finite() {
             config.volume = 1.0;
         }
         config.volume = config.volume.clamp(0.0, 1.0);
+        let initial_volume = config.volume;
 
         let controller = Arc::new(M0PlaybackController::with_components_and_handle(
             components.resolver,
@@ -547,6 +658,7 @@ impl AppService {
         let (lyrics_tx, _) = broadcast::channel(STREAM_CHANNEL_CAPACITY);
         let (auth_tx, _) = broadcast::channel(STREAM_CHANNEL_CAPACITY);
         let (toast_tx, _) = broadcast::channel(STREAM_CHANNEL_CAPACITY);
+        let (volume_tx, volume_rx) = watch::channel(initial_volume);
         let shutdown = CancellationToken::new();
 
         let core = Arc::new(ServiceCore {
@@ -573,6 +685,7 @@ impl AppService {
             lyrics_tx,
             auth_tx,
             toast_tx,
+            volume_tx,
         });
 
         components.rt_handle.spawn(run_outcome_watcher(
@@ -581,7 +694,30 @@ impl AppService {
             shutdown.clone(),
         ));
 
-        Ok(Self { core, shutdown })
+        let service = Self { core, shutdown };
+
+        #[cfg(target_os = "linux")]
+        if enable_mpris {
+            let states_rx = service.subscribe_states();
+            let clock_rx = service.subscribe_clock();
+            let queue_rx = service.subscribe_queue();
+            let weak_core = Arc::downgrade(&service.core);
+            let mpris_shutdown = service.shutdown.clone();
+            components.rt_handle.spawn(crate::mpris::run_mpris_bridge(
+                weak_core,
+                states_rx,
+                clock_rx,
+                queue_rx,
+                volume_rx,
+                mpris_shutdown,
+            ));
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (enable_mpris, volume_rx);
+        }
+
+        Ok(service)
     }
 
     pub fn play_track(&self, track: Track) -> Result<()> {
@@ -624,14 +760,7 @@ impl AppService {
     }
 
     pub fn play_queue_index(&self, index: usize) -> Result<()> {
-        let mut inner = self.core.inner.lock().unwrap();
-        let track = inner
-            .queue
-            .items()
-            .get(index)
-            .cloned()
-            .ok_or_else(|| BiliError::InvalidArgument(format!("queue index {index} out of bounds")))?;
-        self.core.start_track_locked(&mut inner, track, index, true)
+        self.core.play_queue_index(index)
     }
 
     pub fn remove_queue_index(&self, index: usize) -> Result<()> {
@@ -680,89 +809,31 @@ impl AppService {
     }
 
     pub fn next_track(&self) -> Result<()> {
-        let mut inner = self.core.inner.lock().unwrap();
-        let Some(next_idx) = inner.queue.manual_next_index() else {
-            if let Some(prev_track) = inner.active_track.take() {
-                let prev_started = inner.active_started_at.take();
-                self.core
-                    .record_valid_play_if_elapsed(&prev_track, prev_started, false);
-            }
-            inner.active_generation = None;
-            inner.restored_position_ms = 0;
-            self.core.controller.stop_playback()?;
-            self.core.persist_queue_snapshot_locked(&inner);
-            self.core.emit_queue_locked(&inner);
-            self.core
-                .emit_toast(ToastLevel::Info, ToastCode::QueueEnd, None, None);
-            return Ok(());
-        };
-        let track = inner.queue.items()[next_idx].clone();
-        self.core
-            .start_track_locked(&mut inner, track, next_idx, true)
+        self.core.next_track()
     }
 
     pub fn prev_track(&self) -> Result<()> {
-        let mut inner = self.core.inner.lock().unwrap();
-        let Some(prev_idx) = inner.queue.manual_prev_index() else {
-            return Ok(());
-        };
-        let track = inner.queue.items()[prev_idx].clone();
-        self.core
-            .start_track_locked(&mut inner, track, prev_idx, true)
+        self.core.prev_track()
     }
 
     pub fn toggle_pause(&self) -> Result<()> {
-        self.core.controller.toggle_pause()
+        self.core.toggle_pause()
     }
 
     pub fn seek_ms(&self, ms: u64) -> Result<()> {
-        self.core.controller.seek_ms(ms)
+        self.core.seek_ms(ms)
     }
 
     pub fn set_volume(&self, vol: f32) -> Result<()> {
-        if !vol.is_finite() {
-            return Err(BiliError::InvalidArgument("volume must be finite".into()));
-        }
-        let clamped = vol.clamp(0.0, 1.0);
-        {
-            let mut inner = self.core.inner.lock().unwrap();
-            let mut candidate = inner.config.clone();
-            candidate.volume = clamped;
-            candidate.save(&self.core.paths)?;
-            inner.config = candidate;
-        }
-        self.core.controller.set_volume(clamped)?;
-        Ok(())
+        self.core.set_volume(vol)
     }
 
     pub fn set_play_mode(&self, mode: PlayMode) -> Result<()> {
-        let mut inner = self.core.inner.lock().unwrap();
-        let mut candidate = inner.config.clone();
-        candidate.default_play_mode = mode;
-        candidate.save(&self.core.paths)?;
-        inner.config = candidate;
-        inner.queue.set_play_mode(mode);
-        self.core.persist_queue_snapshot_locked(&inner);
-        self.core.emit_queue_locked(&inner);
-        Ok(())
+        self.core.set_play_mode(mode)
     }
 
     pub fn stop_playback(&self) -> Result<()> {
-        let mut inner = self.core.inner.lock().unwrap();
-        if inner.active_generation.is_some() {
-            inner.restored_position_ms = self.core.controller.clock_anchor().position_ms;
-        }
-        if let Some(prev_track) = inner.active_track.take() {
-            let prev_started = inner.active_started_at.take();
-            self.core
-                .record_valid_play_if_elapsed(&prev_track, prev_started, false);
-        }
-        inner.active_generation = None;
-        inner.consecutive_errors = 0;
-        self.core.controller.stop_playback()?;
-        self.core.persist_queue_snapshot_locked(&inner);
-        self.core.emit_queue_locked(&inner);
-        Ok(())
+        self.core.stop_playback()
     }
 
     pub fn restore_queue_snapshot(&self) -> Result<QueueSnapshot> {
@@ -1251,6 +1322,7 @@ impl AppService {
             .controller
             .set_preferred_quality(normalized.audio_quality);
         self.core.controller.set_volume(normalized.volume)?;
+        let _ = self.core.volume_tx.send(normalized.volume);
         Ok(normalized)
     }
 

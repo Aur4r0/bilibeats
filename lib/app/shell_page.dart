@@ -71,6 +71,10 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
   static const _toastDuration = Duration(seconds: 4);
 
   final _searchController = TextEditingController();
+  final _searchFocusNode = FocusNode(debugLabel: 'BiliBeatsSearchField');
+  final _shellFocusScopeNode = FocusScopeNode(
+    debugLabel: 'BiliBeatsShellScope',
+  );
   late AppSection _section;
   late final Set<AppSection> _visitedSections;
   String _searchQuery = '';
@@ -94,6 +98,8 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
   @override
   void dispose() {
     _toastTimer?.cancel();
+    _searchFocusNode.dispose();
+    _shellFocusScopeNode.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -147,6 +153,155 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
     } else if (_queueOpen) {
       setState(() => _queueOpen = false);
     }
+  }
+
+  void _selectAllSearchText() {
+    final len = _searchController.text.length;
+    if (len > 0) {
+      _searchController.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: len,
+      );
+    }
+  }
+
+  void _focusSearch() {
+    final wasLyricsOpen = _lyricsOpen;
+    setState(() {
+      _lyricsOpen = false;
+      _section = AppSection.search;
+      _visitedSections.add(AppSection.search);
+    });
+    void applyFocus() {
+      if (!mounted) {
+        return;
+      }
+      _searchFocusNode.requestFocus();
+      _selectAllSearchText();
+    }
+
+    if (wasLyricsOpen) {
+      // Wait one frame so ExcludeFocus(excluding: _lyricsOpen) lifts before focusing.
+      WidgetsBinding.instance.addPostFrameCallback((_) => applyFocus());
+    } else {
+      applyFocus();
+    }
+  }
+
+  bool _isEditableTextFocused() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) {
+      return false;
+    }
+    if (focusContext.widget is EditableText) {
+      return true;
+    }
+    return focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  bool _isInteractiveWidgetFocused() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) {
+      return false;
+    }
+    bool matches(Widget widget) =>
+        widget is EditableText ||
+        widget is ButtonStyleButton ||
+        widget is IconButton ||
+        widget is Slider ||
+        widget is RangeSlider ||
+        widget is Switch ||
+        widget is Checkbox ||
+        widget is Radio<dynamic> ||
+        widget is InkResponse ||
+        widget is PopupMenuButton<dynamic> ||
+        widget is DropdownButton<dynamic> ||
+        widget is SegmentedButton<dynamic>;
+    if (matches(focusContext.widget)) {
+      return true;
+    }
+    var interactive = false;
+    focusContext.visitAncestorElements((element) {
+      if (element.widget is BiliBeatsShell) {
+        return false;
+      }
+      if (matches(element.widget)) {
+        interactive = true;
+        return false;
+      }
+      return true;
+    });
+    return interactive;
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final hw = HardwareKeyboard.instance;
+    final isCtrlOrMeta = hw.isControlPressed || hw.isMetaPressed;
+    final isAlt = hw.isAltPressed;
+
+    if (key == LogicalKeyboardKey.escape && (_lyricsOpen || _queueOpen)) {
+      _handleEscape();
+      return KeyEventResult.handled;
+    }
+
+    if (isCtrlOrMeta && !isAlt && key == LogicalKeyboardKey.keyF) {
+      _focusSearch();
+      return KeyEventResult.handled;
+    }
+
+    if (_isEditableTextFocused()) {
+      return KeyEventResult.ignored;
+    }
+
+    if (isCtrlOrMeta && !isAlt) {
+      if (key == LogicalKeyboardKey.arrowRight) {
+        unawaited(
+          ref
+              .read(bridgeSessionProvider)
+              .nextTrack()
+              .then<void>((_) {}, onError: _reportError),
+        );
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowLeft) {
+        unawaited(
+          ref
+              .read(bridgeSessionProvider)
+              .prevTrack()
+              .then<void>((_) {}, onError: _reportError),
+        );
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    if (isAlt) {
+      return KeyEventResult.ignored;
+    }
+
+    if (key == LogicalKeyboardKey.keyL) {
+      _toggleLyrics();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyQ) {
+      _toggleQueue();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.space && !_isInteractiveWidgetFocused()) {
+      unawaited(
+        ref
+            .read(bridgeSessionProvider)
+            .togglePause()
+            .then<void>((_) {}, onError: _reportError),
+      );
+      return KeyEventResult.handled;
+    }
+
+    return KeyEventResult.ignored;
   }
 
   void _reportError(Object error) {
@@ -249,13 +404,11 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
     final auth = ref.watch(authStatusProvider).value;
     final prefsLoaded = ref.watch(appPreferencesProvider).value != null;
 
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
-      },
-      child: Focus(
-        autofocus: false,
-        child: Scaffold(
+    return FocusScope(
+      node: _shellFocusScopeNode,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: Scaffold(
           backgroundColor: tokens.bgCanvas,
           body: LayoutBuilder(
             builder: (context, constraints) {
@@ -281,6 +434,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                                 tokens: tokens,
                                 l10n: l10n,
                                 onSelectSection: (section) {
+                                  _searchFocusNode.unfocus();
                                   setState(() {
                                     _section = section;
                                     _visitedSections.add(section);
@@ -293,6 +447,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                                   children: <Widget>[
                                     _TopBar(
                                       controller: _searchController,
+                                      focusNode: _searchFocusNode,
                                       tokens: tokens,
                                       l10n: l10n,
                                       onSearchSubmit: _submitSearch,
@@ -472,7 +627,6 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
             },
           ),
         ),
-      ),
     );
   }
 }
@@ -741,6 +895,7 @@ class _NavTile extends StatelessWidget {
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.controller,
+    required this.focusNode,
     required this.tokens,
     required this.l10n,
     required this.onSearchSubmit,
@@ -749,6 +904,7 @@ class _TopBar extends StatelessWidget {
   });
 
   final TextEditingController controller;
+  final FocusNode focusNode;
   final BiliBeatsTokens tokens;
   final AppLocalizations l10n;
   final ValueChanged<String> onSearchSubmit;
@@ -777,6 +933,7 @@ class _TopBar extends StatelessWidget {
                   child: TextField(
                     key: BiliBeatsShell.searchFieldKey,
                     controller: controller,
+                    focusNode: focusNode,
                     textInputAction: TextInputAction.search,
                     onSubmitted: onSearchSubmit,
                     style: TextStyle(fontSize: 13, color: tokens.textPrimary),
