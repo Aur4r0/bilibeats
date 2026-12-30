@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +11,7 @@ import '../../core/l10n/generated/app_localizations.dart';
 import '../utils/formatters.dart';
 import '../utils/local_toast.dart';
 import 'artwork_image.dart';
+import 'liquid_glass_surface.dart';
 
 /// Slide-over playback queue panel with active highlight, click-to-jump,
 /// per-item removal, and clear-all action.
@@ -54,25 +54,12 @@ class QueueDrawer extends ConsumerWidget {
     final items = queue?.items ?? const <Track>[];
     final currentIndex = queue?.currentIndex?.toInt();
 
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: Container(
-          width: BiliBeatsLayout.queueDrawerWidth,
-          decoration: BoxDecoration(
-            color: tokens.drawerFill,
-            border: Border(
-              left: BorderSide(color: tokens.hairline, width: 1),
-            ),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: tokens.shadowColor,
-                blurRadius: 24,
-                offset: const Offset(-6, 0),
-              ),
-            ],
-          ),
-          child: Column(
+    return SizedBox(
+      width: BiliBeatsLayout.queueDrawerWidth,
+      child: LiquidGlassSurface(
+        variant: LiquidGlassVariant.island,
+        borderRadius: BorderRadius.circular(BiliBeatsLayout.islandRadius),
+        child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               Padding(
@@ -196,8 +183,7 @@ class QueueDrawer extends ConsumerWidget {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

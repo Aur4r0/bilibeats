@@ -649,12 +649,9 @@ void main() {
         expect(find.byKey(DiscoverPage.regionLoadMoreKey), findsNothing);
 
         // Refresh button reloads both toplist and region page 1.
+        // Scroll back to top so the header clears the floating top capsules.
         final beforeToplist = api.toplistCalls;
-        await tester.scrollUntilVisible(
-          find.byKey(DiscoverPage.refreshButtonKey),
-          -200,
-          scrollable: discoverScrollable,
-        );
+        tester.state<ScrollableState>(discoverScrollable).position.jumpTo(0);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(DiscoverPage.refreshButtonKey));
         await tester.pumpAndSettle();

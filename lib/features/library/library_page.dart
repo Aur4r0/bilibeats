@@ -11,6 +11,7 @@ import '../../core/l10n/generated/app_localizations.dart';
 import '../../shared/utils/local_toast.dart';
 import '../../shared/widgets/add_to_playlist_dialog.dart';
 import '../../shared/widgets/artwork_image.dart';
+import '../../shared/widgets/shell_insets.dart';
 import '../../shared/widgets/track_row.dart';
 import '../auth/qr_login_dialog.dart';
 
@@ -673,6 +674,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
     final tokens = BiliBeatsTokens.of(context);
     final l10n = AppLocalizations.of(context);
+    final shellInsets = BiliBeatsShellInsets.of(context);
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
 
     final likedAsync = ref.watch(likedTracksProvider);
@@ -767,7 +769,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             Padding(
               padding: EdgeInsets.fromLTRB(
                 horizontalPadding,
-                tokens.spaceLg,
+                tokens.spaceLg + shellInsets.top,
                 horizontalPadding,
                 tokens.spaceMd,
               ),
@@ -875,6 +877,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   tokens: tokens,
                   l10n: l10n,
                   horizontalPadding: horizontalPadding,
+                  bottomInset: shellInsets.bottom,
                   emptyIcon: Icons.favorite_border_rounded,
                   emptyTitle: l10n.libraryLikedEmpty,
                   emptyHint: l10n.libraryLikedEmptyHint,
@@ -887,6 +890,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   tokens: tokens,
                   l10n: l10n,
                   horizontalPadding: horizontalPadding,
+                  bottomInset: shellInsets.bottom,
                   emptyIcon: Icons.history_rounded,
                   emptyTitle: l10n.libraryRecentEmpty,
                   emptyHint: l10n.libraryRecentEmptyHint,
@@ -901,6 +905,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   tokens: tokens,
                   l10n: l10n,
                   horizontalPadding: horizontalPadding,
+                  bottomInset: shellInsets.bottom,
                   stacked: isStackedMasterDetail,
                 ),
                 _LibraryTab.collections => _buildCollectionsTab(
@@ -911,6 +916,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   tokens: tokens,
                   l10n: l10n,
                   horizontalPadding: horizontalPadding,
+                  bottomInset: shellInsets.bottom,
                   isCompact: isCompact,
                 ),
                 _LibraryTab.favs => _buildFavsTab(
@@ -922,6 +928,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   tokens: tokens,
                   l10n: l10n,
                   horizontalPadding: horizontalPadding,
+                  bottomInset: shellInsets.bottom,
                   stacked: isStackedMasterDetail,
                 ),
               },
@@ -940,6 +947,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     required BiliBeatsTokens tokens,
     required AppLocalizations l10n,
     required double horizontalPadding,
+    required double bottomInset,
     required IconData emptyIcon,
     required String emptyTitle,
     required String emptyHint,
@@ -952,10 +960,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           l10n: l10n,
           retryKey: LibraryPage.retryButtonKey,
           message: formatCommandError(l10n, activeAsync.error!),
+          bottomInset: bottomInset,
           onRetry: _retryActiveTab,
         );
       }
-      return _LibraryLoadingState(tokens: tokens, l10n: l10n);
+      return _LibraryLoadingState(
+        tokens: tokens,
+        l10n: l10n,
+        bottomInset: bottomInset,
+      );
     }
 
     if (tracks.isEmpty) {
@@ -964,6 +977,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         icon: emptyIcon,
         title: emptyTitle,
         hint: emptyHint,
+        bottomInset: bottomInset,
       );
     }
 
@@ -972,7 +986,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         horizontalPadding,
         0,
         horizontalPadding,
-        tokens.spaceXl,
+        tokens.spaceXl + bottomInset,
       ),
       itemCount: tracks.length,
       separatorBuilder: (_, _) => Divider(
@@ -1007,6 +1021,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     required BiliBeatsTokens tokens,
     required AppLocalizations l10n,
     required double horizontalPadding,
+    required double bottomInset,
     required bool stacked,
   }) {
     if (!playlistsAsync.hasValue) {
@@ -1016,10 +1031,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           l10n: l10n,
           retryKey: LibraryPage.retryButtonKey,
           message: formatCommandError(l10n, playlistsAsync.error!),
+          bottomInset: bottomInset,
           onRetry: _retryActiveTab,
         );
       }
-      return _LibraryLoadingState(tokens: tokens, l10n: l10n);
+      return _LibraryLoadingState(
+        tokens: tokens,
+        l10n: l10n,
+        bottomInset: bottomInset,
+      );
     }
 
     final master = _buildPlaylistMasterPanel(
@@ -1027,6 +1047,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       selectedPlaylist: selectedPlaylist,
       tokens: tokens,
       l10n: l10n,
+      bottomInset: stacked ? 0 : bottomInset,
     );
     final detail = _buildPlaylistDetailPanel(
       customPlaylists: customPlaylists,
@@ -1036,6 +1057,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       playback: playback,
       tokens: tokens,
       l10n: l10n,
+      bottomInset: bottomInset,
     );
 
     if (stacked) {
@@ -1044,7 +1066,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           horizontalPadding,
           0,
           horizontalPadding,
-          tokens.spaceLg,
+          0,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1067,7 +1089,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         horizontalPadding,
         0,
         horizontalPadding,
-        tokens.spaceLg,
+        0,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1087,6 +1109,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     required Playlist? selectedPlaylist,
     required BiliBeatsTokens tokens,
     required AppLocalizations l10n,
+    required double bottomInset,
   }) {
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
     return Column(
@@ -1130,6 +1153,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           SizedBox(height: tokens.spaceSm),
           Expanded(
             child: ListView.separated(
+              padding: EdgeInsets.only(bottom: tokens.spaceLg + bottomInset),
               itemCount: customPlaylists.length,
               separatorBuilder: (_, _) => SizedBox(height: tokens.spaceXs),
               itemBuilder: (context, index) {
@@ -1208,6 +1232,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     required PlaybackState? playback,
     required BiliBeatsTokens tokens,
     required AppLocalizations l10n,
+    required double bottomInset,
   }) {
     if (customPlaylists.isEmpty) {
       return _LibraryEmptyState(
@@ -1215,6 +1240,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         icon: Icons.queue_music_rounded,
         title: l10n.libraryPlaylistEmpty,
         hint: l10n.libraryPlaylistEmptyHint,
+        bottomInset: bottomInset,
       );
     }
 
@@ -1224,18 +1250,24 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         icon: Icons.queue_music_rounded,
         title: l10n.libraryPlaylistSelectHint,
         hint: l10n.libraryPlaylistEmptyHint,
+        bottomInset: bottomInset,
       );
     }
 
     Widget content;
     if (_playlistTracksLoading) {
-      content = _LibraryLoadingState(tokens: tokens, l10n: l10n);
+      content = _LibraryLoadingState(
+        tokens: tokens,
+        l10n: l10n,
+        bottomInset: bottomInset,
+      );
     } else if (_playlistTracksError != null) {
       content = _LibraryErrorState(
         tokens: tokens,
         l10n: l10n,
         retryKey: LibraryPage.retryButtonKey,
         message: formatCommandError(l10n, _playlistTracksError!),
+        bottomInset: bottomInset,
         onRetry: () => unawaited(_loadPlaylistTracks(selectedPlaylist)),
       );
     } else if (_playlistTracks.isEmpty) {
@@ -1244,10 +1276,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         icon: Icons.music_note_rounded,
         title: l10n.libraryPlaylistTracksEmpty,
         hint: l10n.libraryPlaylistTracksEmptyHint,
+        bottomInset: bottomInset,
       );
     } else {
       content = ListView.separated(
-        padding: EdgeInsets.only(bottom: tokens.spaceLg),
+        padding: EdgeInsets.only(bottom: tokens.spaceLg + bottomInset),
         itemCount: _playlistTracks.length,
         separatorBuilder: (_, _) => Divider(
           height: 1,
@@ -1367,6 +1400,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     required BiliBeatsTokens tokens,
     required AppLocalizations l10n,
     required double horizontalPadding,
+    required double bottomInset,
     required bool isCompact,
   }) {
     final collections = collectionsAsync.value;
@@ -1377,10 +1411,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           l10n: l10n,
           retryKey: LibraryPage.retryButtonKey,
           message: formatCommandError(l10n, collectionsAsync.error!),
+          bottomInset: bottomInset,
           onRetry: _retryActiveTab,
         );
       }
-      return _LibraryLoadingState(tokens: tokens, l10n: l10n);
+      return _LibraryLoadingState(
+        tokens: tokens,
+        l10n: l10n,
+        bottomInset: bottomInset,
+      );
     }
 
     if (collections.isEmpty) {
@@ -1389,6 +1428,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         icon: Icons.video_collection_outlined,
         title: l10n.libraryCollectionsEmpty,
         hint: l10n.libraryCollectionsEmptyHint,
+        bottomInset: bottomInset,
       );
     }
 
@@ -1397,7 +1437,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         horizontalPadding,
         0,
         horizontalPadding,
-        tokens.spaceXl,
+        tokens.spaceXl + bottomInset,
       ),
       itemCount: collections.length,
       separatorBuilder: (_, _) => SizedBox(height: tokens.spaceMd),
@@ -1449,11 +1489,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     required BiliBeatsTokens tokens,
     required AppLocalizations l10n,
     required double horizontalPadding,
+    required double bottomInset,
     required bool stacked,
   }) {
     if (!isLoggedIn) {
       final onPrimary = Theme.of(context).colorScheme.onPrimary;
       return _CenteredScrollContainer(
+        bottomInset: bottomInset,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Padding(
@@ -1517,10 +1559,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           l10n: l10n,
           retryKey: LibraryPage.retryButtonKey,
           message: formatCommandError(l10n, foldersAsync.error!),
+          bottomInset: bottomInset,
           onRetry: _retryActiveTab,
         );
       }
-      return _LibraryLoadingState(tokens: tokens, l10n: l10n);
+      return _LibraryLoadingState(
+        tokens: tokens,
+        l10n: l10n,
+        bottomInset: bottomInset,
+      );
     }
 
     if (folders.isEmpty) {
@@ -1529,6 +1576,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         icon: Icons.folder_open_rounded,
         title: l10n.libraryFavsEmpty,
         hint: l10n.libraryFavsEmptyHint,
+        bottomInset: bottomInset,
       );
     }
 
@@ -1536,6 +1584,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       folders: folders,
       tokens: tokens,
       l10n: l10n,
+      bottomInset: stacked ? 0 : bottomInset,
     );
     final detail = _buildFavItemsDetail(
       likedIds: likedIds,
@@ -1543,6 +1592,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       playback: playback,
       tokens: tokens,
       l10n: l10n,
+      bottomInset: bottomInset,
     );
 
     if (stacked) {
@@ -1551,7 +1601,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           horizontalPadding,
           0,
           horizontalPadding,
-          tokens.spaceLg,
+          0,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1571,7 +1621,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         horizontalPadding,
         0,
         horizontalPadding,
-        tokens.spaceLg,
+        0,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1590,8 +1640,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     required List<FavFolder> folders,
     required BiliBeatsTokens tokens,
     required AppLocalizations l10n,
+    required double bottomInset,
   }) {
     return ListView.separated(
+      padding: EdgeInsets.only(bottom: tokens.spaceLg + bottomInset),
       itemCount: folders.length,
       separatorBuilder: (_, _) => SizedBox(height: tokens.spaceXs),
       itemBuilder: (context, index) {
@@ -1682,6 +1734,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     required PlaybackState? playback,
     required BiliBeatsTokens tokens,
     required AppLocalizations l10n,
+    required double bottomInset,
   }) {
     final folder = _selectedFavFolder;
     if (folder == null) {
@@ -1690,11 +1743,16 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         icon: Icons.folder_open_rounded,
         title: l10n.libraryFavsSelectHint,
         hint: l10n.libraryFavsEmptyHint,
+        bottomInset: bottomInset,
       );
     }
 
     if (_favItemsLoading) {
-      return _LibraryLoadingState(tokens: tokens, l10n: l10n);
+      return _LibraryLoadingState(
+        tokens: tokens,
+        l10n: l10n,
+        bottomInset: bottomInset,
+      );
     }
     if (_favItemsError != null) {
       return _LibraryErrorState(
@@ -1702,6 +1760,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         l10n: l10n,
         retryKey: LibraryPage.favItemsRetryKey,
         message: formatCommandError(l10n, _favItemsError!),
+        bottomInset: bottomInset,
         onRetry: () => unawaited(_loadFavItemsFirstPage(folder)),
       );
     }
@@ -1711,6 +1770,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         icon: Icons.folder_open_rounded,
         title: l10n.libraryFavsItemsEmpty,
         hint: folder.title,
+        bottomInset: bottomInset,
       );
     }
 
@@ -1766,47 +1826,53 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   );
                 },
               ),
-              if (_favHasMore)
-                SliverPadding(
-                  padding: EdgeInsets.symmetric(vertical: tokens.spaceLg),
-                  sliver: SliverToBoxAdapter(
-                    child: Center(
-                      child: OutlinedButton(
-                        key: LibraryPage.favLoadMoreKey,
-                        onPressed: _favLoadingMore
-                            ? null
-                            : () => unawaited(_loadMoreFavItems()),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: tokens.textPrimary,
-                          side: BorderSide(color: tokens.hairline),
-                          backgroundColor: tokens.bgSurface,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: tokens.spaceXl,
-                            vertical: tokens.spaceMd,
-                          ),
-                          shape: const StadiumBorder(),
-                        ),
-                        child: _favLoadingMore
-                            ? Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: tokens.accent,
-                                    ),
-                                  ),
-                                  SizedBox(width: tokens.spaceSm),
-                                  Text(l10n.loading),
-                                ],
-                              )
-                            : Text(l10n.libraryFavsLoadMore),
-                      ),
-                    ),
-                  ),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  0,
+                  _favHasMore ? tokens.spaceLg : 0,
+                  0,
+                  tokens.spaceLg + bottomInset,
                 ),
+                sliver: SliverToBoxAdapter(
+                  child: _favHasMore
+                      ? Center(
+                          child: OutlinedButton(
+                            key: LibraryPage.favLoadMoreKey,
+                            onPressed: _favLoadingMore
+                                ? null
+                                : () => unawaited(_loadMoreFavItems()),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: tokens.textPrimary,
+                              side: BorderSide(color: tokens.hairline),
+                              backgroundColor: tokens.bgSurface,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: tokens.spaceXl,
+                                vertical: tokens.spaceMd,
+                              ),
+                              shape: const StadiumBorder(),
+                            ),
+                            child: _favLoadingMore
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: tokens.accent,
+                                        ),
+                                      ),
+                                      SizedBox(width: tokens.spaceSm),
+                                      Text(l10n.loading),
+                                    ],
+                                  )
+                                : Text(l10n.libraryFavsLoadMore),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ),
             ],
           ),
         ),
@@ -2446,18 +2512,23 @@ class _SmallBadge extends StatelessWidget {
 }
 
 class _CenteredScrollContainer extends StatelessWidget {
-  const _CenteredScrollContainer({required this.child});
+  const _CenteredScrollContainer({
+    required this.child,
+    this.bottomInset = 0,
+  });
 
   final Widget child;
+  final double bottomInset;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final minHeight = constraints.maxHeight.isFinite
-            ? constraints.maxHeight
+            ? (constraints.maxHeight - bottomInset).clamp(0.0, double.infinity)
             : 0.0;
         return SingleChildScrollView(
+          padding: EdgeInsets.only(bottom: bottomInset),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: minHeight),
             child: Center(child: child),
@@ -2472,14 +2543,17 @@ class _LibraryLoadingState extends StatelessWidget {
   const _LibraryLoadingState({
     required this.tokens,
     required this.l10n,
+    this.bottomInset = 0,
   });
 
   final BiliBeatsTokens tokens;
   final AppLocalizations l10n;
+  final double bottomInset;
 
   @override
   Widget build(BuildContext context) {
     return _CenteredScrollContainer(
+      bottomInset: bottomInset,
       child: Padding(
         padding: EdgeInsets.all(tokens.spaceMd),
         child: Column(
@@ -2511,16 +2585,19 @@ class _LibraryEmptyState extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.hint,
+    this.bottomInset = 0,
   });
 
   final BiliBeatsTokens tokens;
   final IconData icon;
   final String title;
   final String hint;
+  final double bottomInset;
 
   @override
   Widget build(BuildContext context) {
     return _CenteredScrollContainer(
+      bottomInset: bottomInset,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
         child: Padding(
@@ -2564,6 +2641,7 @@ class _LibraryErrorState extends StatelessWidget {
     required this.retryKey,
     required this.message,
     required this.onRetry,
+    this.bottomInset = 0,
   });
 
   final BiliBeatsTokens tokens;
@@ -2571,11 +2649,13 @@ class _LibraryErrorState extends StatelessWidget {
   final Key retryKey;
   final String message;
   final VoidCallback onRetry;
+  final double bottomInset;
 
   @override
   Widget build(BuildContext context) {
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
     return _CenteredScrollContainer(
+      bottomInset: bottomInset,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: Padding(

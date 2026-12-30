@@ -11,6 +11,7 @@ import '../../core/design_system/tokens.dart';
 import '../../core/l10n/generated/app_localizations.dart';
 import '../../shared/utils/local_toast.dart';
 import '../../shared/widgets/add_to_playlist_dialog.dart';
+import '../../shared/widgets/shell_insets.dart';
 import '../../shared/widgets/track_row.dart';
 
 enum _ProfileChartTab { weekly, allTime }
@@ -165,6 +166,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   Widget build(BuildContext context) {
     final tokens = BiliBeatsTokens.of(context);
     final l10n = AppLocalizations.of(context);
+    final shellInsets = BiliBeatsShellInsets.of(context);
     final statsAsync = ref.watch(listeningStatsProvider);
     final likedIds = ref.watch(likedIdsProvider);
     final queue = ref.watch(queueSnapshotProvider).value;
@@ -187,7 +189,12 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         if (stats == null) {
           if (statsAsync.hasError) {
             return Padding(
-              padding: EdgeInsets.all(horizontalPadding),
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                horizontalPadding + shellInsets.top,
+                horizontalPadding,
+                horizontalPadding + shellInsets.bottom,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
@@ -240,7 +247,12 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           }
 
           return Padding(
-            padding: EdgeInsets.all(horizontalPadding),
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              horizontalPadding + shellInsets.top,
+              horizontalPadding,
+              horizontalPadding + shellInsets.bottom,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
@@ -269,7 +281,12 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
         if (_isEmptyStats(stats)) {
           return Padding(
-            padding: EdgeInsets.all(horizontalPadding),
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              horizontalPadding + shellInsets.top,
+              horizontalPadding,
+              horizontalPadding + shellInsets.bottom,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
@@ -333,7 +350,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
                 horizontalPadding,
-                tokens.spaceXl,
+                tokens.spaceXl + shellInsets.top,
                 horizontalPadding,
                 tokens.spaceLg,
               ),
@@ -434,7 +451,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   horizontalPadding,
                   tokens.spaceLg,
                   horizontalPadding,
-                  tokens.space2xl,
+                  tokens.space2xl + shellInsets.bottom,
                 ),
                 sliver: SliverToBoxAdapter(
                   child: Container(
@@ -458,7 +475,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   horizontalPadding,
                   0,
                   horizontalPadding,
-                  tokens.space2xl,
+                  tokens.space2xl + shellInsets.bottom,
                 ),
                 sliver: SliverList.builder(
                   itemCount: activeEntries.length,

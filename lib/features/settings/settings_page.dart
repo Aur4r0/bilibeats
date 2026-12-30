@@ -10,6 +10,7 @@ import '../../core/design_system/tokens.dart';
 import '../../core/l10n/generated/app_localizations.dart';
 import '../../shared/utils/local_toast.dart';
 import '../../shared/widgets/artwork_image.dart';
+import '../../shared/widgets/shell_insets.dart';
 import '../auth/qr_login_dialog.dart';
 
 /// Desktop Settings destination managing Account sign-in/out, Appearance
@@ -133,6 +134,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final tokens = BiliBeatsTokens.of(context);
     final l10n = AppLocalizations.of(context);
+    final shellInsets = BiliBeatsShellInsets.of(context);
     final prefsAsync = ref.watch(appPreferencesProvider);
     final loadedPrefs = prefsAsync.value;
     final effectivePrefs = _optimisticPrefs ?? loadedPrefs;
@@ -151,9 +153,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
             horizontalPadding,
-            tokens.spaceLg,
+            tokens.spaceLg + shellInsets.top,
             horizontalPadding,
-            tokens.spaceXl,
+            tokens.spaceXl + shellInsets.bottom,
           ),
           child: Center(
             child: ConstrainedBox(

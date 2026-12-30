@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +14,7 @@ import '../utils/formatters.dart';
 import '../utils/local_toast.dart';
 import '../utils/lyrics_clock.dart';
 import 'artwork_image.dart';
+import 'liquid_glass_surface.dart';
 
 /// Persistent frosted bottom playback bar driving transport, local
 /// [LyricsClock] seek interpolation, play-mode cycling, like toggle, lyrics,
@@ -377,7 +377,9 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
       }
     });
 
-    final tokens = BiliBeatsTokens.of(context);
+    final tokens = widget.isLyricsOpen
+        ? BiliBeatsTokens.dark
+        : BiliBeatsTokens.of(context);
     final l10n = AppLocalizations.of(context);
     final queue = ref.watch(queueSnapshotProvider).value;
     final states = ref.watch(engineStatesProvider).value;
@@ -413,22 +415,21 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isCompact = constraints.maxWidth < BiliBeatsLayout.compactBreakpoint;
+        final isCompact = constraints.maxWidth < 800;
         final volumeWidth = isCompact ? 76.0 : 96.0;
 
-        return ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-            child: Container(
-              height: BiliBeatsLayout.playerBarHeight,
-              padding: EdgeInsets.symmetric(horizontal: tokens.spaceLg),
-              decoration: BoxDecoration(
-                color: tokens.playerBarFill,
-                border: Border(
-                  top: BorderSide(color: tokens.hairline, width: 1),
-                ),
-              ),
-              child: Row(
+        return LiquidGlassSurface(
+          variant: widget.isLyricsOpen
+              ? LiquidGlassVariant.darkOverlay
+              : LiquidGlassVariant.island,
+          borderRadius: BorderRadius.circular(BiliBeatsLayout.dockRadius),
+          useBackdropGroup: !widget.isLyricsOpen,
+          padding: EdgeInsets.symmetric(
+            horizontal: isCompact ? tokens.spaceMd : tokens.spaceLg,
+          ),
+          child: SizedBox(
+            height: BiliBeatsLayout.playerBarHeight,
+            child: Row(
                 children: <Widget>[
                   // Left: artwork, track info, like
                   Expanded(
@@ -689,8 +690,7 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
                 ],
               ),
             ),
-          ),
-        );
+          );
       },
     );
   }

@@ -12,6 +12,7 @@ import '../../shared/utils/formatters.dart';
 import '../../shared/utils/local_toast.dart';
 import '../../shared/widgets/add_to_playlist_dialog.dart';
 import '../../shared/widgets/artwork_image.dart';
+import '../../shared/widgets/shell_insets.dart';
 import '../../shared/widgets/track_row.dart';
 
 final RegExp _exactBvidRegex = RegExp(r'^BV[0-9A-Za-z]{10}$');
@@ -774,6 +775,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
     final tokens = BiliBeatsTokens.of(context);
     final l10n = AppLocalizations.of(context);
+    final shellInsets = BiliBeatsShellInsets.of(context);
     final queue = ref.watch(queueSnapshotProvider).value;
     final playback = ref.watch(engineStatesProvider).value?.playback;
     final likedIds = ref.watch(likedIdsProvider);
@@ -790,7 +792,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             Padding(
               padding: EdgeInsets.fromLTRB(
                 horizontalPadding,
-                tokens.spaceMd,
+                tokens.spaceMd + shellInsets.top,
                 horizontalPadding,
                 tokens.spaceSm,
               ),
@@ -814,6 +816,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   playback: playback,
                   likedIds: likedIds,
                   horizontalPadding: horizontalPadding,
+                  bottomInset: shellInsets.bottom,
                   isCompact: isCompact,
                 ),
                 _SearchMode.collections => _buildCollectionsTab(
@@ -824,6 +827,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   playback: playback,
                   likedIds: likedIds,
                   horizontalPadding: horizontalPadding,
+                  bottomInset: shellInsets.bottom,
                   isCompact: isCompact,
                 ),
                 _SearchMode.local => _buildLocalTab(
@@ -834,6 +838,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   playback: playback,
                   likedIds: likedIds,
                   horizontalPadding: horizontalPadding,
+                  bottomInset: shellInsets.bottom,
                 ),
               },
             ),
@@ -851,26 +856,36 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     required PlaybackState? playback,
     required Set<String> likedIds,
     required double horizontalPadding,
+    required double bottomInset,
     required bool isCompact,
   }) {
     if (_activeRawQuery.isEmpty) {
-      return _SearchEmptyPrompt(tokens: tokens, l10n: l10n);
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: _SearchEmptyPrompt(tokens: tokens, l10n: l10n),
+      );
     }
 
     if (_isLoading) {
-      return _SearchLoadingState(
-        tokens: tokens,
-        message: _activeBvid != null ? l10n.searchBvidDetected : l10n.loading,
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: _SearchLoadingState(
+          tokens: tokens,
+          message: _activeBvid != null ? l10n.searchBvidDetected : l10n.loading,
+        ),
       );
     }
 
     if (_error != null) {
-      return _SearchErrorState(
-        tokens: tokens,
-        l10n: l10n,
-        retryKey: SearchPage.retryButtonKey,
-        message: _formatSearchError(l10n, _error!),
-        onRetry: () => unawaited(_executeQuery(_activeRawQuery)),
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: _SearchErrorState(
+          tokens: tokens,
+          l10n: l10n,
+          retryKey: SearchPage.retryButtonKey,
+          message: _formatSearchError(l10n, _error!),
+          onRetry: () => unawaited(_executeQuery(_activeRawQuery)),
+        ),
       );
     }
 
@@ -885,16 +900,20 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         playback: playback,
         likedIds: likedIds,
         horizontalPadding: horizontalPadding,
+        bottomInset: bottomInset,
         isCompact: isCompact,
       );
     }
 
     if (_results.isEmpty) {
-      return _SearchNoResultsState(
-        tokens: tokens,
-        l10n: l10n,
-        title: l10n.searchNoResults,
-        query: _activeRawQuery,
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: _SearchNoResultsState(
+          tokens: tokens,
+          l10n: l10n,
+          title: l10n.searchNoResults,
+          query: _activeRawQuery,
+        ),
       );
     }
 
@@ -906,6 +925,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       playback: playback,
       likedIds: likedIds,
       horizontalPadding: horizontalPadding,
+      bottomInset: bottomInset,
     );
   }
 
@@ -917,37 +937,50 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     required PlaybackState? playback,
     required Set<String> likedIds,
     required double horizontalPadding,
+    required double bottomInset,
     required bool isCompact,
   }) {
     if (_activeRawQuery.isEmpty) {
-      return _SearchSimplePrompt(
-        tokens: tokens,
-        icon: Icons.video_collection_outlined,
-        title: l10n.searchTabCollections,
-        message: l10n.searchCollectionsEmpty,
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: _SearchSimplePrompt(
+          tokens: tokens,
+          icon: Icons.video_collection_outlined,
+          title: l10n.searchTabCollections,
+          message: l10n.searchCollectionsEmpty,
+        ),
       );
     }
 
     if (_collectionsLoading) {
-      return _SearchLoadingState(tokens: tokens, message: l10n.loading);
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: _SearchLoadingState(tokens: tokens, message: l10n.loading),
+      );
     }
 
     if (_collectionsError != null) {
-      return _SearchErrorState(
-        tokens: tokens,
-        l10n: l10n,
-        retryKey: SearchPage.collectionsRetryKey,
-        message: _formatSearchError(l10n, _collectionsError!),
-        onRetry: () => unawaited(_executeCollectionSearch(_activeRawQuery)),
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: _SearchErrorState(
+          tokens: tokens,
+          l10n: l10n,
+          retryKey: SearchPage.collectionsRetryKey,
+          message: _formatSearchError(l10n, _collectionsError!),
+          onRetry: () => unawaited(_executeCollectionSearch(_activeRawQuery)),
+        ),
       );
     }
 
     if (_collectionResults.isEmpty) {
-      return _SearchNoResultsState(
-        tokens: tokens,
-        l10n: l10n,
-        title: l10n.searchCollectionsNoResults,
-        query: _activeRawQuery,
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: _SearchNoResultsState(
+          tokens: tokens,
+          l10n: l10n,
+          title: l10n.searchCollectionsNoResults,
+          query: _activeRawQuery,
+        ),
       );
     }
 
@@ -1031,7 +1064,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             horizontalPadding,
             tokens.spaceLg,
             horizontalPadding,
-            tokens.spaceXl,
+            tokens.spaceXl + bottomInset,
           ),
           sliver: SliverToBoxAdapter(
             child: _collectionsHasMore
@@ -1085,6 +1118,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     required PlaybackState? playback,
     required Set<String> likedIds,
     required double horizontalPadding,
+    required double bottomInset,
   }) {
     final likedAsync = ref.watch(likedTracksProvider);
     final recentAsync = ref.watch(recentTracksProvider);
@@ -1129,28 +1163,40 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
     Widget content;
     if (!hasAnyData && anyLoading) {
-      content = _SearchLoadingState(tokens: tokens, message: l10n.loading);
+      content = Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: _SearchLoadingState(tokens: tokens, message: l10n.loading),
+      );
     } else if (!hasAnyData && allErrored && firstError != null) {
-      content = _SearchErrorState(
-        tokens: tokens,
-        l10n: l10n,
-        retryKey: SearchPage.localRetryKey,
-        message: _formatSearchError(l10n, firstError),
-        onRetry: onRetryLocal,
+      content = Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: _SearchErrorState(
+          tokens: tokens,
+          l10n: l10n,
+          retryKey: SearchPage.localRetryKey,
+          message: _formatSearchError(l10n, firstError),
+          onRetry: onRetryLocal,
+        ),
       );
     } else if (filterQuery.trim().isEmpty) {
-      content = _SearchSimplePrompt(
-        tokens: tokens,
-        icon: Icons.library_music_outlined,
-        title: l10n.searchTabLocal,
-        message: l10n.searchLocalEmpty,
+      content = Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: _SearchSimplePrompt(
+          tokens: tokens,
+          icon: Icons.library_music_outlined,
+          title: l10n.searchTabLocal,
+          message: l10n.searchLocalEmpty,
+        ),
       );
     } else if (filtered.isEmpty) {
-      content = _SearchNoResultsState(
-        tokens: tokens,
-        l10n: l10n,
-        title: l10n.searchLocalNoResults,
-        query: filterQuery.trim(),
+      content = Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: _SearchNoResultsState(
+          tokens: tokens,
+          l10n: l10n,
+          title: l10n.searchLocalNoResults,
+          query: filterQuery.trim(),
+        ),
       );
     } else {
       content = CustomScrollView(
@@ -1196,7 +1242,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               horizontalPadding,
               0,
               horizontalPadding,
-              tokens.spaceXl,
+              tokens.spaceXl + bottomInset,
             ),
             sliver: SliverList.separated(
               itemCount: filtered.length,
@@ -1308,6 +1354,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     required PlaybackState? playback,
     required Set<String> likedIds,
     required double horizontalPadding,
+    required double bottomInset,
     required bool isCompact,
   }) {
     final isMultiP = result.pages.length > 1;
@@ -1321,7 +1368,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             horizontalPadding,
             tokens.spaceSm,
             horizontalPadding,
-            tokens.spaceLg,
+            tokens.spaceLg + (isMultiP ? 0 : bottomInset),
           ),
           sliver: SliverToBoxAdapter(
             child: Column(
@@ -1383,7 +1430,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               horizontalPadding,
               0,
               horizontalPadding,
-              tokens.spaceXl,
+              tokens.spaceXl + bottomInset,
             ),
             sliver: SliverList.separated(
               itemCount: result.pages.length,
@@ -1426,6 +1473,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     required PlaybackState? playback,
     required Set<String> likedIds,
     required double horizontalPadding,
+    required double bottomInset,
   }) {
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
 
@@ -1518,7 +1566,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             horizontalPadding,
             tokens.spaceLg,
             horizontalPadding,
-            tokens.spaceXl,
+            tokens.spaceXl + bottomInset,
           ),
           sliver: SliverToBoxAdapter(
             child: _hasMore

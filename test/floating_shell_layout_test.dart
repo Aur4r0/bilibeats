@@ -1,0 +1,1013 @@
+import 'dart:async';
+
+import 'package:bilibeats/app/shell_page.dart';
+import 'package:bilibeats/core/bridge/api.dart';
+import 'package:bilibeats/core/bridge/bridge_session.dart';
+import 'package:bilibeats/core/bridge/frb_generated.dart';
+import 'package:bilibeats/core/design_system/tokens.dart';
+import 'package:bilibeats/core/l10n/generated/app_localizations.dart';
+import 'package:bilibeats/core/theme/app_theme.dart';
+import 'package:bilibeats/features/discover/discover_page.dart';
+import 'package:bilibeats/features/library/library_page.dart';
+import 'package:bilibeats/features/profile/profile_page.dart';
+import 'package:bilibeats/features/search/search_page.dart';
+import 'package:bilibeats/features/settings/settings_page.dart';
+import 'package:bilibeats/shared/widgets/ambient_glass_canvas.dart';
+import 'package:bilibeats/shared/widgets/liquid_glass_surface.dart';
+import 'package:bilibeats/shared/widgets/player_bar.dart';
+import 'package:bilibeats/shared/widgets/queue_drawer.dart';
+import 'package:bilibeats/shared/widgets/shell_insets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+Track _sampleTrack(
+  int index, {
+  String titlePrefix = 'Song',
+  String artist = 'Artist Name',
+  int durationSecs = 210,
+}) {
+  final numStr = index.toString().padLeft(2, '0');
+  return Track(
+    id: TrackId(bvid: 'BV10000000$numStr', cid: '$index'),
+    title: '$titlePrefix $index — Very Long Desktop Title Example',
+    artist: Artist(id: '$index', name: artist),
+    durationSecs: BigInt.from(durationSecs),
+    coverUrl: '',
+    pageCount: 1,
+  );
+}
+
+class _FakeBridgeApi implements RustLibApi {
+  _FakeBridgeApi({
+    this.prefs = const AppPreferences(
+      themeMode: 'light',
+      locale: 'zh',
+      motionMode: 'standard',
+      audioQuality: AudioQuality.high,
+      volume: 0.7,
+      playMode: PlayMode.sequential,
+    ),
+    List<Track>? queueItems,
+    List<Track>? likedItems,
+    List<Track>? toplistItems,
+    List<Track>? regionItems,
+    List<Track>? searchItems,
+    ListeningStats? stats,
+  }) : queueItems = queueItems ?? <Track>[_sampleTrack(1)],
+       likedItems = likedItems ?? <Track>[],
+       toplistItems = toplistItems ?? <Track>[],
+       regionItems = regionItems ?? <Track>[],
+       searchItems = searchItems ?? <Track>[],
+       stats =
+           stats ??
+           ListeningStats(
+             totalListenedMs: BigInt.zero,
+             totalPlays: BigInt.zero,
+             uniqueTracks: BigInt.zero,
+             weeklyTop: const [],
+             allTimeTop: const [],
+             annualTags: const [],
+             weeklyDailyCounts: U64Array7.init(),
+             timeDistributionPct: U8Array4.init(),
+           );
+
+  final statesController = StreamController<EngineStates>.broadcast();
+  final clockController = StreamController<PlaybackClockAnchor>.broadcast();
+  final queueController = StreamController<QueueSnapshot>.broadcast();
+  final lyricsController = StreamController<LyricsDocument?>.broadcast();
+  final authController = StreamController<AuthStatus>.broadcast();
+  final toastsController = StreamController<ToastEvent>.broadcast();
+
+  AppPreferences prefs;
+  final List<Track> queueItems;
+  final List<Track> likedItems;
+  final List<Track> toplistItems;
+  final List<Track> regionItems;
+  final List<Track> searchItems;
+  final ListeningStats stats;
+  AuthStatus currentAuth = const AuthStatus(loggedIn: false);
+  int togglePauseCalls = 0;
+
+  Future<void> close() async {
+    await statesController.close();
+    await clockController.close();
+    await queueController.close();
+    await lyricsController.close();
+    await authController.close();
+    await toastsController.close();
+  }
+
+  @override
+  Future<void> crateApiInitApp() async {}
+
+  @override
+  Future<String> crateApiPing({required String input}) async => 'pong: $input';
+
+  @override
+  Stream<BigInt> crateApiSubscribeHeartbeat() => const Stream.empty();
+
+  @override
+  Future<void> crateApiPlayBvid({required String bvid}) async {}
+
+  @override
+  Future<void> crateApiPlayTrack({required Track track}) async {}
+
+  @override
+  Future<void> crateApiPlayQueue({
+    required List<Track> tracks,
+    required BigInt startIndex,
+  }) async {}
+
+  @override
+  Future<void> crateApiEnqueueTrack({required Track track}) async {}
+
+  @override
+  Future<void> crateApiPlayQueueIndex({required BigInt index}) async {}
+
+  @override
+  Future<void> crateApiRemoveQueueIndex({required BigInt index}) async {}
+
+  @override
+  Future<void> crateApiClearQueue() async {}
+
+  @override
+  Future<void> crateApiNextTrack() async {}
+
+  @override
+  Future<void> crateApiPrevTrack() async {}
+
+  @override
+  Future<void> crateApiTogglePause() async {
+    togglePauseCalls++;
+  }
+
+  @override
+  Future<void> crateApiSeekMs({required BigInt positionMs}) async {}
+
+  @override
+  Future<void> crateApiSetVolume({required double volume}) async {}
+
+  @override
+  Future<void> crateApiSetPlayMode({required PlayMode mode}) async {}
+
+  @override
+  Future<void> crateApiStopPlayback() async {}
+
+  @override
+  Future<List<Track>> crateApiSearchTracks({
+    required String keyword,
+    required int page,
+  }) async => searchItems;
+
+  @override
+  Future<BvidLookupResult> crateApiLookupBvid({required String bvid}) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<QrLoginInfo> crateApiStartQrLogin() async =>
+      throw UnimplementedError();
+
+  @override
+  Future<QrPollResult> crateApiPollQrLogin({required String qrcodeKey}) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<AuthStatus> crateApiRestoreSession() async => currentAuth;
+
+  @override
+  Future<AuthStatus> crateApiLogout() async =>
+      const AuthStatus(loggedIn: false);
+
+  @override
+  Future<AuthStatus> crateApiAuthStatus() async => currentAuth;
+
+  @override
+  Future<List<Track>> crateApiListLiked() async => likedItems;
+
+  @override
+  Future<bool> crateApiToggleLike({required Track track}) async => true;
+
+  @override
+  Future<List<Track>> crateApiListRecent({required BigInt limit}) async =>
+      likedItems;
+
+  @override
+  Future<LyricsDocument?> crateApiCurrentLyrics() async => null;
+
+  @override
+  Future<AppPreferences> crateApiPreferences() async => prefs;
+
+  @override
+  Future<AppPreferences> crateApiUpdatePreferences({
+    required AppPreferences prefs,
+  }) async {
+    this.prefs = prefs;
+    return prefs;
+  }
+
+  @override
+  Stream<EngineStates> crateApiSubscribeStates() => statesController.stream;
+
+  @override
+  Stream<PlaybackClockAnchor> crateApiSubscribeClock() =>
+      clockController.stream;
+
+  @override
+  Stream<QueueSnapshot> crateApiSubscribeQueue() => queueController.stream;
+
+  @override
+  Stream<LyricsDocument?> crateApiSubscribeLyrics() => lyricsController.stream;
+
+  @override
+  Stream<AuthStatus> crateApiSubscribeAuth() => authController.stream;
+
+  @override
+  Stream<ToastEvent> crateApiSubscribeToasts() => toastsController.stream;
+
+  @override
+  Future<QueueSnapshot> crateApiRestoreQueueSnapshot() async => QueueSnapshot(
+    items: queueItems,
+    currentIndex: queueItems.isEmpty ? null : BigInt.zero,
+    positionMs: BigInt.from(30000),
+    playMode: PlayMode.sequential,
+  );
+
+  @override
+  Future<List<Track>> crateApiFetchToplist() async => toplistItems;
+
+  @override
+  Future<List<Track>> crateApiFetchRegionRcmd({
+    required int page,
+    required int count,
+  }) async => regionItems;
+
+  @override
+  Future<List<Track>> crateApiFetchRelatedTracks({
+    required String bvid,
+  }) async => const [];
+
+  @override
+  Future<List<Track>> crateApiStartRoaming({String? seedBvid}) async =>
+      const [];
+
+  @override
+  Future<List<BiliCollection>> crateApiSearchCollections({
+    required String keyword,
+    required int page,
+  }) async => const [];
+
+  @override
+  Future<List<FavFolder>> crateApiFetchFavFolders({required int uid}) async =>
+      const [];
+
+  @override
+  Future<FavItemsPage> crateApiFetchFavItems({
+    required FavFolder folder,
+    required int page,
+    required int pageSize,
+  }) async => const FavItemsPage(items: [], hasMore: false);
+
+  @override
+  Future<GeetestChallenge> crateApiStartSmsCaptcha() async =>
+      throw UnimplementedError();
+
+  @override
+  Future<GeetestResult> crateApiRunSmsGeetest({
+    required GeetestChallenge challenge,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<SmsSendResult> crateApiSendSmsCode({
+    required String countryCid,
+    required String phone,
+    required GeetestChallenge challenge,
+    required GeetestResult result,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<AuthStatus> crateApiSubmitSmsLogin({
+    required String countryCid,
+    required String phone,
+    required String code,
+    required String captchaKey,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<List<BiliCollection>> crateApiListSavedCollections() async => const [];
+
+  @override
+  Future<bool> crateApiToggleSavedCollection({
+    required BiliCollection collection,
+  }) async => false;
+
+  @override
+  Future<bool> crateApiRemoveSavedCollection({
+    required String collectionId,
+  }) async => false;
+
+  @override
+  Future<List<Playlist>> crateApiListPlaylists() async => const [];
+
+  @override
+  Future<Playlist> crateApiCreatePlaylist({required String name}) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<Playlist> crateApiRenamePlaylist({
+    required int playlistId,
+    required String newName,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<void> crateApiDeletePlaylist({required int playlistId}) async {}
+
+  @override
+  Future<List<Track>> crateApiPlaylistTracks({required int playlistId}) async =>
+      const [];
+
+  @override
+  Future<bool> crateApiAddToPlaylist({
+    required int playlistId,
+    required Track track,
+  }) async => false;
+
+  @override
+  Future<bool> crateApiRemoveFromPlaylist({
+    required int playlistId,
+    required String bvid,
+    required String cid,
+  }) async => false;
+
+  @override
+  Future<bool> crateApiMoveTrackBetweenPlaylists({
+    required int fromId,
+    required int toId,
+    required Track track,
+  }) async => false;
+
+  @override
+  Future<int> crateApiSetLyricOffset({
+    required String bvid,
+    required String cid,
+    required int offsetMs,
+  }) async => offsetMs;
+
+  @override
+  Future<ListeningStats> crateApiGetListeningStats() async => stats;
+}
+
+Future<void> _setSurfaceSize(WidgetTester tester, Size size) async {
+  await tester.binding.setSurfaceSize(size);
+  addTearDown(() async {
+    await tester.binding.setSurfaceSize(null);
+  });
+}
+
+Widget _buildTestApp({
+  required _FakeBridgeApi api,
+  required Widget child,
+  ThemeMode themeMode = ThemeMode.light,
+  Locale locale = const Locale('zh'),
+}) {
+  return ProviderScope(
+    overrides: [
+      bridgeSessionProvider.overrideWith((ref) {
+        final session = BridgeSession(
+          api: api,
+          onInit: () async {},
+          onDispose: () {},
+        );
+        ref.onDispose(() {
+          unawaited(session.dispose());
+        });
+        return session;
+      }),
+    ],
+    child: MaterialApp(
+      theme: BiliBeatsTheme.light(),
+      darkTheme: BiliBeatsTheme.dark(),
+      themeMode: themeMode,
+      locale: locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: child,
+    ),
+  );
+}
+
+void _expectNoFlutterErrors(WidgetTester tester) {
+  final dynamic exception = tester.takeException();
+  expect(exception, isNull, reason: 'Unexpected Flutter exception: $exception');
+}
+
+ListeningStats _populatedStats() {
+  final weeklyTop = <ListeningRankEntry>[
+    for (var i = 1; i <= 10; i++)
+      ListeningRankEntry(
+        track: _sampleTrack(i, titlePrefix: 'TopTrack'),
+        playCount: BigInt.from(20 - i),
+        totalListenedMs: BigInt.from((20 - i) * 210000),
+      ),
+  ];
+  final counts = U64Array7.init();
+  for (var i = 0; i < 7; i++) {
+    counts[i] = BigInt.from(i + 2);
+  }
+  final pct = U8Array4.init();
+  pct[0] = 20;
+  pct[1] = 35;
+  pct[2] = 30;
+  pct[3] = 15;
+  return ListeningStats(
+    totalListenedMs: BigInt.from(7200000),
+    totalPlays: BigInt.from(42),
+    uniqueTracks: BigInt.from(18),
+    weeklyTop: weeklyTop,
+    allTimeTop: weeklyTop,
+    annualTags: const <AnnualTag>[
+      AnnualTag(label: '深夜循环', category: 'habit'),
+      AnnualTag(label: '电子', category: 'genre'),
+    ],
+    weeklyDailyCounts: counts,
+    timeDistributionPct: pct,
+  );
+}
+
+void main() {
+  testWidgets(
+    'floating island shell mounts BackdropGroup, AmbientGlassCanvas, and LiquidGlassSurface chrome with exact geometry',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(1280, 800));
+      final api = _FakeBridgeApi(
+        queueItems: <Track>[_sampleTrack(1), _sampleTrack(2)],
+      );
+      addTearDown(api.close);
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          api: api,
+          child: BiliBeatsShell(
+            discoverBuilder: (context) {
+              final insets = BiliBeatsShellInsets.of(context);
+              return ColoredBox(
+                key: const ValueKey<String>('probe_stage'),
+                color: Colors.transparent,
+                child: Text('insets:${insets.top}:${insets.bottom}'),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BackdropGroup), findsOneWidget);
+      expect(find.byType(AmbientGlassCanvas), findsOneWidget);
+      expect(
+        tester.getRect(find.byType(AmbientGlassCanvas)),
+        const Rect.fromLTWH(0, 0, 1280, 800),
+      );
+
+      // Content stage spans full window height right of floating sidebar and injects insets.
+      final probeRect = tester.getRect(find.byKey(const ValueKey('probe_stage')));
+      expect(probeRect.left, BiliBeatsLayout.sidebarWidth + BiliBeatsLayout.islandMargin);
+      expect(probeRect.top, 0);
+      expect(probeRect.bottom, 800);
+      expect(probeRect.right, 1280);
+      expect(find.text('insets:68.0:100.0'), findsOneWidget);
+
+      // Floating sidebar island.
+      final sidebarGlass = find.ancestor(
+        of: find.byKey(BiliBeatsShell.navItemKey(AppSection.discover)),
+        matching: find.byType(LiquidGlassSurface),
+      );
+      expect(sidebarGlass, findsOneWidget);
+      final sidebarWidget = tester.widget<LiquidGlassSurface>(sidebarGlass);
+      expect(sidebarWidget.variant, LiquidGlassVariant.island);
+      expect(
+        sidebarWidget.borderRadius,
+        BorderRadius.circular(BiliBeatsLayout.islandRadius),
+      );
+      expect(
+        tester.getRect(sidebarGlass),
+        const Rect.fromLTWH(12, 12, BiliBeatsLayout.sidebarWidth, 776),
+      );
+      // Standard motion mode keeps live BackdropFilter blur enabled.
+      expect(find.byType(BackdropFilter), findsWidgets);
+
+      // Active nav item uses textPrimary label + accent icon for crisp contrast.
+      final discoverNav = find.byKey(BiliBeatsShell.navItemKey(AppSection.discover));
+      final discoverText = tester.widget<Text>(
+        find.descendant(of: discoverNav, matching: find.byType(Text)),
+      );
+      expect(discoverText.style?.color, BiliBeatsTokens.light.textPrimary);
+      final discoverIcon = tester.widget<Icon>(
+        find.descendant(of: discoverNav, matching: find.byType(Icon)),
+      );
+      expect(discoverIcon.color, BiliBeatsTokens.light.accent);
+
+      // Floating top search & utility capsules.
+      final searchCapsule = find.ancestor(
+        of: find.byKey(BiliBeatsShell.searchFieldKey),
+        matching: find.byType(LiquidGlassSurface),
+      );
+      final utilityCapsule = find.ancestor(
+        of: find.byKey(BiliBeatsShell.themeToggleKey),
+        matching: find.byType(LiquidGlassSurface),
+      );
+      expect(searchCapsule, findsOneWidget);
+      expect(utilityCapsule, findsOneWidget);
+      expect(
+        tester.widget<LiquidGlassSurface>(searchCapsule).variant,
+        LiquidGlassVariant.capsule,
+      );
+      expect(
+        tester.widget<LiquidGlassSurface>(utilityCapsule).variant,
+        LiquidGlassVariant.capsule,
+      );
+      expect(
+        find.ancestor(
+          of: find.byKey(BiliBeatsShell.localeToggleKey),
+          matching: find.byType(LiquidGlassSurface),
+        ),
+        findsOneWidget,
+      );
+      final searchRect = tester.getRect(searchCapsule);
+      final utilityRect = tester.getRect(utilityCapsule);
+      expect(searchRect.left, BiliBeatsLayout.sidebarWidth + 24);
+      expect(searchRect.top, 12);
+      expect(searchRect.height, BiliBeatsLayout.capsuleHeight);
+      expect(utilityRect.right, 1280 - 16);
+      expect(utilityRect.top, 12);
+      expect(utilityRect.height, BiliBeatsLayout.capsuleHeight);
+
+      // Floating bottom PlayerBar dock.
+      final playerBarFinder = find.byType(PlayerBar);
+      final playerBarRect = tester.getRect(playerBarFinder);
+      expect(
+        playerBarRect,
+        const Rect.fromLTWH(
+          BiliBeatsLayout.sidebarWidth + 24,
+          800 - 12 - BiliBeatsLayout.playerBarHeight,
+          1280 - (BiliBeatsLayout.sidebarWidth + 24) - 16,
+          BiliBeatsLayout.playerBarHeight,
+        ),
+      );
+      final playerBarGlass = find.descendant(
+        of: playerBarFinder,
+        matching: find.byType(LiquidGlassSurface),
+      );
+      expect(playerBarGlass, findsOneWidget);
+      final playerGlassWidget = tester.widget<LiquidGlassSurface>(playerBarGlass);
+      expect(playerGlassWidget.variant, LiquidGlassVariant.island);
+      expect(playerGlassWidget.useBackdropGroup, isTrue);
+      expect(
+        playerGlassWidget.borderRadius,
+        BorderRadius.circular(BiliBeatsLayout.dockRadius),
+      );
+
+      // Floating right QueueDrawer sits cleanly between top capsule and PlayerBar.
+      await tester.tap(find.byKey(PlayerBar.queueButtonKey));
+      await tester.pumpAndSettle();
+
+      final queueDrawerFinder = find.byType(QueueDrawer);
+      expect(queueDrawerFinder, findsOneWidget);
+      final queueRect = tester.getRect(queueDrawerFinder);
+      expect(queueRect.top, 68);
+      expect(queueRect.bottom, 700);
+      expect(queueRect.right, 1280 - 12);
+      expect(queueRect.width, BiliBeatsLayout.queueDrawerWidth);
+      expect(queueRect.top > utilityRect.bottom, isTrue);
+      expect(queueRect.bottom < playerBarRect.top, isTrue);
+
+      final queueGlass = find.descendant(
+        of: queueDrawerFinder,
+        matching: find.byType(LiquidGlassSurface),
+      );
+      expect(queueGlass, findsOneWidget);
+      expect(
+        tester.widget<LiquidGlassSurface>(queueGlass).variant,
+        LiquidGlassVariant.island,
+      );
+      expect(
+        tester.widget<LiquidGlassSurface>(queueGlass).borderRadius,
+        BorderRadius.circular(BiliBeatsLayout.islandRadius),
+      );
+
+      // Toast banner floats cleanly above PlayerBar at bottom >= 108px from bottom edge.
+      api.toastsController.add(
+        const ToastEvent(
+          level: ToastLevel.info,
+          code: ToastCode.custom,
+          message: 'Liquid Glass Toast',
+        ),
+      );
+      await tester.pumpAndSettle();
+      final toastCloseRect = tester.getRect(
+        find.byKey(BiliBeatsShell.toastCloseKey),
+      );
+      expect(toastCloseRect.bottom, lessThanOrEqualTo(800 - 108));
+
+      _expectNoFlutterErrors(tester);
+    },
+  );
+
+  testWidgets(
+    'opening LyricsOverlay in Light theme morphs PlayerBar to centered dark glass and keeps it tappable',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(1280, 800));
+      final api = _FakeBridgeApi(
+        prefs: const AppPreferences(
+          themeMode: 'light',
+          locale: 'en',
+          motionMode: 'standard',
+          audioQuality: AudioQuality.high,
+          volume: 0.7,
+          playMode: PlayMode.sequential,
+        ),
+      );
+      addTearDown(api.close);
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          api: api,
+          locale: const Locale('en'),
+          child: BiliBeatsShell(
+            lyricsOverlayBuilder: (context, onClose) => SizedBox.expand(
+              key: const ValueKey<String>('probe_lyrics_overlay'),
+              child: Align(
+                alignment: Alignment.topRight,
+                child: TextButton(
+                  key: const ValueKey<String>('probe_lyrics_close'),
+                  onPressed: onClose,
+                  child: const Text('Close'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open lyrics overlay.
+      await tester.tap(find.byKey(PlayerBar.lyricsButtonKey));
+      await tester.pumpAndSettle();
+
+      // LyricsOverlay fills the entire window behind PlayerBar.
+      expect(
+        tester.getRect(find.byKey(const ValueKey('probe_lyrics_overlay'))),
+        const Rect.fromLTWH(0, 0, 1280, 800),
+      );
+
+      // PlayerBar morphs symmetrically to left=24, right=1280-24, darkOverlay, standalone blur, dark Theme.
+      final playerBarFinder = find.byType(PlayerBar);
+      final morphRect = tester.getRect(playerBarFinder);
+      expect(morphRect.left, 24);
+      expect(morphRect.right, 1280 - 24);
+      expect(morphRect.bottom, 800 - 12);
+      expect(morphRect.height, BiliBeatsLayout.playerBarHeight);
+
+      final playerGlass = tester.widget<LiquidGlassSurface>(
+        find.descendant(
+          of: playerBarFinder,
+          matching: find.byType(LiquidGlassSurface),
+        ),
+      );
+      expect(playerGlass.variant, LiquidGlassVariant.darkOverlay);
+      expect(playerGlass.useBackdropGroup, isFalse);
+
+      final playerCtx = tester.element(playerBarFinder);
+      expect(Theme.of(playerCtx).brightness, Brightness.dark);
+
+      // Background shell layers exclude focus while lyrics overlay is open.
+      final sidebarExclude = find.ancestor(
+        of: find.byKey(BiliBeatsShell.navItemKey(AppSection.discover)),
+        matching: find.byType(ExcludeFocus),
+      );
+      expect(sidebarExclude, findsWidgets);
+      expect(
+        tester.widget<ExcludeFocus>(sidebarExclude.first).excluding,
+        isTrue,
+      );
+
+      // PlayerBar remains tappable above LyricsOverlay.
+      await tester.tap(find.byKey(PlayerBar.playPauseButtonKey));
+      await tester.pumpAndSettle();
+      expect(api.togglePauseCalls, 1);
+
+      // Toggling lyrics off restores island styling and sidebar-aligned geometry.
+      await tester.tap(find.byKey(PlayerBar.lyricsButtonKey));
+      await tester.pumpAndSettle();
+      final restoredRect = tester.getRect(playerBarFinder);
+      expect(restoredRect.left, BiliBeatsLayout.sidebarWidth + 24);
+      expect(restoredRect.right, 1280 - 16);
+      final restoredGlass = tester.widget<LiquidGlassSurface>(
+        find.descendant(
+          of: playerBarFinder,
+          matching: find.byType(LiquidGlassSurface),
+        ),
+      );
+      expect(restoredGlass.variant, LiquidGlassVariant.island);
+      expect(restoredGlass.useBackdropGroup, isTrue);
+      expect(Theme.of(tester.element(playerBarFinder)).brightness, Brightness.light);
+
+      _expectNoFlutterErrors(tester);
+    },
+  );
+
+  testWidgets(
+    'BiliBeatsShellInsets defaults to EdgeInsets.zero and PlayerBar fits 724px width in zh and en',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(960, 640));
+      EdgeInsets? resolvedInsets;
+      final api = _FakeBridgeApi(queueItems: <Track>[_sampleTrack(1)]);
+      addTearDown(api.close);
+
+      for (final localeCode in const <String>['zh', 'en']) {
+        await tester.pumpWidget(
+          _buildTestApp(
+            api: api,
+            locale: Locale(localeCode),
+            child: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  resolvedInsets = BiliBeatsShellInsets.of(context);
+                  return const Center(
+                    child: SizedBox(
+                      width: 724,
+                      child: PlayerBar(),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(resolvedInsets, EdgeInsets.zero);
+        expect(
+          tester.getSize(find.byType(PlayerBar)).width,
+          724,
+        );
+        _expectNoFlutterErrors(tester);
+      }
+    },
+  );
+
+  testWidgets(
+    'reduced motion mounts zero BackdropFilter widgets across shell, QueueDrawer, and open LyricsOverlay',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(1280, 800));
+      final api = _FakeBridgeApi(
+        prefs: const AppPreferences(
+          themeMode: 'light',
+          locale: 'en',
+          motionMode: 'reduced',
+          audioQuality: AudioQuality.high,
+          volume: 0.7,
+          playMode: PlayMode.sequential,
+        ),
+      );
+      addTearDown(api.close);
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          api: api,
+          locale: const Locale('en'),
+          child: BiliBeatsShell(
+            lyricsOverlayBuilder: (_, _) => const SizedBox.expand(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Shell chrome has zero BackdropFilter in reduced mode.
+      expect(find.byType(BackdropFilter), findsNothing);
+
+      // QueueDrawer open still has zero BackdropFilter.
+      await tester.tap(find.byKey(PlayerBar.queueButtonKey));
+      await tester.pumpAndSettle();
+      expect(find.byType(BackdropFilter), findsNothing);
+
+      // LyricsOverlay open still has zero BackdropFilter.
+      await tester.tap(find.byKey(PlayerBar.lyricsButtonKey));
+      await tester.pumpAndSettle();
+      expect(find.byType(BackdropFilter), findsNothing);
+
+      _expectNoFlutterErrors(tester);
+    },
+  );
+
+  testWidgets(
+    'scroll-under insets keep headers below floating top capsules and last items reachable above PlayerBar',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(960, 640));
+      final manyTracks = List<Track>.generate(18, (i) => _sampleTrack(i + 1));
+      final api = _FakeBridgeApi(
+        toplistItems: manyTracks.take(5).toList(),
+        regionItems: manyTracks,
+        likedItems: manyTracks,
+        searchItems: manyTracks,
+        stats: _populatedStats(),
+      );
+      addTearDown(api.close);
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          api: api,
+          child: const BiliBeatsShell(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final playerBarTop = tester.getRect(find.byType(PlayerBar)).top;
+      final topCapsuleBottom = tester
+          .getRect(
+            find.ancestor(
+              of: find.byKey(BiliBeatsShell.searchFieldKey),
+              matching: find.byType(LiquidGlassSurface),
+            ),
+          )
+          .bottom;
+
+      // Discover: refresh button clears top capsule; last region card scrolls above PlayerBar.
+      final discoverRefreshRect = tester.getRect(
+        find.byKey(DiscoverPage.refreshButtonKey),
+      );
+      expect(discoverRefreshRect.top, greaterThanOrEqualTo(topCapsuleBottom));
+
+      final lastDiscoverCard = find.byKey(
+        DiscoverPage.regionCardKey(manyTracks.length - 1),
+      );
+      await tester.scrollUntilVisible(
+        lastDiscoverCard,
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(DiscoverPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(lastDiscoverCard).bottom,
+        lessThanOrEqualTo(playerBarTop),
+      );
+
+      // Library: tab bar clears top capsule; last liked track scrolls above PlayerBar.
+      await tester.tap(find.byKey(BiliBeatsShell.navItemKey(AppSection.library)));
+      await tester.pumpAndSettle();
+      final libraryTabRect = tester.getRect(find.byKey(LibraryPage.likedTabKey));
+      expect(libraryTabRect.top, greaterThanOrEqualTo(topCapsuleBottom));
+
+      final lastLibraryTrack = find.byKey(
+        LibraryPage.trackRowKey(manyTracks.length - 1),
+      );
+      await tester.scrollUntilVisible(
+        lastLibraryTrack,
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(LibraryPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(lastLibraryTrack).bottom,
+        lessThanOrEqualTo(playerBarTop),
+      );
+
+      // Search: mode bar clears top capsule; last result scrolls above PlayerBar.
+      await tester.enterText(
+        find.byKey(BiliBeatsShell.searchFieldKey),
+        'synth',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      final searchModeRect = tester.getRect(find.byKey(SearchPage.videosTabKey));
+      expect(searchModeRect.top, greaterThanOrEqualTo(topCapsuleBottom));
+
+      final lastSearchRow = find.byKey(
+        SearchPage.resultRowKey(manyTracks.length - 1),
+      );
+      await tester.scrollUntilVisible(
+        lastSearchRow,
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(SearchPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(lastSearchRow).bottom,
+        lessThanOrEqualTo(playerBarTop),
+      );
+
+      // Profile: refresh button clears top capsule; last rank row scrolls above PlayerBar.
+      await tester.tap(find.byKey(BiliBeatsShell.navItemKey(AppSection.profile)));
+      await tester.pumpAndSettle();
+      final profileRefreshRect = tester.getRect(
+        find.byKey(ProfilePage.refreshButtonKey),
+      );
+      expect(profileRefreshRect.top, greaterThanOrEqualTo(topCapsuleBottom));
+
+      final lastProfileRow = find.byKey(ProfilePage.rankRowKey(9));
+      await tester.scrollUntilVisible(
+        lastProfileRow,
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(ProfilePage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(lastProfileRow).bottom,
+        lessThanOrEqualTo(playerBarTop),
+      );
+
+      // Settings: last option clears PlayerBar when scrolled to bottom.
+      await tester.tap(find.byKey(BiliBeatsShell.navItemKey(AppSection.settings)));
+      await tester.pumpAndSettle();
+      final settingsScroll = find
+          .descendant(
+            of: find.byType(SettingsPage),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(SettingsPage.qualityOptionKey(AudioQuality.hiRes)),
+        250,
+        scrollable: settingsScroll,
+      );
+      await tester.pumpAndSettle();
+      final settingsRect = tester.getRect(
+        find.byKey(SettingsPage.qualityOptionKey(AudioQuality.hiRes)),
+      );
+      expect(settingsRect.bottom, lessThanOrEqualTo(playerBarTop));
+
+      _expectNoFlutterErrors(tester);
+    },
+  );
+
+  for (final size in const <Size>[Size(960, 640), Size(1280, 800)]) {
+    for (final localeCode in const <String>['zh', 'en']) {
+      for (final themeMode in const <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {
+        testWidgets(
+          'zero overflow across all 5 tabs and open QueueDrawer at ${size.width.toInt()}x${size.height.toInt()} ($localeCode, ${themeMode.name})',
+          (tester) async {
+            await _setSurfaceSize(tester, size);
+            final sampleList = List<Track>.generate(6, (i) => _sampleTrack(i + 1));
+            final api = _FakeBridgeApi(
+              prefs: AppPreferences(
+                themeMode: themeMode == ThemeMode.dark ? 'dark' : 'light',
+                locale: localeCode,
+                motionMode: 'standard',
+                audioQuality: AudioQuality.high,
+                volume: 0.7,
+                playMode: PlayMode.sequential,
+              ),
+              queueItems: sampleList,
+              toplistItems: sampleList,
+              regionItems: sampleList,
+              likedItems: sampleList,
+              searchItems: sampleList,
+              stats: _populatedStats(),
+            );
+            addTearDown(api.close);
+
+            await tester.pumpWidget(
+              _buildTestApp(
+                api: api,
+                themeMode: themeMode,
+                locale: Locale(localeCode),
+                child: const BiliBeatsShell(),
+              ),
+            );
+            await tester.pumpAndSettle();
+            _expectNoFlutterErrors(tester);
+
+            // Open floating QueueDrawer while checking all 5 tabs.
+            await tester.tap(find.byKey(PlayerBar.queueButtonKey));
+            await tester.pumpAndSettle();
+            _expectNoFlutterErrors(tester);
+
+            for (final section in AppSection.values) {
+              await tester.tap(find.byKey(BiliBeatsShell.navItemKey(section)));
+              await tester.pumpAndSettle();
+              _expectNoFlutterErrors(tester);
+            }
+          },
+        );
+      }
+    }
+  }
+}

@@ -12,6 +12,7 @@ import '../../shared/utils/formatters.dart';
 import '../../shared/utils/local_toast.dart';
 import '../../shared/widgets/add_to_playlist_dialog.dart';
 import '../../shared/widgets/artwork_image.dart';
+import '../../shared/widgets/shell_insets.dart';
 import '../../shared/widgets/track_row.dart';
 
 /// Apple Music–inspired Discover destination featuring an Infinite Roaming hero
@@ -220,6 +221,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   Widget build(BuildContext context) {
     final tokens = BiliBeatsTokens.of(context);
     final l10n = AppLocalizations.of(context);
+    final shellInsets = BiliBeatsShellInsets.of(context);
     final toplistAsync = ref.watch(toplistProvider);
     final regionAsync = ref.watch(regionRcmdProvider);
     final regionNotifier = ref.read(regionRcmdProvider.notifier);
@@ -249,7 +251,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
                 horizontalPadding,
-                tokens.spaceLg,
+                tokens.spaceLg + shellInsets.top,
                 horizontalPadding,
                 tokens.spaceLg,
               ),
@@ -365,6 +367,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               tracks: regionTracks,
               columns: regionColumns,
               horizontalPadding: horizontalPadding,
+              bottomInset: shellInsets.bottom,
               currentKey: currentKey,
               playback: playback,
               likedIds: likedIds,
@@ -483,6 +486,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     required List<Track>? tracks,
     required int columns,
     required double horizontalPadding,
+    required double bottomInset,
     required String? currentKey,
     required PlaybackState? playback,
     required Set<String> likedIds,
@@ -496,7 +500,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             horizontalPadding,
             0,
             horizontalPadding,
-            tokens.spaceXl,
+            tokens.spaceXl + bottomInset,
           ),
           sliver: SliverToBoxAdapter(
             child: asyncState.hasError
@@ -520,7 +524,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             horizontalPadding,
             0,
             horizontalPadding,
-            tokens.spaceXl,
+            tokens.spaceXl + bottomInset,
           ),
           sliver: SliverToBoxAdapter(
             child: _InlineEmptyCard(
@@ -594,7 +598,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           horizontalPadding,
           tokens.spaceLg,
           horizontalPadding,
-          tokens.space2xl,
+          tokens.space2xl + bottomInset,
         ),
         sliver: SliverToBoxAdapter(
           child: hasMore
