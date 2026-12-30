@@ -22,6 +22,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navLibrary => 'Library';
 
   @override
+  String get navProfile => 'Profile';
+
+  @override
   String get navSettings => 'Settings';
 
   @override
@@ -607,6 +610,172 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get authDegradedNotice =>
       'Credential storage is restricted; running in degraded mode';
+
+  @override
+  String get authTabQr => 'QR Code';
+
+  @override
+  String get authTabSms => 'SMS Login';
+
+  @override
+  String get authSmsPrompt =>
+      'Verify your phone number to receive a one-time SMS login code';
+
+  @override
+  String get authSmsCountryLabel => 'Country';
+
+  @override
+  String get authSmsCountryHint => '86';
+
+  @override
+  String get authSmsPhoneLabel => 'Phone number';
+
+  @override
+  String get authSmsPhoneHint => 'Enter phone number';
+
+  @override
+  String get authSmsSendButton => 'Verify & Send SMS';
+
+  @override
+  String get authSmsSending => 'Sending…';
+
+  @override
+  String get authSmsVerifying => 'Complete verification in browser…';
+
+  @override
+  String authSmsResendCountdown(int seconds) {
+    return 'Resend in ${seconds}s';
+  }
+
+  @override
+  String get authSmsCodeLabel => 'SMS Code';
+
+  @override
+  String get authSmsCodeHint => 'Enter SMS code';
+
+  @override
+  String get authSmsSubmitButton => 'Sign In';
+
+  @override
+  String get authSmsCodeSent => 'Verification code sent. Check your messages';
+
+  @override
+  String get authSmsPhoneRequired =>
+      'Please enter a valid country code and phone number';
+
+  @override
+  String get authSmsCodeRequired => 'Please enter the SMS code';
+
+  @override
+  String get authSmsNeedSendFirst => 'Please verify and send an SMS code first';
+
+  @override
+  String get authSmsSendError => 'Failed to send SMS code. Please try again';
+
+  @override
+  String get authSmsLoginError =>
+      'SMS sign-in failed. Check your code and try again';
+
+  @override
+  String get profileTitle => 'Personal Center';
+
+  @override
+  String get profileSubtitle =>
+      'Listening stats, time-of-day trends, and top charts';
+
+  @override
+  String get profileRefresh => 'Refresh';
+
+  @override
+  String get profileTotalTime => 'Total Listening Time';
+
+  @override
+  String get profileTotalPlays => 'Total Plays';
+
+  @override
+  String get profileUniqueTracks => 'Unique Tracks';
+
+  @override
+  String profileDurationHoursMinutes(int hours, int minutes) {
+    return '${hours}h ${minutes}m';
+  }
+
+  @override
+  String profileDurationMinutes(int minutes) {
+    return '$minutes min';
+  }
+
+  @override
+  String get profileDurationLessThanMinute => '< 1 min';
+
+  @override
+  String get profileWeeklyActivityTitle => '7-Day Activity';
+
+  @override
+  String get profileWeekdayMon => 'Mon';
+
+  @override
+  String get profileWeekdayTue => 'Tue';
+
+  @override
+  String get profileWeekdayWed => 'Wed';
+
+  @override
+  String get profileWeekdayThu => 'Thu';
+
+  @override
+  String get profileWeekdayFri => 'Fri';
+
+  @override
+  String get profileWeekdaySat => 'Sat';
+
+  @override
+  String get profileWeekdaySun => 'Sun';
+
+  @override
+  String get profileTimeDistTitle => 'Time-of-Day Distribution';
+
+  @override
+  String get profileTimeMorning => 'Morning (5–10)';
+
+  @override
+  String get profileTimeDay => 'Day (11–17)';
+
+  @override
+  String get profileTimeEvening => 'Evening (18–21)';
+
+  @override
+  String get profileTimeNight => 'Night (22–4)';
+
+  @override
+  String get profileAnnualTagsTitle => 'Annual Listening Tags';
+
+  @override
+  String get profileWeeklyTopTab => 'Weekly Top 10';
+
+  @override
+  String get profileAllTimeTopTab => 'All-Time Top 100';
+
+  @override
+  String get profilePlayAll => 'Play All';
+
+  @override
+  String profilePlayCount(int count) {
+    return '$count plays';
+  }
+
+  @override
+  String get profileTopEmpty => 'No ranked tracks yet';
+
+  @override
+  String get profileEmptyTitle => 'No listening stats yet';
+
+  @override
+  String get profileEmptyHint =>
+      'Play a few tracks to generate your personal listening report and top charts';
+
+  @override
+  String get profileLoadError => 'Unable to load listening stats';
 
   @override
   String get settingsTitle => 'Settings';

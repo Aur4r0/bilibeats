@@ -13,6 +13,7 @@ import '../features/auth/qr_login_dialog.dart';
 import '../features/discover/discover_page.dart';
 import '../features/library/library_page.dart';
 import '../features/lyrics/lyrics_overlay.dart';
+import '../features/profile/profile_page.dart';
 import '../features/search/search_page.dart';
 import '../features/settings/settings_page.dart';
 import '../shared/utils/local_toast.dart';
@@ -21,7 +22,7 @@ import '../shared/widgets/player_bar.dart';
 import '../shared/widgets/queue_drawer.dart';
 
 /// Primary desktop navigation destinations inside [BiliBeatsShell].
-enum AppSection { discover, search, library, settings }
+enum AppSection { discover, search, library, profile, settings }
 
 /// Apple Music–inspired responsive desktop shell hosting the sidebar, top bar,
 /// main content slot, persistent [PlayerBar], slide-over [QueueDrawer],
@@ -33,6 +34,7 @@ class BiliBeatsShell extends ConsumerStatefulWidget {
     this.discoverBuilder,
     this.searchBuilder,
     this.libraryBuilder,
+    this.profileBuilder,
     this.settingsBuilder,
     this.lyricsOverlayBuilder,
     this.onAuthTap,
@@ -54,6 +56,7 @@ class BiliBeatsShell extends ConsumerStatefulWidget {
   final WidgetBuilder? discoverBuilder;
   final Widget Function(BuildContext context, String query)? searchBuilder;
   final WidgetBuilder? libraryBuilder;
+  final WidgetBuilder? profileBuilder;
   final WidgetBuilder? settingsBuilder;
   final Widget Function(BuildContext context, VoidCallback onClose)?
   lyricsOverlayBuilder;
@@ -217,6 +220,8 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
             SearchPage(query: _searchQuery),
       AppSection.library =>
         widget.libraryBuilder?.call(context) ?? const LibraryPage(),
+      AppSection.profile =>
+        widget.profileBuilder?.call(context) ?? const ProfilePage(),
       AppSection.settings =>
         widget.settingsBuilder?.call(context) ?? const SettingsPage(),
     };
@@ -582,6 +587,15 @@ class _Sidebar extends StatelessWidget {
                   selected: activeSection == AppSection.library,
                   tokens: tokens,
                   onTap: () => onSelectSection(AppSection.library),
+                ),
+                const SizedBox(height: 2),
+                _NavTile(
+                  key: BiliBeatsShell.navItemKey(AppSection.profile),
+                  icon: Icons.person_rounded,
+                  label: l10n.navProfile,
+                  selected: activeSection == AppSection.profile,
+                  tokens: tokens,
+                  onTap: () => onSelectSection(AppSection.profile),
                 ),
                 const SizedBox(height: 2),
                 _NavTile(

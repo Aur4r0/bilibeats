@@ -42,6 +42,7 @@ class BiliBeatsApp extends ConsumerStatefulWidget {
     this.discoverBuilder,
     this.searchBuilder,
     this.libraryBuilder,
+    this.profileBuilder,
     this.settingsBuilder,
     this.lyricsOverlayBuilder,
     this.onAuthTap,
@@ -53,6 +54,7 @@ class BiliBeatsApp extends ConsumerStatefulWidget {
   final WidgetBuilder? discoverBuilder;
   final Widget Function(BuildContext context, String query)? searchBuilder;
   final WidgetBuilder? libraryBuilder;
+  final WidgetBuilder? profileBuilder;
   final WidgetBuilder? settingsBuilder;
   final Widget Function(BuildContext context, VoidCallback onClose)?
   lyricsOverlayBuilder;
@@ -119,6 +121,7 @@ class _BiliBeatsAppState extends ConsumerState<BiliBeatsApp> {
             discoverBuilder: widget.discoverBuilder,
             searchBuilder: widget.searchBuilder,
             libraryBuilder: widget.libraryBuilder,
+            profileBuilder: widget.profileBuilder,
             settingsBuilder: widget.settingsBuilder,
             lyricsOverlayBuilder: widget.lyricsOverlayBuilder,
             onAuthTap: widget.onAuthTap,

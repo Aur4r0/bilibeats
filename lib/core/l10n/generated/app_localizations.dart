@@ -119,6 +119,12 @@ abstract class AppLocalizations {
   /// **'资料库'**
   String get navLibrary;
 
+  /// No description provided for @navProfile.
+  ///
+  /// In zh, this message translates to:
+  /// **'个人中心'**
+  String get navProfile;
+
   /// No description provided for @navSettings.
   ///
   /// In zh, this message translates to:
@@ -1168,6 +1174,312 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'凭据读取受限，当前处于降级模式'**
   String get authDegradedNotice;
+
+  /// No description provided for @authTabQr.
+  ///
+  /// In zh, this message translates to:
+  /// **'二维码登录'**
+  String get authTabQr;
+
+  /// No description provided for @authTabSms.
+  ///
+  /// In zh, this message translates to:
+  /// **'短信登录'**
+  String get authTabSms;
+
+  /// No description provided for @authSmsPrompt.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用绑定的手机号完成人机验证并接收短信验证码'**
+  String get authSmsPrompt;
+
+  /// No description provided for @authSmsCountryLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'区号'**
+  String get authSmsCountryLabel;
+
+  /// No description provided for @authSmsCountryHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'86'**
+  String get authSmsCountryHint;
+
+  /// No description provided for @authSmsPhoneLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'手机号'**
+  String get authSmsPhoneLabel;
+
+  /// No description provided for @authSmsPhoneHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入手机号'**
+  String get authSmsPhoneHint;
+
+  /// No description provided for @authSmsSendButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'验证并发送短信'**
+  String get authSmsSendButton;
+
+  /// No description provided for @authSmsSending.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在发送…'**
+  String get authSmsSending;
+
+  /// No description provided for @authSmsVerifying.
+  ///
+  /// In zh, this message translates to:
+  /// **'请在浏览器完成验证…'**
+  String get authSmsVerifying;
+
+  /// No description provided for @authSmsResendCountdown.
+  ///
+  /// In zh, this message translates to:
+  /// **'{seconds} 秒后重发'**
+  String authSmsResendCountdown(int seconds);
+
+  /// No description provided for @authSmsCodeLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'短信验证码'**
+  String get authSmsCodeLabel;
+
+  /// No description provided for @authSmsCodeHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入验证码'**
+  String get authSmsCodeHint;
+
+  /// No description provided for @authSmsSubmitButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录'**
+  String get authSmsSubmitButton;
+
+  /// No description provided for @authSmsCodeSent.
+  ///
+  /// In zh, this message translates to:
+  /// **'验证码已发送，请查收短信'**
+  String get authSmsCodeSent;
+
+  /// No description provided for @authSmsPhoneRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入有效的区号和手机号'**
+  String get authSmsPhoneRequired;
+
+  /// No description provided for @authSmsCodeRequired.
+  ///
+  /// In zh, this message translates to:
+  /// **'请输入短信验证码'**
+  String get authSmsCodeRequired;
+
+  /// No description provided for @authSmsNeedSendFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'请先点击「验证并发送短信」'**
+  String get authSmsNeedSendFirst;
+
+  /// No description provided for @authSmsSendError.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送验证码失败，请重试'**
+  String get authSmsSendError;
+
+  /// No description provided for @authSmsLoginError.
+  ///
+  /// In zh, this message translates to:
+  /// **'短信登录失败，请检查验证码后重试'**
+  String get authSmsLoginError;
+
+  /// No description provided for @profileTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'个人中心'**
+  String get profileTitle;
+
+  /// No description provided for @profileSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'听歌统计、时段分布与我的榜单'**
+  String get profileSubtitle;
+
+  /// No description provided for @profileRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新'**
+  String get profileRefresh;
+
+  /// No description provided for @profileTotalTime.
+  ///
+  /// In zh, this message translates to:
+  /// **'累计听歌时长'**
+  String get profileTotalTime;
+
+  /// No description provided for @profileTotalPlays.
+  ///
+  /// In zh, this message translates to:
+  /// **'累计播放次数'**
+  String get profileTotalPlays;
+
+  /// No description provided for @profileUniqueTracks.
+  ///
+  /// In zh, this message translates to:
+  /// **'听过曲目'**
+  String get profileUniqueTracks;
+
+  /// No description provided for @profileDurationHoursMinutes.
+  ///
+  /// In zh, this message translates to:
+  /// **'{hours} 小时 {minutes} 分钟'**
+  String profileDurationHoursMinutes(int hours, int minutes);
+
+  /// No description provided for @profileDurationMinutes.
+  ///
+  /// In zh, this message translates to:
+  /// **'{minutes} 分钟'**
+  String profileDurationMinutes(int minutes);
+
+  /// No description provided for @profileDurationLessThanMinute.
+  ///
+  /// In zh, this message translates to:
+  /// **'不足 1 分钟'**
+  String get profileDurationLessThanMinute;
+
+  /// No description provided for @profileWeeklyActivityTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'近 7 天活跃度'**
+  String get profileWeeklyActivityTitle;
+
+  /// No description provided for @profileWeekdayMon.
+  ///
+  /// In zh, this message translates to:
+  /// **'周一'**
+  String get profileWeekdayMon;
+
+  /// No description provided for @profileWeekdayTue.
+  ///
+  /// In zh, this message translates to:
+  /// **'周二'**
+  String get profileWeekdayTue;
+
+  /// No description provided for @profileWeekdayWed.
+  ///
+  /// In zh, this message translates to:
+  /// **'周三'**
+  String get profileWeekdayWed;
+
+  /// No description provided for @profileWeekdayThu.
+  ///
+  /// In zh, this message translates to:
+  /// **'周四'**
+  String get profileWeekdayThu;
+
+  /// No description provided for @profileWeekdayFri.
+  ///
+  /// In zh, this message translates to:
+  /// **'周五'**
+  String get profileWeekdayFri;
+
+  /// No description provided for @profileWeekdaySat.
+  ///
+  /// In zh, this message translates to:
+  /// **'周六'**
+  String get profileWeekdaySat;
+
+  /// No description provided for @profileWeekdaySun.
+  ///
+  /// In zh, this message translates to:
+  /// **'周日'**
+  String get profileWeekdaySun;
+
+  /// No description provided for @profileTimeDistTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'听歌时段分布'**
+  String get profileTimeDistTitle;
+
+  /// No description provided for @profileTimeMorning.
+  ///
+  /// In zh, this message translates to:
+  /// **'清晨 (5–10)'**
+  String get profileTimeMorning;
+
+  /// No description provided for @profileTimeDay.
+  ///
+  /// In zh, this message translates to:
+  /// **'白天 (11–17)'**
+  String get profileTimeDay;
+
+  /// No description provided for @profileTimeEvening.
+  ///
+  /// In zh, this message translates to:
+  /// **'傍晚 (18–21)'**
+  String get profileTimeEvening;
+
+  /// No description provided for @profileTimeNight.
+  ///
+  /// In zh, this message translates to:
+  /// **'夜晚 (22–4)'**
+  String get profileTimeNight;
+
+  /// No description provided for @profileAnnualTagsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'年度听歌标签'**
+  String get profileAnnualTagsTitle;
+
+  /// No description provided for @profileWeeklyTopTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'本周 Top 10'**
+  String get profileWeeklyTopTab;
+
+  /// No description provided for @profileAllTimeTopTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'历史 Top 100'**
+  String get profileAllTimeTopTab;
+
+  /// No description provided for @profilePlayAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放全部'**
+  String get profilePlayAll;
+
+  /// No description provided for @profilePlayCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 次'**
+  String profilePlayCount(int count);
+
+  /// No description provided for @profileTopEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无上榜曲目'**
+  String get profileTopEmpty;
+
+  /// No description provided for @profileEmptyTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有听歌统计'**
+  String get profileEmptyTitle;
+
+  /// No description provided for @profileEmptyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放几首歌曲后，你的专属听歌报告和榜单将在这里生成'**
+  String get profileEmptyHint;
+
+  /// No description provided for @profileLoadError.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法加载听歌统计'**
+  String get profileLoadError;
 
   /// No description provided for @settingsTitle.
   ///

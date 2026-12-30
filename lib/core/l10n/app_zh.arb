@@ -5,6 +5,7 @@
   "navDiscover": "发现",
   "navSearch": "搜索",
   "navLibrary": "资料库",
+  "navProfile": "个人中心",
   "navSettings": "设置",
   "searchPlaceholder": "搜索歌曲、歌手或粘贴 BV 号",
   "themeToggleTooltip": "切换浅色/深色外观",
@@ -343,6 +344,89 @@
   },
   "authNotLoggedIn": "未登录，登录可解锁更高音质与账号同步",
   "authDegradedNotice": "凭据读取受限，当前处于降级模式",
+  "authTabQr": "二维码登录",
+  "authTabSms": "短信登录",
+  "authSmsPrompt": "使用绑定的手机号完成人机验证并接收短信验证码",
+  "authSmsCountryLabel": "区号",
+  "authSmsCountryHint": "86",
+  "authSmsPhoneLabel": "手机号",
+  "authSmsPhoneHint": "请输入手机号",
+  "authSmsSendButton": "验证并发送短信",
+  "authSmsSending": "正在发送…",
+  "authSmsVerifying": "请在浏览器完成验证…",
+  "authSmsResendCountdown": "{seconds} 秒后重发",
+  "@authSmsResendCountdown": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "authSmsCodeLabel": "短信验证码",
+  "authSmsCodeHint": "请输入验证码",
+  "authSmsSubmitButton": "登录",
+  "authSmsCodeSent": "验证码已发送，请查收短信",
+  "authSmsPhoneRequired": "请输入有效的区号和手机号",
+  "authSmsCodeRequired": "请输入短信验证码",
+  "authSmsNeedSendFirst": "请先点击「验证并发送短信」",
+  "authSmsSendError": "发送验证码失败，请重试",
+  "authSmsLoginError": "短信登录失败，请检查验证码后重试",
+
+  "profileTitle": "个人中心",
+  "profileSubtitle": "听歌统计、时段分布与我的榜单",
+  "profileRefresh": "刷新",
+  "profileTotalTime": "累计听歌时长",
+  "profileTotalPlays": "累计播放次数",
+  "profileUniqueTracks": "听过曲目",
+  "profileDurationHoursMinutes": "{hours} 小时 {minutes} 分钟",
+  "@profileDurationHoursMinutes": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "profileDurationMinutes": "{minutes} 分钟",
+  "@profileDurationMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "profileDurationLessThanMinute": "不足 1 分钟",
+  "profileWeeklyActivityTitle": "近 7 天活跃度",
+  "profileWeekdayMon": "周一",
+  "profileWeekdayTue": "周二",
+  "profileWeekdayWed": "周三",
+  "profileWeekdayThu": "周四",
+  "profileWeekdayFri": "周五",
+  "profileWeekdaySat": "周六",
+  "profileWeekdaySun": "周日",
+  "profileTimeDistTitle": "听歌时段分布",
+  "profileTimeMorning": "清晨 (5–10)",
+  "profileTimeDay": "白天 (11–17)",
+  "profileTimeEvening": "傍晚 (18–21)",
+  "profileTimeNight": "夜晚 (22–4)",
+  "profileAnnualTagsTitle": "年度听歌标签",
+  "profileWeeklyTopTab": "本周 Top 10",
+  "profileAllTimeTopTab": "历史 Top 100",
+  "profilePlayAll": "播放全部",
+  "profilePlayCount": "{count} 次",
+  "@profilePlayCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "profileTopEmpty": "暂无上榜曲目",
+  "profileEmptyTitle": "还没有听歌统计",
+  "profileEmptyHint": "播放几首歌曲后，你的专属听歌报告和榜单将在这里生成",
+  "profileLoadError": "无法加载听歌统计",
 
   "settingsTitle": "设置",
   "settingsAppearanceSection": "外观",

@@ -22,6 +22,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get navLibrary => '资料库';
 
   @override
+  String get navProfile => '个人中心';
+
+  @override
   String get navSettings => '设置';
 
   @override
@@ -589,6 +592,167 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get authDegradedNotice => '凭据读取受限，当前处于降级模式';
+
+  @override
+  String get authTabQr => '二维码登录';
+
+  @override
+  String get authTabSms => '短信登录';
+
+  @override
+  String get authSmsPrompt => '使用绑定的手机号完成人机验证并接收短信验证码';
+
+  @override
+  String get authSmsCountryLabel => '区号';
+
+  @override
+  String get authSmsCountryHint => '86';
+
+  @override
+  String get authSmsPhoneLabel => '手机号';
+
+  @override
+  String get authSmsPhoneHint => '请输入手机号';
+
+  @override
+  String get authSmsSendButton => '验证并发送短信';
+
+  @override
+  String get authSmsSending => '正在发送…';
+
+  @override
+  String get authSmsVerifying => '请在浏览器完成验证…';
+
+  @override
+  String authSmsResendCountdown(int seconds) {
+    return '$seconds 秒后重发';
+  }
+
+  @override
+  String get authSmsCodeLabel => '短信验证码';
+
+  @override
+  String get authSmsCodeHint => '请输入验证码';
+
+  @override
+  String get authSmsSubmitButton => '登录';
+
+  @override
+  String get authSmsCodeSent => '验证码已发送，请查收短信';
+
+  @override
+  String get authSmsPhoneRequired => '请输入有效的区号和手机号';
+
+  @override
+  String get authSmsCodeRequired => '请输入短信验证码';
+
+  @override
+  String get authSmsNeedSendFirst => '请先点击「验证并发送短信」';
+
+  @override
+  String get authSmsSendError => '发送验证码失败，请重试';
+
+  @override
+  String get authSmsLoginError => '短信登录失败，请检查验证码后重试';
+
+  @override
+  String get profileTitle => '个人中心';
+
+  @override
+  String get profileSubtitle => '听歌统计、时段分布与我的榜单';
+
+  @override
+  String get profileRefresh => '刷新';
+
+  @override
+  String get profileTotalTime => '累计听歌时长';
+
+  @override
+  String get profileTotalPlays => '累计播放次数';
+
+  @override
+  String get profileUniqueTracks => '听过曲目';
+
+  @override
+  String profileDurationHoursMinutes(int hours, int minutes) {
+    return '$hours 小时 $minutes 分钟';
+  }
+
+  @override
+  String profileDurationMinutes(int minutes) {
+    return '$minutes 分钟';
+  }
+
+  @override
+  String get profileDurationLessThanMinute => '不足 1 分钟';
+
+  @override
+  String get profileWeeklyActivityTitle => '近 7 天活跃度';
+
+  @override
+  String get profileWeekdayMon => '周一';
+
+  @override
+  String get profileWeekdayTue => '周二';
+
+  @override
+  String get profileWeekdayWed => '周三';
+
+  @override
+  String get profileWeekdayThu => '周四';
+
+  @override
+  String get profileWeekdayFri => '周五';
+
+  @override
+  String get profileWeekdaySat => '周六';
+
+  @override
+  String get profileWeekdaySun => '周日';
+
+  @override
+  String get profileTimeDistTitle => '听歌时段分布';
+
+  @override
+  String get profileTimeMorning => '清晨 (5–10)';
+
+  @override
+  String get profileTimeDay => '白天 (11–17)';
+
+  @override
+  String get profileTimeEvening => '傍晚 (18–21)';
+
+  @override
+  String get profileTimeNight => '夜晚 (22–4)';
+
+  @override
+  String get profileAnnualTagsTitle => '年度听歌标签';
+
+  @override
+  String get profileWeeklyTopTab => '本周 Top 10';
+
+  @override
+  String get profileAllTimeTopTab => '历史 Top 100';
+
+  @override
+  String get profilePlayAll => '播放全部';
+
+  @override
+  String profilePlayCount(int count) {
+    return '$count 次';
+  }
+
+  @override
+  String get profileTopEmpty => '暂无上榜曲目';
+
+  @override
+  String get profileEmptyTitle => '还没有听歌统计';
+
+  @override
+  String get profileEmptyHint => '播放几首歌曲后，你的专属听歌报告和榜单将在这里生成';
+
+  @override
+  String get profileLoadError => '无法加载听歌统计';
 
   @override
   String get settingsTitle => '设置';
