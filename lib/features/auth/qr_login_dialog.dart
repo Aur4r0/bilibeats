@@ -10,6 +10,7 @@ import '../../core/bridge/bridge_session.dart';
 import '../../core/design_system/tokens.dart';
 import '../../core/l10n/generated/app_localizations.dart';
 import '../../shared/utils/local_toast.dart';
+import '../../shared/widgets/liquid_glass_surface.dart';
 
 enum _LoginMode { qr, sms }
 
@@ -63,6 +64,7 @@ class QrLoginDialog extends ConsumerStatefulWidget {
     return showDialog<AuthStatus>(
       context: context,
       barrierDismissible: true,
+      barrierColor: BiliBeatsTokens.of(context).modalBarrier,
       builder: (_) => QrLoginDialog(pollInterval: pollInterval),
     );
   }
@@ -564,53 +566,59 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
     final canSwitchMode = _phase != _QrDialogPhase.confirmed;
 
+    final radius = BorderRadius.circular(BiliBeatsLayout.islandRadius);
     return Dialog(
-      backgroundColor: tokens.bgElevated,
+      backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.radiusLg),
-        side: BorderSide(color: tokens.hairline),
-      ),
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: radius),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(tokens.spaceXl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      _mode == _LoginMode.qr ? l10n.authTitle : l10n.authTabSms,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge,
+        child: LiquidGlassSurface(
+          variant: LiquidGlassVariant.modal,
+          useBackdropGroup: false,
+          borderRadius: radius,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(tokens.spaceXl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        _mode == _LoginMode.qr
+                            ? l10n.authTitle
+                            : l10n.authTabSms,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    key: QrLoginDialog.closeButtonKey,
-                    tooltip: l10n.close,
-                    onPressed: _close,
-                    icon: const Icon(Icons.close_rounded, size: 19),
-                  ),
-                ],
-              ),
-              SizedBox(height: tokens.spaceSm),
-              _ModeSwitcher(
-                mode: _mode,
-                enabled: canSwitchMode,
-                tokens: tokens,
-                l10n: l10n,
-                onSelect: _switchMode,
-              ),
-              SizedBox(height: tokens.spaceLg),
-              if (_mode == _LoginMode.qr)
-                _buildQrContent(context, tokens, l10n, onPrimary)
-              else
-                _buildSmsContent(context, tokens, l10n, onPrimary),
-            ],
+                    IconButton(
+                      key: QrLoginDialog.closeButtonKey,
+                      tooltip: l10n.close,
+                      onPressed: _close,
+                      icon: const Icon(Icons.close_rounded, size: 19),
+                    ),
+                  ],
+                ),
+                SizedBox(height: tokens.spaceSm),
+                _ModeSwitcher(
+                  mode: _mode,
+                  enabled: canSwitchMode,
+                  tokens: tokens,
+                  l10n: l10n,
+                  onSelect: _switchMode,
+                ),
+                SizedBox(height: tokens.spaceLg),
+                if (_mode == _LoginMode.qr)
+                  _buildQrContent(context, tokens, l10n, onPrimary)
+                else
+                  _buildSmsContent(context, tokens, l10n, onPrimary),
+              ],
+            ),
           ),
         ),
       ),

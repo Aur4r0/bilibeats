@@ -9,6 +9,7 @@ import '../../core/design_system/tokens.dart';
 import '../../core/l10n/generated/app_localizations.dart';
 import '../utils/local_toast.dart';
 import 'artwork_image.dart';
+import 'liquid_glass_surface.dart';
 
 /// Reusable picker dialog for adding a [Track] to any custom local playlist,
 /// moving it out of [sourcePlaylistId], or creating a new playlist inline.
@@ -46,6 +47,7 @@ class AddToPlaylistDialog extends ConsumerStatefulWidget {
     return showDialog<bool>(
       context: context,
       barrierDismissible: true,
+      barrierColor: BiliBeatsTokens.of(context).modalBarrier,
       builder: (_) => AddToPlaylistDialog(
         track: track,
         sourcePlaylistId: sourcePlaylistId,
@@ -215,21 +217,24 @@ class _AddToPlaylistDialogState extends ConsumerState<AddToPlaylistDialog> {
         )
         .toList();
 
+    final radius = BorderRadius.circular(BiliBeatsLayout.islandRadius);
     return Dialog(
-      backgroundColor: tokens.bgElevated,
+      backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.radiusLg),
-        side: BorderSide(color: tokens.hairline),
-      ),
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: radius),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(tokens.spaceXl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
+        child: LiquidGlassSurface(
+          variant: LiquidGlassVariant.modal,
+          useBackdropGroup: false,
+          borderRadius: radius,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(tokens.spaceXl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
               Row(
                 children: <Widget>[
                   Expanded(
@@ -501,7 +506,8 @@ class _AddToPlaylistDialogState extends ConsumerState<AddToPlaylistDialog> {
                   ),
                 ),
               ],
-            ],
+              ],
+            ),
           ),
         ),
       ),

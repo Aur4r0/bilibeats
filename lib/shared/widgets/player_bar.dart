@@ -383,9 +383,9 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
       }
     });
 
-    final parentBrightness = Theme.of(context).brightness;
+    final parentTheme = Theme.of(context);
     final wrapInDarkTheme =
-        widget.isLyricsOpen && parentBrightness != Brightness.dark;
+        widget.isLyricsOpen && parentTheme.brightness != Brightness.dark;
     final tokens = widget.isLyricsOpen
         ? BiliBeatsTokens.dark
         : BiliBeatsTokens.of(context);
@@ -707,10 +707,10 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
       },
     );
 
-    if (wrapInDarkTheme) {
-      return Theme(data: BiliBeatsTheme.dark(), child: barContent);
-    }
-    return barContent;
+    return Theme(
+      data: wrapInDarkTheme ? BiliBeatsTheme.dark() : parentTheme,
+      child: barContent,
+    );
   }
 }
 

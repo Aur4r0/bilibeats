@@ -11,6 +11,7 @@ import '../../core/l10n/generated/app_localizations.dart';
 import '../../shared/utils/local_toast.dart';
 import '../../shared/widgets/add_to_playlist_dialog.dart';
 import '../../shared/widgets/artwork_image.dart';
+import '../../shared/widgets/liquid_glass_surface.dart';
 import '../../shared/widgets/shell_insets.dart';
 import '../../shared/widgets/track_row.dart';
 import '../auth/qr_login_dialog.dart';
@@ -2265,6 +2266,7 @@ class _PlaylistNameDialog extends StatefulWidget {
     return showDialog<String>(
       context: context,
       barrierDismissible: true,
+      barrierColor: BiliBeatsTokens.of(context).modalBarrier,
       builder: (_) => _PlaylistNameDialog(
         title: title,
         confirmLabel: confirmLabel,
@@ -2309,75 +2311,79 @@ class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
     final l10n = AppLocalizations.of(context);
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
 
+    final radius = BorderRadius.circular(BiliBeatsLayout.islandRadius);
     return Dialog(
-      backgroundColor: tokens.bgElevated,
+      backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.radiusLg),
-        side: BorderSide(color: tokens.hairline),
-      ),
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: radius),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(tokens.spaceXl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                widget.title,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              SizedBox(height: tokens.spaceMd),
-              TextField(
-                key: LibraryPage.playlistNameFieldKey,
-                controller: _controller,
-                autofocus: true,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _submit(),
-                onChanged: (_) {
-                  if (_validationError != null) {
-                    setState(() => _validationError = null);
-                  }
-                },
-                style: TextStyle(fontSize: 13, color: tokens.textPrimary),
-                decoration: InputDecoration(
-                  labelText: l10n.libraryPlaylistNameLabel,
-                  hintText: l10n.libraryPlaylistNameHint,
-                ),
-              ),
-              if (_validationError != null) ...<Widget>[
-                SizedBox(height: tokens.spaceXs),
+        child: LiquidGlassSurface(
+          variant: LiquidGlassVariant.modal,
+          useBackdropGroup: false,
+          borderRadius: radius,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(tokens.spaceXl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
                 Text(
-                  _validationError!,
-                  style: TextStyle(fontSize: 12, color: tokens.errorText),
+                  widget.title,
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
-              ],
-              SizedBox(height: tokens.spaceLg),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: <Widget>[
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(null),
-                    style: TextButton.styleFrom(
-                      foregroundColor: tokens.textSecondary,
-                    ),
-                    child: Text(l10n.cancel),
+                SizedBox(height: tokens.spaceMd),
+                TextField(
+                  key: LibraryPage.playlistNameFieldKey,
+                  controller: _controller,
+                  autofocus: true,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _submit(),
+                  onChanged: (_) {
+                    if (_validationError != null) {
+                      setState(() => _validationError = null);
+                    }
+                  },
+                  style: TextStyle(fontSize: 13, color: tokens.textPrimary),
+                  decoration: InputDecoration(
+                    labelText: l10n.libraryPlaylistNameLabel,
+                    hintText: l10n.libraryPlaylistNameHint,
                   ),
-                  SizedBox(width: tokens.spaceSm),
-                  FilledButton(
-                    key: LibraryPage.playlistDialogConfirmKey,
-                    onPressed: _submit,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: tokens.accent,
-                      foregroundColor: onPrimary,
-                      shape: const StadiumBorder(),
-                    ),
-                    child: Text(widget.confirmLabel),
+                ),
+                if (_validationError != null) ...<Widget>[
+                  SizedBox(height: tokens.spaceXs),
+                  Text(
+                    _validationError!,
+                    style: TextStyle(fontSize: 12, color: tokens.errorText),
                   ),
                 ],
-              ),
-            ],
+                SizedBox(height: tokens.spaceLg),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: <Widget>[
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(null),
+                      style: TextButton.styleFrom(
+                        foregroundColor: tokens.textSecondary,
+                      ),
+                      child: Text(l10n.cancel),
+                    ),
+                    SizedBox(width: tokens.spaceSm),
+                    FilledButton(
+                      key: LibraryPage.playlistDialogConfirmKey,
+                      onPressed: _submit,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: tokens.accent,
+                        foregroundColor: onPrimary,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Text(widget.confirmLabel),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -2397,6 +2403,7 @@ class _DeletePlaylistDialog extends StatelessWidget {
     return showDialog<bool>(
       context: context,
       barrierDismissible: true,
+      barrierColor: BiliBeatsTokens.of(context).modalBarrier,
       builder: (_) => _DeletePlaylistDialog(playlistName: playlistName),
     );
   }
@@ -2406,69 +2413,73 @@ class _DeletePlaylistDialog extends StatelessWidget {
     final tokens = BiliBeatsTokens.of(context);
     final l10n = AppLocalizations.of(context);
 
+    final radius = BorderRadius.circular(BiliBeatsLayout.islandRadius);
     return Dialog(
-      backgroundColor: tokens.bgElevated,
+      backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.radiusLg),
-        side: BorderSide(color: tokens.hairline),
-      ),
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: radius),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(tokens.spaceXl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Icon(
-                    Icons.warning_amber_rounded,
-                    size: 22,
-                    color: tokens.errorText,
-                  ),
-                  SizedBox(width: tokens.spaceSm),
-                  Expanded(
-                    child: Text(
-                      l10n.libraryPlaylistDeleteTitle,
-                      style: Theme.of(context).textTheme.titleLarge,
+        child: LiquidGlassSurface(
+          variant: LiquidGlassVariant.modal,
+          useBackdropGroup: false,
+          borderRadius: radius,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(tokens.spaceXl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 22,
+                      color: tokens.errorText,
                     ),
-                  ),
-                ],
-              ),
-              SizedBox(height: tokens.spaceMd),
-              Text(
-                l10n.libraryPlaylistDeleteConfirm(playlistName),
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: tokens.textSecondary,
+                    SizedBox(width: tokens.spaceSm),
+                    Expanded(
+                      child: Text(
+                        l10n.libraryPlaylistDeleteTitle,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              SizedBox(height: tokens.spaceLg),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: <Widget>[
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    style: TextButton.styleFrom(
-                      foregroundColor: tokens.textSecondary,
-                    ),
-                    child: Text(l10n.cancel),
+                SizedBox(height: tokens.spaceMd),
+                Text(
+                  l10n.libraryPlaylistDeleteConfirm(playlistName),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: tokens.textSecondary,
                   ),
-                  SizedBox(width: tokens.spaceSm),
-                  FilledButton(
-                    key: LibraryPage.playlistDeleteConfirmKey,
-                    onPressed: () => Navigator.of(context).pop(true),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: tokens.toastError,
-                      foregroundColor: tokens.toastErrorForeground,
-                      shape: const StadiumBorder(),
+                ),
+                SizedBox(height: tokens.spaceLg),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: <Widget>[
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      style: TextButton.styleFrom(
+                        foregroundColor: tokens.textSecondary,
+                      ),
+                      child: Text(l10n.cancel),
                     ),
-                    child: Text(l10n.libraryPlaylistDelete),
-                  ),
-                ],
-              ),
-            ],
+                    SizedBox(width: tokens.spaceSm),
+                    FilledButton(
+                      key: LibraryPage.playlistDeleteConfirmKey,
+                      onPressed: () => Navigator.of(context).pop(true),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: tokens.toastError,
+                        foregroundColor: tokens.toastErrorForeground,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Text(l10n.libraryPlaylistDelete),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

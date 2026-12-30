@@ -17,6 +17,7 @@ import '../../shared/shaders/fluid_glow_background.dart';
 import '../../shared/utils/local_toast.dart';
 import '../../shared/utils/lyrics_clock.dart';
 import '../../shared/widgets/artwork_image.dart';
+import '../../shared/widgets/liquid_glass_surface.dart';
 
 /// Returns the active lyric line index for [positionMs] adjusted by [offsetMs],
 /// matching `bilibeats_core::lyrics::active_lyric_index`.
@@ -52,6 +53,7 @@ class LyricsOverlay extends ConsumerStatefulWidget {
     this.glowProgramOverride,
     this.glowProgramLoader,
     this.paletteExtractor,
+    this.bottomSafeInset = 0.0,
     @visibleForTesting this.elapsedNowOverride,
   });
 
@@ -89,6 +91,10 @@ class LyricsOverlay extends ConsumerStatefulWidget {
   final FragmentProgram? glowProgramOverride;
   final Future<FragmentProgram> Function()? glowProgramLoader;
   final CoverPaletteExtractor? paletteExtractor;
+
+  /// Bottom clearance reserved for floating shell chrome (e.g. `PlayerBar`)
+  /// when mounted inside `BiliBeatsShell`. Defaults to `0.0` standalone.
+  final double bottomSafeInset;
 
   /// Optional monotonic elapsed-time source used for deterministic lifecycle
   /// catch-up tests.
@@ -643,7 +649,9 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
                   : overlayTokens.space2xl;
               final bodyHeight = math.max(
                 200.0,
-                constraints.maxHeight - BiliBeatsLayout.topBarHeight,
+                constraints.maxHeight -
+                    BiliBeatsLayout.topBarHeight -
+                    widget.bottomSafeInset,
               );
               final artworkSize = math.min(
                 340.0,
@@ -659,6 +667,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
                     sourceLabel: sourceLabel,
                     hasTranslations: hasTranslations,
                     showTranslations: _showTranslations,
+                    reducedMotion: reducedMotion,
                     tokens: overlayTokens,
                     accentColor: themeTokens.accent,
                     l10n: l10n,
@@ -674,7 +683,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
                         horizontalPadding,
                         overlayTokens.spaceSm,
                         horizontalPadding,
-                        overlayTokens.spaceLg,
+                        overlayTokens.spaceLg + widget.bottomSafeInset,
                       ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -689,6 +698,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
                               isBusy: isBusy,
                               showOffsetBar: track != null && lines.isNotEmpty,
                               offsetMs: offsetMs,
+                              reducedMotion: reducedMotion,
                               tokens: overlayTokens,
                               accentColor: themeTokens.accent,
                               l10n: l10n,
@@ -895,6 +905,7 @@ class _OverlayHeader extends StatelessWidget {
     required this.sourceLabel,
     required this.hasTranslations,
     required this.showTranslations,
+    required this.reducedMotion,
     required this.tokens,
     required this.accentColor,
     required this.l10n,
@@ -906,6 +917,7 @@ class _OverlayHeader extends StatelessWidget {
   final String sourceLabel;
   final bool hasTranslations;
   final bool showTranslations;
+  final bool reducedMotion;
   final BiliBeatsTokens tokens;
   final Color accentColor;
   final AppLocalizations l10n;
@@ -923,16 +935,22 @@ class _OverlayHeader extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
         child: Row(
           children: <Widget>[
-            IconButton(
-              key: LyricsOverlay.closeButtonKey,
-              tooltip: l10n.lyricsCollapse,
-              onPressed: onClose,
-              iconSize: 24,
-              style: IconButton.styleFrom(
-                foregroundColor: tokens.textPrimary,
-                backgroundColor: tokens.textPrimary.withValues(alpha: 0.10),
+            LiquidGlassSurface(
+              variant: LiquidGlassVariant.darkOverlay,
+              useBackdropGroup: false,
+              borderRadius: BiliBeatsRadii.borderPill,
+              reducedMotion: reducedMotion,
+              child: IconButton(
+                key: LyricsOverlay.closeButtonKey,
+                tooltip: l10n.lyricsCollapse,
+                onPressed: onClose,
+                iconSize: 24,
+                style: IconButton.styleFrom(
+                  foregroundColor: tokens.textPrimary,
+                  backgroundColor: Colors.transparent,
+                ),
+                icon: const Icon(Icons.keyboard_arrow_down_rounded),
               ),
-              icon: const Icon(Icons.keyboard_arrow_down_rounded),
             ),
             SizedBox(width: tokens.spaceMd),
             if (sourceLabel.isNotEmpty)
@@ -954,35 +972,41 @@ class _OverlayHeader extends StatelessWidget {
                 message: showTranslations
                     ? l10n.lyricsHideTranslation
                     : l10n.lyricsShowTranslation,
-                child: OutlinedButton.icon(
-                  key: LyricsOverlay.translationToggleKey,
-                  onPressed: onToggleTranslations,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: showTranslations
-                        ? tokens.textPrimary
-                        : mutedText,
-                    backgroundColor: showTranslations
-                        ? accentColor.withValues(alpha: 0.30)
-                        : tokens.textPrimary.withValues(alpha: 0.08),
-                    side: BorderSide(
-                      color: showTranslations
-                          ? accentColor.withValues(alpha: 0.70)
-                          : tokens.textPrimary.withValues(alpha: 0.18),
+                child: LiquidGlassSurface(
+                  variant: LiquidGlassVariant.darkOverlay,
+                  useBackdropGroup: false,
+                  borderRadius: BiliBeatsRadii.borderPill,
+                  reducedMotion: reducedMotion,
+                  child: OutlinedButton.icon(
+                    key: LyricsOverlay.translationToggleKey,
+                    onPressed: onToggleTranslations,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: showTranslations
+                          ? tokens.textPrimary
+                          : mutedText,
+                      backgroundColor: showTranslations
+                          ? accentColor.withValues(alpha: 0.24)
+                          : Colors.transparent,
+                      side: BorderSide(
+                        color: showTranslations
+                            ? accentColor.withValues(alpha: 0.72)
+                            : Colors.transparent,
+                      ),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.spaceMd,
+                        vertical: 6,
+                      ),
+                      shape: const StadiumBorder(),
                     ),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: tokens.spaceMd,
-                      vertical: 6,
-                    ),
-                    shape: const StadiumBorder(),
-                  ),
-                  icon: const Icon(Icons.translate_rounded, size: 15),
-                  label: Text(
-                    l10n.lyricsTranslationLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                    icon: const Icon(Icons.translate_rounded, size: 15),
+                    label: Text(
+                      l10n.lyricsTranslationLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -1003,6 +1027,7 @@ class _NowPlayingPane extends StatelessWidget {
     required this.isBusy,
     required this.showOffsetBar,
     required this.offsetMs,
+    required this.reducedMotion,
     required this.tokens,
     required this.accentColor,
     required this.l10n,
@@ -1022,6 +1047,7 @@ class _NowPlayingPane extends StatelessWidget {
   final bool isBusy;
   final bool showOffsetBar;
   final int offsetMs;
+  final bool reducedMotion;
   final BiliBeatsTokens tokens;
   final Color accentColor;
   final AppLocalizations l10n;
@@ -1122,66 +1148,78 @@ class _NowPlayingPane extends StatelessWidget {
                 ],
               ),
               SizedBox(height: tokens.spaceLg),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: <Widget>[
-                  IconButton(
-                    key: LyricsOverlay.prevButtonKey,
-                    tooltip: l10n.playerPrevious,
-                    onPressed: onPrev,
-                    iconSize: 28,
-                    style: IconButton.styleFrom(
-                      foregroundColor: tokens.textPrimary,
-                    ),
-                    icon: const Icon(Icons.skip_previous_rounded),
-                  ),
-                  SizedBox(width: tokens.spaceLg),
-                  SizedBox(
-                    width: 52,
-                    height: 52,
-                    child: IconButton(
-                      key: LyricsOverlay.playPauseButtonKey,
-                      tooltip: isPlaying ? l10n.playerPause : l10n.playerPlay,
-                      onPressed: onPlayPause,
+              LiquidGlassSurface(
+                variant: LiquidGlassVariant.darkOverlay,
+                useBackdropGroup: false,
+                borderRadius: BiliBeatsRadii.borderPill,
+                reducedMotion: reducedMotion,
+                padding: EdgeInsets.symmetric(
+                  horizontal: tokens.spaceMd,
+                  vertical: tokens.spaceXs,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    IconButton(
+                      key: LyricsOverlay.prevButtonKey,
+                      tooltip: l10n.playerPrevious,
+                      onPressed: onPrev,
+                      iconSize: 28,
                       style: IconButton.styleFrom(
-                        backgroundColor: tokens.textPrimary,
-                        foregroundColor: tokens.bgCanvas,
-                        shape: const CircleBorder(),
+                        foregroundColor: tokens.textPrimary,
                       ),
-                      icon: isBusy
-                          ? SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.2,
-                                color: tokens.bgCanvas,
+                      icon: const Icon(Icons.skip_previous_rounded),
+                    ),
+                    SizedBox(width: tokens.spaceMd),
+                    SizedBox(
+                      width: 52,
+                      height: 52,
+                      child: IconButton(
+                        key: LyricsOverlay.playPauseButtonKey,
+                        tooltip: isPlaying ? l10n.playerPause : l10n.playerPlay,
+                        onPressed: onPlayPause,
+                        style: IconButton.styleFrom(
+                          backgroundColor: tokens.textPrimary,
+                          foregroundColor: tokens.bgCanvas,
+                          shape: const CircleBorder(),
+                        ),
+                        icon: isBusy
+                            ? SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.2,
+                                  color: tokens.bgCanvas,
+                                ),
+                              )
+                            : Icon(
+                                isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                size: 30,
                               ),
-                            )
-                          : Icon(
-                              isPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              size: 30,
-                            ),
+                      ),
                     ),
-                  ),
-                  SizedBox(width: tokens.spaceLg),
-                  IconButton(
-                    key: LyricsOverlay.nextButtonKey,
-                    tooltip: l10n.playerNext,
-                    onPressed: onNext,
-                    iconSize: 28,
-                    style: IconButton.styleFrom(
-                      foregroundColor: tokens.textPrimary,
+                    SizedBox(width: tokens.spaceMd),
+                    IconButton(
+                      key: LyricsOverlay.nextButtonKey,
+                      tooltip: l10n.playerNext,
+                      onPressed: onNext,
+                      iconSize: 28,
+                      style: IconButton.styleFrom(
+                        foregroundColor: tokens.textPrimary,
+                      ),
+                      icon: const Icon(Icons.skip_next_rounded),
                     ),
-                    icon: const Icon(Icons.skip_next_rounded),
-                  ),
-                ],
+                  ],
+                ),
               ),
               if (showOffsetBar) ...<Widget>[
                 SizedBox(height: tokens.spaceMd),
                 _LyricOffsetBar(
                   offsetMs: offsetMs,
+                  reducedMotion: reducedMotion,
                   tokens: tokens,
                   accentColor: accentColor,
                   l10n: l10n,
@@ -1201,6 +1239,7 @@ class _NowPlayingPane extends StatelessWidget {
 class _LyricOffsetBar extends StatelessWidget {
   const _LyricOffsetBar({
     required this.offsetMs,
+    required this.reducedMotion,
     required this.tokens,
     required this.accentColor,
     required this.l10n,
@@ -1210,6 +1249,7 @@ class _LyricOffsetBar extends StatelessWidget {
   });
 
   final int offsetMs;
+  final bool reducedMotion;
   final BiliBeatsTokens tokens;
   final Color accentColor;
   final AppLocalizations l10n;
@@ -1230,14 +1270,19 @@ class _LyricOffsetBar extends StatelessWidget {
 
     return FittedBox(
       fit: BoxFit.scaleDown,
-      child: DecoratedBox(
-        key: LyricsOverlay.offsetBarKey,
-        decoration: BoxDecoration(
-          color: pillFill,
-          borderRadius: BorderRadius.circular(tokens.radiusPill),
-          border: Border.all(color: pillBorder, width: 0.9),
-        ),
-        child: Row(
+      child: LiquidGlassSurface(
+        variant: LiquidGlassVariant.darkOverlay,
+        useBackdropGroup: false,
+        borderRadius: BorderRadius.circular(tokens.radiusPill),
+        reducedMotion: reducedMotion,
+        child: DecoratedBox(
+          key: LyricsOverlay.offsetBarKey,
+          decoration: BoxDecoration(
+            color: pillFill,
+            borderRadius: BorderRadius.circular(tokens.radiusPill),
+            border: Border.all(color: pillBorder, width: 0.9),
+          ),
+          child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Tooltip(
@@ -1355,6 +1400,7 @@ class _LyricOffsetBar extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

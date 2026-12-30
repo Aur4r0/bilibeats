@@ -378,6 +378,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
       unawaited(
         showDialog<void>(
           context: context,
+          barrierColor: BiliBeatsTokens.of(context).modalBarrier,
           builder: (_) => _AccountDialog(auth: auth!),
         ),
       );
@@ -646,7 +647,10 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                                       context,
                                       _closeLyrics,
                                     ) ??
-                                    LyricsOverlay(onClose: _closeLyrics),
+                                    LyricsOverlay(
+                                      onClose: _closeLyrics,
+                                      bottomSafeInset: bottomInset,
+                                    ),
                               )
                             : const SizedBox.shrink(
                                 key: ValueKey<String>(
@@ -1207,91 +1211,97 @@ class _AccountDialogState extends ConsumerState<_AccountDialog> {
         ? l10n.authLoggedInAs(username)
         : l10n.profileLoggedIn;
 
+    final radius = BorderRadius.circular(BiliBeatsLayout.islandRadius);
     return Dialog(
-      backgroundColor: tokens.bgElevated,
+      backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.radiusLg),
-        side: BorderSide(color: tokens.hairline),
-      ),
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: radius),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(tokens.spaceXl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              ArtworkImage(
-                url: widget.auth.avatarUrl,
-                size: 56,
-                borderRadius: BiliBeatsRadii.pill,
-                placeholderIcon: Icons.person_rounded,
-              ),
-              SizedBox(height: tokens.spaceMd),
-              Text(
-                accountHeading,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              if (widget.auth.uid != null) ...<Widget>[
-                SizedBox(height: tokens.spaceXs),
-                Text(
-                  l10n.authUidLabel(widget.auth.uid!),
-                  style: Theme.of(context).textTheme.bodySmall,
+        child: LiquidGlassSurface(
+          variant: LiquidGlassVariant.modal,
+          useBackdropGroup: false,
+          borderRadius: radius,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all(tokens.spaceXl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                ArtworkImage(
+                  url: widget.auth.avatarUrl,
+                  size: 56,
+                  borderRadius: BiliBeatsRadii.pill,
+                  placeholderIcon: Icons.person_rounded,
                 ),
-              ],
-              if (widget.auth.degradedReason != null) ...<Widget>[
-                SizedBox(height: tokens.spaceSm),
+                SizedBox(height: tokens.spaceMd),
                 Text(
-                  l10n.authDegradedNotice,
+                  accountHeading,
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: tokens.toastWarning,
-                  ),
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
-              ],
-              if (_errorMessage != null) ...<Widget>[
-                SizedBox(height: tokens.spaceSm),
-                Text(
-                  _errorMessage!,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: tokens.errorText,
-                  ),
-                ),
-              ],
-              SizedBox(height: tokens.spaceLg),
-              Wrap(
-                spacing: tokens.spaceSm,
-                runSpacing: tokens.spaceSm,
-                alignment: WrapAlignment.center,
-                children: <Widget>[
-                  OutlinedButton(
-                    key: BiliBeatsShell.accountCloseKey,
-                    onPressed: _isLoggingOut
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: tokens.textPrimary,
-                      side: BorderSide(color: tokens.hairline),
-                      backgroundColor: tokens.bgSurface,
-                      shape: const StadiumBorder(),
-                    ),
-                    child: Text(l10n.close),
-                  ),
-                  FilledButton(
-                    key: BiliBeatsShell.accountLogoutKey,
-                    onPressed: _isLoggingOut ? null : () => unawaited(_logout()),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: tokens.toastError,
-                      foregroundColor: Colors.white,
-                      shape: const StadiumBorder(),
-                    ),
-                    child: Text(l10n.authLogout),
+                if (widget.auth.uid != null) ...<Widget>[
+                  SizedBox(height: tokens.spaceXs),
+                  Text(
+                    l10n.authUidLabel(widget.auth.uid!),
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
-              ),
-            ],
+                if (widget.auth.degradedReason != null) ...<Widget>[
+                  SizedBox(height: tokens.spaceSm),
+                  Text(
+                    l10n.authDegradedNotice,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: tokens.toastWarning,
+                    ),
+                  ),
+                ],
+                if (_errorMessage != null) ...<Widget>[
+                  SizedBox(height: tokens.spaceSm),
+                  Text(
+                    _errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: tokens.errorText,
+                    ),
+                  ),
+                ],
+                SizedBox(height: tokens.spaceLg),
+                Wrap(
+                  spacing: tokens.spaceSm,
+                  runSpacing: tokens.spaceSm,
+                  alignment: WrapAlignment.center,
+                  children: <Widget>[
+                    OutlinedButton(
+                      key: BiliBeatsShell.accountCloseKey,
+                      onPressed: _isLoggingOut
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: tokens.textPrimary,
+                        side: BorderSide(color: tokens.hairline),
+                        backgroundColor: tokens.bgSurface,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Text(l10n.close),
+                    ),
+                    FilledButton(
+                      key: BiliBeatsShell.accountLogoutKey,
+                      onPressed: _isLoggingOut
+                          ? null
+                          : () => unawaited(_logout()),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: tokens.toastError,
+                        foregroundColor: Colors.white,
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Text(l10n.authLogout),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

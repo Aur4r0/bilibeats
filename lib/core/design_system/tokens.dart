@@ -86,6 +86,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     required this.glassSpecularBottom,
     required this.glassInnerGlow,
     required this.glassShadow,
+    required this.modalBarrier,
     this.spaceXs = BiliBeatsSpacing.xs,
     this.spaceSm = BiliBeatsSpacing.sm,
     this.spaceMd = BiliBeatsSpacing.md,
@@ -131,6 +132,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
   final Color glassSpecularBottom;
   final Color glassInnerGlow;
   final Color glassShadow;
+  final Color modalBarrier;
 
   final double spaceXs;
   final double spaceSm;
@@ -179,6 +181,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     glassSpecularBottom: Color(0x4DFFFFFF),
     glassInnerGlow: Color(0x52FFFFFF),
     glassShadow: Color(0x1F0F172A),
+    modalBarrier: Color(0x38000000),
   );
 
   static const BiliBeatsTokens dark = BiliBeatsTokens(
@@ -210,6 +213,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     glassSpecularBottom: Color(0x18FFFFFF),
     glassInnerGlow: Color(0x1AFFFFFF),
     glassShadow: Color(0x66000000),
+    modalBarrier: Color(0x59000000),
   );
 
   /// Retrieves [BiliBeatsTokens] from the current [Theme], falling back to the
@@ -250,6 +254,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     Color? glassSpecularBottom,
     Color? glassInnerGlow,
     Color? glassShadow,
+    Color? modalBarrier,
     double? spaceXs,
     double? spaceSm,
     double? spaceMd,
@@ -296,6 +301,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
       glassSpecularBottom: glassSpecularBottom ?? this.glassSpecularBottom,
       glassInnerGlow: glassInnerGlow ?? this.glassInnerGlow,
       glassShadow: glassShadow ?? this.glassShadow,
+      modalBarrier: modalBarrier ?? this.modalBarrier,
       spaceXs: spaceXs ?? this.spaceXs,
       spaceSm: spaceSm ?? this.spaceSm,
       spaceMd: spaceMd ?? this.spaceMd,
@@ -372,6 +378,8 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
           Color.lerp(glassInnerGlow, other.glassInnerGlow, t) ?? glassInnerGlow,
       glassShadow:
           Color.lerp(glassShadow, other.glassShadow, t) ?? glassShadow,
+      modalBarrier:
+          Color.lerp(modalBarrier, other.modalBarrier, t) ?? modalBarrier,
       spaceXs: lerpDouble(spaceXs, other.spaceXs, t) ?? spaceXs,
       spaceSm: lerpDouble(spaceSm, other.spaceSm, t) ?? spaceSm,
       spaceMd: lerpDouble(spaceMd, other.spaceMd, t) ?? spaceMd,
