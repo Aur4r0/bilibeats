@@ -43,8 +43,14 @@ abstract final class BiliBeatsLayout {
   static const double sidebarCompactWidth = 196;
   static const double compactBreakpoint = 1080;
   static const double topBarHeight = 56;
-  static const double playerBarHeight = 78;
+  static const double playerBarHeight = 76;
   static const double queueDrawerWidth = 320;
+  static const double islandMargin = 12;
+  static const double islandRadius = 20;
+  static const double dockRadius = 22;
+  static const double capsuleHeight = 44;
+  static const double glassBlurSigma = 24;
+  static const double glassBlurSigmaLight = 18;
 }
 
 /// Apple Music–inspired color, surface, border, spacing, radius, and motion
@@ -73,6 +79,13 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     required this.toastErrorForeground,
     required this.errorText,
     required this.shadowColor,
+    required this.glassFill,
+    required this.glassFillDense,
+    required this.glassFillSubtle,
+    required this.glassSpecularTop,
+    required this.glassSpecularBottom,
+    required this.glassInnerGlow,
+    required this.glassShadow,
     this.spaceXs = BiliBeatsSpacing.xs,
     this.spaceSm = BiliBeatsSpacing.sm,
     this.spaceMd = BiliBeatsSpacing.md,
@@ -111,6 +124,13 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
   final Color toastErrorForeground;
   final Color errorText;
   final Color shadowColor;
+  final Color glassFill;
+  final Color glassFillDense;
+  final Color glassFillSubtle;
+  final Color glassSpecularTop;
+  final Color glassSpecularBottom;
+  final Color glassInnerGlow;
+  final Color glassShadow;
 
   final double spaceXs;
   final double spaceSm;
@@ -152,6 +172,13 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     toastErrorForeground: Color(0xFFFFFFFF),
     errorText: Color(0xFFB91C1C),
     shadowColor: Color(0x14000000),
+    glassFill: Color(0xB8FFFFFF),
+    glassFillDense: Color(0xE8FBFBFD),
+    glassFillSubtle: Color(0x9EFFFFFF),
+    glassSpecularTop: Color(0xE6FFFFFF),
+    glassSpecularBottom: Color(0x4DFFFFFF),
+    glassInnerGlow: Color(0x52FFFFFF),
+    glassShadow: Color(0x1F0F172A),
   );
 
   static const BiliBeatsTokens dark = BiliBeatsTokens(
@@ -176,6 +203,13 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     toastErrorForeground: Color(0xFFFFFFFF),
     errorText: Color(0xFFFF453A),
     shadowColor: Color(0x52000000),
+    glassFill: Color(0xA61A1A22),
+    glassFillDense: Color(0xE01C1C24),
+    glassFillSubtle: Color(0x8822222C),
+    glassSpecularTop: Color(0x4DFFFFFF),
+    glassSpecularBottom: Color(0x18FFFFFF),
+    glassInnerGlow: Color(0x1AFFFFFF),
+    glassShadow: Color(0x66000000),
   );
 
   /// Retrieves [BiliBeatsTokens] from the current [Theme], falling back to the
@@ -209,6 +243,13 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     Color? toastErrorForeground,
     Color? errorText,
     Color? shadowColor,
+    Color? glassFill,
+    Color? glassFillDense,
+    Color? glassFillSubtle,
+    Color? glassSpecularTop,
+    Color? glassSpecularBottom,
+    Color? glassInnerGlow,
+    Color? glassShadow,
     double? spaceXs,
     double? spaceSm,
     double? spaceMd,
@@ -248,6 +289,13 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
       toastErrorForeground: toastErrorForeground ?? this.toastErrorForeground,
       errorText: errorText ?? this.errorText,
       shadowColor: shadowColor ?? this.shadowColor,
+      glassFill: glassFill ?? this.glassFill,
+      glassFillDense: glassFillDense ?? this.glassFillDense,
+      glassFillSubtle: glassFillSubtle ?? this.glassFillSubtle,
+      glassSpecularTop: glassSpecularTop ?? this.glassSpecularTop,
+      glassSpecularBottom: glassSpecularBottom ?? this.glassSpecularBottom,
+      glassInnerGlow: glassInnerGlow ?? this.glassInnerGlow,
+      glassShadow: glassShadow ?? this.glassShadow,
       spaceXs: spaceXs ?? this.spaceXs,
       spaceSm: spaceSm ?? this.spaceSm,
       spaceMd: spaceMd ?? this.spaceMd,
@@ -308,6 +356,22 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
           toastErrorForeground,
       errorText: Color.lerp(errorText, other.errorText, t) ?? errorText,
       shadowColor: Color.lerp(shadowColor, other.shadowColor, t) ?? shadowColor,
+      glassFill: Color.lerp(glassFill, other.glassFill, t) ?? glassFill,
+      glassFillDense:
+          Color.lerp(glassFillDense, other.glassFillDense, t) ?? glassFillDense,
+      glassFillSubtle:
+          Color.lerp(glassFillSubtle, other.glassFillSubtle, t) ??
+          glassFillSubtle,
+      glassSpecularTop:
+          Color.lerp(glassSpecularTop, other.glassSpecularTop, t) ??
+          glassSpecularTop,
+      glassSpecularBottom:
+          Color.lerp(glassSpecularBottom, other.glassSpecularBottom, t) ??
+          glassSpecularBottom,
+      glassInnerGlow:
+          Color.lerp(glassInnerGlow, other.glassInnerGlow, t) ?? glassInnerGlow,
+      glassShadow:
+          Color.lerp(glassShadow, other.glassShadow, t) ?? glassShadow,
       spaceXs: lerpDouble(spaceXs, other.spaceXs, t) ?? spaceXs,
       spaceSm: lerpDouble(spaceSm, other.spaceSm, t) ?? spaceSm,
       spaceMd: lerpDouble(spaceMd, other.spaceMd, t) ?? spaceMd,
