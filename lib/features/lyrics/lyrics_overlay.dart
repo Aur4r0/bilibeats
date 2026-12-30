@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FragmentProgram;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +12,7 @@ import '../../core/bridge/app_providers.dart';
 import '../../core/bridge/bridge_session.dart';
 import '../../core/design_system/tokens.dart';
 import '../../core/l10n/generated/app_localizations.dart';
+import '../../shared/shaders/cover_palette.dart';
 import '../../shared/shaders/fluid_glow_background.dart';
 import '../../shared/utils/local_toast.dart';
 import '../../shared/utils/lyrics_clock.dart';
@@ -34,17 +36,28 @@ int? activeLyricIndex(List<LyricLine> lines, int positionMs, int offsetMs) {
 /// Full-screen Apple Music–style Now Playing lyrics overlay driven by a local
 /// [Ticker] and [LyricsClock] interpolating Rust [PlaybackClockAnchor] updates.
 ///
-/// The background uses [FluidGlowBackground], honoring `AppPreferences.motionMode`
-/// and freezing immediately when paused, idle, hidden, or set to `'reduced'`.
-/// Closing or unmounting the overlay disposes its internal [Ticker] cleanly.
+/// Supports three-tier karaoke rendering:
+/// 1. Word-by-word YRC sweep when `line.words.isNotEmpty` in `immersive` or
+///    `standard` motion mode (scoped to the active line via [ValueNotifier]).
+/// 2. Crisp line-level highlight in `reduced` motion mode without sweep shaders.
+/// 3. Line-level LRC highlight with click-any-line seek when `line.words` is empty.
+///
+/// In `immersive` mode, [CoverPaletteExtractor] derives a legible dark ambient
+/// 4-color palette from the active track's artwork and crossfades it into
+/// [FluidGlowBackground]. Closing or unmounting disposes all tickers cleanly.
 class LyricsOverlay extends ConsumerStatefulWidget {
   const LyricsOverlay({
     super.key,
     required this.onClose,
     this.glowProgramOverride,
     this.glowProgramLoader,
+    this.paletteExtractor,
     @visibleForTesting this.elapsedNowOverride,
   });
+
+  static const int offsetStepMs = 200;
+  static const int minOffsetMs = -10000;
+  static const int maxOffsetMs = 10000;
 
   static const closeButtonKey = ValueKey<String>('lyrics_overlay_close');
   static const translationToggleKey = ValueKey<String>(
@@ -57,14 +70,25 @@ class LyricsOverlay extends ConsumerStatefulWidget {
   );
   static const nextButtonKey = ValueKey<String>('lyrics_overlay_next');
   static const emptyStateKey = ValueKey<String>('lyrics_overlay_empty_state');
+  static const offsetBarKey = ValueKey<String>('lyrics_overlay_offset_bar');
+  static const offsetDecreaseKey = ValueKey<String>(
+    'lyrics_overlay_offset_decrease',
+  );
+  static const offsetValueKey = ValueKey<String>('lyrics_overlay_offset_value');
+  static const offsetIncreaseKey = ValueKey<String>(
+    'lyrics_overlay_offset_increase',
+  );
 
   static Key lineKey(int index) => ValueKey<String>('lyrics_line_$index');
   static Key translationTextKey(int index) =>
       ValueKey<String>('lyrics_translation_$index');
+  static Key karaokeWordKey(int lineIndex, int wordIndex) =>
+      ValueKey<String>('lyrics_word_${lineIndex}_$wordIndex');
 
   final VoidCallback onClose;
   final FragmentProgram? glowProgramOverride;
   final Future<FragmentProgram> Function()? glowProgramLoader;
+  final CoverPaletteExtractor? paletteExtractor;
 
   /// Optional monotonic elapsed-time source used for deterministic lifecycle
   /// catch-up tests.
@@ -80,6 +104,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
 
   final _scrollController = ScrollController();
   final _stopwatch = Stopwatch()..start();
+  final _effectiveMsNotifier = ValueNotifier<int>(0);
   late final Ticker _ticker;
 
   PlaybackClockAnchor _anchor = PlaybackClockAnchor(
@@ -102,7 +127,39 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
   bool _scrollScheduled = false;
   AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
 
+  int? _localOffsetMs;
+  String? _localOffsetTrackKey;
+  bool _offsetUpdating = false;
+  int _offsetRequestGen = 0;
+
+  List<Color>? _coverPalette;
+  String? _paletteCoverUrl;
+  int _paletteRequestGen = 0;
+
   bool get _isVisible => _lifecycleState == AppLifecycleState.resumed;
+
+  String _motionMode() {
+    return (ref.read(appPreferencesProvider).value?.motionMode ?? 'immersive')
+        .trim()
+        .toLowerCase();
+  }
+
+  bool _isReducedMotion() => _motionMode() == 'reduced';
+
+  bool get _shouldTick {
+    final states = ref.read(engineStatesProvider).value;
+    final stateAllowsTick =
+        states == null || states.playback == PlaybackState.playing;
+    final hasLines = _lyrics?.lines.isNotEmpty ?? false;
+    return _isVisible && _anchor.isPlaying && stateAllowsTick && hasLines;
+  }
+
+  int _effectiveOffsetMs(LyricsDocument? doc) {
+    if (_localOffsetMs != null && _localOffsetTrackKey == _activeTrackKey) {
+      return _localOffsetMs!;
+    }
+    return doc?.offsetMs.toInt() ?? 0;
+  }
 
   @override
   void initState() {
@@ -113,7 +170,8 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
 
     _ticker = createTicker(_onTick);
 
-    _activeTrackKey = _trackKeyFor(ref.read(queueSnapshotProvider).value);
+    final initialQueue = ref.read(queueSnapshotProvider).value;
+    _activeTrackKey = _trackKeyFor(initialQueue);
     _syncLyricsDocument(ref.read(currentLyricsProvider).value, notify: false);
     final initialAnchor = ref.read(clockAnchorProvider).value;
     if (initialAnchor != null) {
@@ -121,12 +179,16 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
     } else {
       _recomputeActiveLine(notify: false, scrollOnChange: false);
     }
+    _syncCoverPalette(_activeTrack(initialQueue)?.coverUrl, _motionMode());
   }
 
   @override
   void dispose() {
+    _paletteRequestGen++;
+    _offsetRequestGen++;
     WidgetsBinding.instance.removeObserver(this);
     _ticker.dispose();
+    _effectiveMsNotifier.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -168,8 +230,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
   }
 
   void _syncTicker() {
-    final shouldTick = _anchor.isPlaying && _isVisible;
-    if (shouldTick) {
+    if (_shouldTick) {
       if (!_ticker.isActive) {
         _lastTickerElapsed = Duration.zero;
         _anchorTickerElapsed = Duration.zero;
@@ -195,10 +256,27 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
     }
     _lastTickerElapsed = elapsed;
     final nextPos = _interpolatedMs(elapsed);
+    final doc = _lyrics;
+    final nextEffective = math.max(0, nextPos + _effectiveOffsetMs(doc));
     final nextIndex = _computeActiveIndex(nextPos);
     if (nextIndex != _activeLineIndex) {
+      _effectiveMsNotifier.value = nextEffective;
       setState(() => _activeLineIndex = nextIndex);
       _scheduleScrollToActive(nextIndex);
+      return;
+    }
+
+    final activeLine =
+        (doc != null &&
+            nextIndex != null &&
+            nextIndex >= 0 &&
+            nextIndex < doc.lines.length)
+        ? doc.lines[nextIndex]
+        : null;
+    if (activeLine != null &&
+        activeLine.words.isNotEmpty &&
+        !_isReducedMotion()) {
+      _effectiveMsNotifier.value = nextEffective;
     }
   }
 
@@ -207,7 +285,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
     if (doc == null || doc.lines.isEmpty) {
       return null;
     }
-    return activeLyricIndex(doc.lines, positionMs, doc.offsetMs.toInt());
+    return activeLyricIndex(doc.lines, positionMs, _effectiveOffsetMs(doc));
   }
 
   void _recomputeActiveLine({
@@ -216,6 +294,8 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
     bool forceScroll = false,
   }) {
     final nextPos = _interpolatedMs(_lastTickerElapsed);
+    final nextEffective = math.max(0, nextPos + _effectiveOffsetMs(_lyrics));
+    _effectiveMsNotifier.value = nextEffective;
     final nextIndex = _computeActiveIndex(nextPos);
     final changed = nextIndex != _activeLineIndex;
     if (!changed && !forceScroll) {
@@ -246,6 +326,10 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
       return;
     }
     _lyrics = doc;
+    if (!_offsetUpdating && _localOffsetMs != null) {
+      _localOffsetMs = null;
+      _localOffsetTrackKey = null;
+    }
     final linesChanged =
         prevDoc == null ||
         doc == null ||
@@ -260,10 +344,51 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
               growable: false,
             );
     }
+    _syncTicker();
     _recomputeActiveLine(
       notify: notify,
       scrollOnChange: true,
       forceScroll: linesChanged,
+    );
+  }
+
+  void _syncCoverPalette(String? rawCoverUrl, String motionMode) {
+    final normalized = CoverPaletteExtractor.normalizeUrl(rawCoverUrl);
+    if (motionMode != 'immersive' || normalized == null) {
+      _paletteRequestGen++;
+      _paletteCoverUrl = null;
+      if (_coverPalette != null) {
+        if (mounted) {
+          setState(() => _coverPalette = null);
+        } else {
+          _coverPalette = null;
+        }
+      }
+      return;
+    }
+    if (normalized == _paletteCoverUrl) {
+      return;
+    }
+
+    _paletteCoverUrl = normalized;
+    final gen = ++_paletteRequestGen;
+    final CoverPaletteExtractor extractor =
+        widget.paletteExtractor ?? ref.read(coverPaletteExtractorProvider);
+    unawaited(
+      extractor.extract(normalized).then(
+        (palette) {
+          if (!mounted || gen != _paletteRequestGen) {
+            return;
+          }
+          setState(() => _coverPalette = palette);
+        },
+        onError: (Object _) {
+          if (!mounted || gen != _paletteRequestGen) {
+            return;
+          }
+          setState(() => _coverPalette = null);
+        },
+      ),
     );
   }
 
@@ -288,9 +413,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
       if (targetContext == null) {
         return;
       }
-      final motionMode =
-          ref.read(appPreferencesProvider).value?.motionMode ?? 'immersive';
-      final reducedMotion = motionMode.trim().toLowerCase() == 'reduced';
+      final reducedMotion = _isReducedMotion();
       final tokens = BiliBeatsTokens.of(context);
       unawaited(
         Scrollable.ensureVisible(
@@ -337,20 +460,74 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
     }
   }
 
-  List<Color> _glowPalette(BiliBeatsTokens themeTokens) {
-    const dark = BiliBeatsTokens.dark;
-    return <Color>[
-      Color.alphaBlend(
-        themeTokens.accent.withValues(alpha: 0.70),
-        dark.bgCanvas,
-      ),
-      Color.alphaBlend(
-        dark.accent.withValues(alpha: 0.34),
-        Color.lerp(dark.bgElevated, dark.toastInfo, 0.50) ?? dark.bgElevated,
-      ),
-      Color.lerp(dark.bgSidebar, dark.toastInfo, 0.42) ?? dark.bgSidebar,
-      dark.bgCanvas,
-    ];
+  Future<void> _setOffset(int targetOffsetMs) async {
+    if (_offsetUpdating) {
+      return;
+    }
+    final track = _activeTrack(ref.read(queueSnapshotProvider).value);
+    final doc = _lyrics;
+    if (track == null || doc == null) {
+      return;
+    }
+    final currentOffset = _effectiveOffsetMs(doc);
+    final nextOffset = targetOffsetMs.clamp(
+      LyricsOverlay.minOffsetMs,
+      LyricsOverlay.maxOffsetMs,
+    );
+    if (nextOffset == currentOffset) {
+      return;
+    }
+
+    final targetTrackKey = trackIdKey(track.id);
+    final previousOffsetMs = _localOffsetMs;
+    final previousOffsetTrackKey = _localOffsetTrackKey;
+    final gen = ++_offsetRequestGen;
+    _offsetUpdating = true;
+    setState(() {
+      _localOffsetMs = nextOffset;
+      _localOffsetTrackKey = targetTrackKey;
+    });
+    _recomputeActiveLine(notify: true, scrollOnChange: true);
+
+    try {
+      final saved = await ref
+          .read(bridgeSessionProvider)
+          .setLyricOffset(track.id.bvid, track.id.cid, nextOffset);
+      if (!mounted ||
+          gen != _offsetRequestGen ||
+          _activeTrackKey != targetTrackKey) {
+        return;
+      }
+      setState(() {
+        _localOffsetMs = saved;
+        _localOffsetTrackKey = targetTrackKey;
+        final latest = _lyrics;
+        if (latest != null && latest.offsetMs.toInt() != saved) {
+          _lyrics = LyricsDocument(
+            source: latest.source,
+            lines: latest.lines,
+            offsetMs: saved,
+          );
+        }
+      });
+      _recomputeActiveLine(notify: true, scrollOnChange: true);
+    } on Object catch (error) {
+      if (!mounted ||
+          gen != _offsetRequestGen ||
+          _activeTrackKey != targetTrackKey) {
+        return;
+      }
+      setState(() {
+        _localOffsetMs = previousOffsetMs;
+        _localOffsetTrackKey = previousOffsetTrackKey;
+      });
+      _recomputeActiveLine(notify: true, scrollOnChange: true);
+      _reportError(error);
+    } finally {
+      if (gen == _offsetRequestGen) {
+        _offsetUpdating = false;
+      }
+    }
   }
 
   @override
@@ -360,6 +537,9 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
       if (anchor != null) {
         _applyAnchor(anchor);
       }
+    });
+    ref.listen<AsyncValue<EngineStates>>(engineStatesProvider, (_, _) {
+      _syncTicker();
     });
     ref.listen<AsyncValue<LyricsDocument?>>(currentLyricsProvider, (_, next) {
       if (next.hasValue) {
@@ -373,6 +553,10 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
       final nextTrackKey = _trackKeyFor(next.value);
       if (nextTrackKey != _activeTrackKey) {
         _activeTrackKey = nextTrackKey;
+        _offsetRequestGen++;
+        _offsetUpdating = false;
+        _localOffsetMs = null;
+        _localOffsetTrackKey = null;
         if (_scrollController.hasClients) {
           _scrollController.jumpTo(0);
         }
@@ -382,6 +566,20 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
           forceScroll: true,
         );
       }
+      _syncCoverPalette(_activeTrack(next.value)?.coverUrl, _motionMode());
+    });
+    ref.listen<AsyncValue<AppPreferences>>(appPreferencesProvider, (_, next) {
+      if (!next.hasValue) {
+        return;
+      }
+      final mode = (next.value?.motionMode ?? 'immersive')
+          .trim()
+          .toLowerCase();
+      _syncCoverPalette(
+        _activeTrack(ref.read(queueSnapshotProvider).value)?.coverUrl,
+        mode,
+      );
+      _syncTicker();
     });
 
     final themeTokens = BiliBeatsTokens.of(context);
@@ -393,7 +591,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
     final likedIds = ref.watch(likedIdsProvider);
     final prefs = ref.watch(appPreferencesProvider).value;
     final lyricsAsync = ref.watch(currentLyricsProvider);
-    final lyrics = lyricsAsync.value ?? _lyrics;
+    final lyrics = lyricsAsync.hasValue ? lyricsAsync.value : _lyrics;
 
     final track = _activeTrack(queue);
     final isLiked = track != null && likedIds.contains(trackIdKey(track.id));
@@ -401,25 +599,35 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
     final isBusy =
         playbackState == PlaybackState.loading ||
         playbackState == PlaybackState.buffering;
-    final isPlaying = playbackState == PlaybackState.playing;
+    final effectiveIsPlaying = states != null
+        ? states.playback == PlaybackState.playing
+        : _anchor.isPlaying;
 
     final motionMode = (prefs?.motionMode ?? 'immersive').trim().toLowerCase();
     final reducedMotion = motionMode == 'reduced';
-    final animateBackground = !reducedMotion && isPlaying;
+    final animateBackground = !reducedMotion && effectiveIsPlaying;
     final scrimAlpha = reducedMotion
         ? 0.50
         : (motionMode == 'standard' ? 0.58 : 0.40);
+
+    final defaultPalette = CoverPaletteExtractor.defaultPalette(themeTokens);
+    final targetPalette = (motionMode == 'immersive' && _coverPalette != null)
+        ? _coverPalette!
+        : defaultPalette;
 
     final lines = lyrics?.lines ?? const <LyricLine>[];
     final hasTranslations = lines.any(
       (line) => line.translation != null && line.translation!.trim().isNotEmpty,
     );
     final sourceLabel = lyrics?.source.trim() ?? '';
+    final offsetMs = _effectiveOffsetMs(lyrics);
 
-    return FluidGlowBackground(
-      palette: _glowPalette(themeTokens),
+    return _AnimatedFluidGlowBackground(
+      targetPalette: targetPalette,
       animate: animateBackground,
       reducedMotion: reducedMotion,
+      duration: overlayTokens.motionSlow,
+      curve: overlayTokens.curveStandard,
       programOverride: widget.glowProgramOverride,
       programLoader: widget.glowProgramLoader,
       child: ColoredBox(
@@ -441,7 +649,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
                 340.0,
                 math.max(
                   140.0,
-                  math.min(constraints.maxWidth * 0.28, bodyHeight * 0.48),
+                  math.min(constraints.maxWidth * 0.28, bodyHeight * 0.44),
                 ),
               );
 
@@ -477,8 +685,10 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
                               track: track,
                               artworkSize: artworkSize,
                               isLiked: isLiked,
-                              isPlaying: isPlaying || _anchor.isPlaying,
+                              isPlaying: effectiveIsPlaying,
                               isBusy: isBusy,
+                              showOffsetBar: track != null && lines.isNotEmpty,
+                              offsetMs: offsetMs,
                               tokens: overlayTokens,
                               accentColor: themeTokens.accent,
                               l10n: l10n,
@@ -501,6 +711,19 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
                                   unawaited(_invoke((s) => s.togglePause())),
                               onNext: () =>
                                   unawaited(_invoke((s) => s.nextTrack())),
+                              onDecreaseOffset: () => unawaited(
+                                _setOffset(
+                                  offsetMs - LyricsOverlay.offsetStepMs,
+                                ),
+                              ),
+                              onIncreaseOffset: () => unawaited(
+                                _setOffset(
+                                  offsetMs + LyricsOverlay.offsetStepMs,
+                                ),
+                              ),
+                              onResetOffset: offsetMs == 0
+                                  ? null
+                                  : () => unawaited(_setOffset(0)),
                             ),
                           ),
                           SizedBox(
@@ -524,6 +747,7 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
                                     lines: lines,
                                     lineKeys: _lineKeys,
                                     activeIndex: _activeLineIndex,
+                                    effectiveMsListenable: _effectiveMsNotifier,
                                     showTranslations:
                                         hasTranslations && _showTranslations,
                                     reducedMotion: reducedMotion,
@@ -547,6 +771,121 @@ class _LyricsOverlayState extends ConsumerState<LyricsOverlay>
           ),
         ),
       ),
+    );
+  }
+}
+
+class _AnimatedFluidGlowBackground extends StatefulWidget {
+  const _AnimatedFluidGlowBackground({
+    required this.targetPalette,
+    required this.animate,
+    required this.reducedMotion,
+    required this.duration,
+    required this.curve,
+    this.programOverride,
+    this.programLoader,
+    required this.child,
+  });
+
+  final List<Color> targetPalette;
+  final bool animate;
+  final bool reducedMotion;
+  final Duration duration;
+  final Curve curve;
+  final FragmentProgram? programOverride;
+  final Future<FragmentProgram> Function()? programLoader;
+  final Widget child;
+
+  @override
+  State<_AnimatedFluidGlowBackground> createState() =>
+      _AnimatedFluidGlowBackgroundState();
+}
+
+class _AnimatedFluidGlowBackgroundState
+    extends State<_AnimatedFluidGlowBackground>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late List<Color> _fromPalette;
+  late List<Color> _toPalette;
+
+  static bool _palettesEqual(List<Color> a, List<Color> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  List<Color> _currentPalette() {
+    if (widget.reducedMotion || _controller.value >= 1.0) {
+      return _toPalette;
+    }
+    final t = widget.curve.transform(_controller.value);
+    return List<Color>.generate(
+      _toPalette.length,
+      (i) => Color.lerp(_fromPalette[i], _toPalette[i], t) ?? _toPalette[i],
+      growable: false,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _fromPalette = List<Color>.of(widget.targetPalette, growable: false);
+    _toPalette = List<Color>.of(widget.targetPalette, growable: false);
+    _controller = AnimationController(
+      vsync: this,
+      duration: widget.duration,
+      value: 1.0,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedFluidGlowBackground oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _controller.duration = widget.duration;
+    final paletteChanged = !_palettesEqual(_toPalette, widget.targetPalette);
+    if (widget.reducedMotion) {
+      if (_controller.isAnimating) {
+        _controller.stop(canceled: false);
+      }
+      _controller.value = 1.0;
+      _fromPalette = List<Color>.of(widget.targetPalette, growable: false);
+      _toPalette = List<Color>.of(widget.targetPalette, growable: false);
+      return;
+    }
+    if (paletteChanged) {
+      _fromPalette = _currentPalette();
+      _toPalette = List<Color>.of(widget.targetPalette, growable: false);
+      unawaited(_controller.forward(from: 0.0));
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      child: widget.child,
+      builder: (context, child) {
+        return FluidGlowBackground(
+          palette: _currentPalette(),
+          animate: widget.animate,
+          reducedMotion: widget.reducedMotion,
+          programOverride: widget.programOverride,
+          programLoader: widget.programLoader,
+          child: child,
+        );
+      },
     );
   }
 }
@@ -662,6 +1001,8 @@ class _NowPlayingPane extends StatelessWidget {
     required this.isLiked,
     required this.isPlaying,
     required this.isBusy,
+    required this.showOffsetBar,
+    required this.offsetMs,
     required this.tokens,
     required this.accentColor,
     required this.l10n,
@@ -669,6 +1010,9 @@ class _NowPlayingPane extends StatelessWidget {
     required this.onPrev,
     required this.onPlayPause,
     required this.onNext,
+    required this.onDecreaseOffset,
+    required this.onIncreaseOffset,
+    required this.onResetOffset,
   });
 
   final Track? track;
@@ -676,6 +1020,8 @@ class _NowPlayingPane extends StatelessWidget {
   final bool isLiked;
   final bool isPlaying;
   final bool isBusy;
+  final bool showOffsetBar;
+  final int offsetMs;
   final BiliBeatsTokens tokens;
   final Color accentColor;
   final AppLocalizations l10n;
@@ -683,6 +1029,9 @@ class _NowPlayingPane extends StatelessWidget {
   final VoidCallback onPrev;
   final VoidCallback onPlayPause;
   final VoidCallback onNext;
+  final VoidCallback onDecreaseOffset;
+  final VoidCallback onIncreaseOffset;
+  final VoidCallback? onResetOffset;
 
   @override
   Widget build(BuildContext context) {
@@ -829,8 +1178,164 @@ class _NowPlayingPane extends StatelessWidget {
                   ),
                 ],
               ),
+              if (showOffsetBar) ...<Widget>[
+                SizedBox(height: tokens.spaceMd),
+                _LyricOffsetBar(
+                  offsetMs: offsetMs,
+                  tokens: tokens,
+                  accentColor: accentColor,
+                  l10n: l10n,
+                  onDecrease: onDecreaseOffset,
+                  onIncrease: onIncreaseOffset,
+                  onReset: onResetOffset,
+                ),
+              ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LyricOffsetBar extends StatelessWidget {
+  const _LyricOffsetBar({
+    required this.offsetMs,
+    required this.tokens,
+    required this.accentColor,
+    required this.l10n,
+    required this.onDecrease,
+    required this.onIncrease,
+    required this.onReset,
+  });
+
+  final int offsetMs;
+  final BiliBeatsTokens tokens;
+  final Color accentColor;
+  final AppLocalizations l10n;
+  final VoidCallback onDecrease;
+  final VoidCallback onIncrease;
+  final VoidCallback? onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final formattedValue = offsetMs > 0 ? '+$offsetMs' : '$offsetMs';
+    final displayText = l10n.lyricsOffsetValue(formattedValue);
+    final isNonZero = offsetMs != 0;
+    final hairline = tokens.textPrimary.withValues(alpha: 0.16);
+
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: DecoratedBox(
+        key: LyricsOverlay.offsetBarKey,
+        decoration: BoxDecoration(
+          color: tokens.textPrimary.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(tokens.radiusPill),
+          border: Border.all(color: hairline, width: 0.8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Tooltip(
+              message: l10n.lyricsOffsetDecreaseTooltip,
+              child: InkWell(
+                key: LyricsOverlay.offsetDecreaseKey,
+                onTap: offsetMs <= LyricsOverlay.minOffsetMs
+                    ? null
+                    : onDecrease,
+                borderRadius: BorderRadius.horizontal(
+                  left: Radius.circular(tokens.radiusPill),
+                ),
+                hoverColor: tokens.textPrimary.withValues(alpha: 0.12),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: tokens.spaceMd,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    l10n.lyricsOffsetDecrease,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: offsetMs <= LyricsOverlay.minOffsetMs
+                          ? tokens.textPrimary.withValues(alpha: 0.35)
+                          : tokens.textPrimary.withValues(alpha: 0.88),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 16,
+              width: 1,
+              child: ColoredBox(color: hairline),
+            ),
+            Tooltip(
+              message: isNonZero
+                  ? l10n.lyricsOffsetResetTooltip
+                  : l10n.lyricsOffsetLabel,
+              child: InkWell(
+                key: LyricsOverlay.offsetValueKey,
+                onTap: onReset,
+                hoverColor: isNonZero
+                    ? tokens.textPrimary.withValues(alpha: 0.12)
+                    : Colors.transparent,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: tokens.spaceMd,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    displayText,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const <FontFeature>[
+                        FontFeature.tabularFigures(),
+                      ],
+                      color: isNonZero
+                          ? accentColor
+                          : tokens.textPrimary.withValues(alpha: 0.72),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 16,
+              width: 1,
+              child: ColoredBox(color: hairline),
+            ),
+            Tooltip(
+              message: l10n.lyricsOffsetIncreaseTooltip,
+              child: InkWell(
+                key: LyricsOverlay.offsetIncreaseKey,
+                onTap: offsetMs >= LyricsOverlay.maxOffsetMs
+                    ? null
+                    : onIncrease,
+                borderRadius: BorderRadius.horizontal(
+                  right: Radius.circular(tokens.radiusPill),
+                ),
+                hoverColor: tokens.textPrimary.withValues(alpha: 0.12),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: tokens.spaceMd,
+                    vertical: 6,
+                  ),
+                  child: Text(
+                    l10n.lyricsOffsetIncrease,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: offsetMs >= LyricsOverlay.maxOffsetMs
+                          ? tokens.textPrimary.withValues(alpha: 0.35)
+                          : tokens.textPrimary.withValues(alpha: 0.88),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -893,6 +1398,7 @@ class _LyricsLineList extends StatelessWidget {
     required this.lines,
     required this.lineKeys,
     required this.activeIndex,
+    required this.effectiveMsListenable,
     required this.showTranslations,
     required this.reducedMotion,
     required this.scrollController,
@@ -904,6 +1410,7 @@ class _LyricsLineList extends StatelessWidget {
   final List<LyricLine> lines;
   final List<GlobalKey> lineKeys;
   final int? activeIndex;
+  final ValueListenable<int> effectiveMsListenable;
   final bool showTranslations;
   final bool reducedMotion;
   final ScrollController scrollController;
@@ -934,6 +1441,12 @@ class _LyricsLineList extends StatelessWidget {
                 index: i,
                 line: lines[i],
                 isActive: i == activeIndex,
+                effectiveMsListenable:
+                    (i == activeIndex &&
+                        !reducedMotion &&
+                        lines[i].words.isNotEmpty)
+                    ? effectiveMsListenable
+                    : null,
                 showTranslation: showTranslations,
                 activeFontSize: activeFontSize,
                 inactiveFontSize: inactiveFontSize,
@@ -954,6 +1467,7 @@ class _LyricLineTile extends StatelessWidget {
     required this.index,
     required this.line,
     required this.isActive,
+    this.effectiveMsListenable,
     required this.showTranslation,
     required this.activeFontSize,
     required this.inactiveFontSize,
@@ -965,6 +1479,7 @@ class _LyricLineTile extends StatelessWidget {
   final int index;
   final LyricLine line;
   final bool isActive;
+  final ValueListenable<int>? effectiveMsListenable;
   final bool showTranslation;
   final double activeFontSize;
   final double inactiveFontSize;
@@ -983,14 +1498,25 @@ class _LyricLineTile extends StatelessWidget {
     final primaryColor = isActive
         ? tokens.textPrimary
         : tokens.textPrimary.withValues(alpha: 0.48);
+    final unlitKaraokeColor = tokens.textPrimary.withValues(alpha: 0.42);
     final translationColor = isActive
         ? tokens.textPrimary.withValues(alpha: 0.80)
         : tokens.textPrimary.withValues(alpha: 0.40);
+    final listenable = effectiveMsListenable;
+
+    final activeTextStyle = TextStyle(
+      fontSize: activeFontSize,
+      fontWeight: FontWeight.w700,
+      height: 1.32,
+      letterSpacing: -0.35,
+      color: tokens.textPrimary,
+    );
 
     return Padding(
       padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
       child: Semantics(
         key: LyricsOverlay.lineKey(index),
+        label: listenable != null ? line.text : null,
         button: true,
         selected: isActive,
         child: Material(
@@ -1009,18 +1535,50 @@ class _LyricLineTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  AnimatedDefaultTextStyle(
-                    duration: animDuration,
-                    curve: tokens.curveStandard,
-                    style: TextStyle(
-                      fontSize: isActive ? activeFontSize : inactiveFontSize,
-                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-                      height: 1.32,
-                      letterSpacing: isActive ? -0.35 : -0.15,
-                      color: primaryColor,
+                  if (listenable != null)
+                    ExcludeSemantics(
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: listenable,
+                        builder: (context, effectiveMs, _) {
+                          final progress = karaokeWordProgress(
+                            line,
+                            effectiveMs,
+                          );
+                          return Wrap(
+                            spacing: 0,
+                            runSpacing: 2,
+                            children: <Widget>[
+                              for (var w = 0; w < line.words.length; w++)
+                                KaraokeWordText(
+                                  key: LyricsOverlay.karaokeWordKey(index, w),
+                                  text: line.words[w].text,
+                                  fraction: w < progress.wordFractions.length
+                                      ? progress.wordFractions[w]
+                                      : 0.0,
+                                  style: activeTextStyle,
+                                  litColor: tokens.textPrimary,
+                                  unlitColor: unlitKaraokeColor,
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    )
+                  else
+                    AnimatedDefaultTextStyle(
+                      duration: animDuration,
+                      curve: tokens.curveStandard,
+                      style: TextStyle(
+                        fontSize: isActive ? activeFontSize : inactiveFontSize,
+                        fontWeight: isActive
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        height: 1.32,
+                        letterSpacing: isActive ? -0.35 : -0.15,
+                        color: primaryColor,
+                      ),
+                      child: Text(line.text),
                     ),
-                    child: Text(line.text),
-                  ),
                   if (hasTranslation) ...<Widget>[
                     SizedBox(height: tokens.spaceXs),
                     AnimatedDefaultTextStyle(
@@ -1046,6 +1604,53 @@ class _LyricLineTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Renders a single YRC karaoke word with a smooth left-to-right gradient
+/// sweep while `0 < fraction < 1`, skipping [ShaderMask] at `0.0` and `1.0`
+/// to avoid unnecessary offscreen save-layers.
+class KaraokeWordText extends StatelessWidget {
+  const KaraokeWordText({
+    super.key,
+    required this.text,
+    required this.fraction,
+    required this.style,
+    required this.litColor,
+    required this.unlitColor,
+  });
+
+  static const double _feather = 0.12;
+
+  final String text;
+  final double fraction;
+  final TextStyle style;
+  final Color litColor;
+  final Color unlitColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final clamped = fraction.isFinite ? fraction.clamp(0.0, 1.0) : 0.0;
+    if (clamped <= 0.0) {
+      return Text(text, style: style.copyWith(color: unlitColor));
+    }
+    if (clamped >= 1.0) {
+      return Text(text, style: style.copyWith(color: litColor));
+    }
+    final stopStart = (clamped * (1.0 + _feather) - _feather).clamp(0.0, 1.0);
+    final stopEnd = (clamped * (1.0 + _feather)).clamp(0.0, 1.0);
+    return ShaderMask(
+      blendMode: BlendMode.srcIn,
+      shaderCallback: (bounds) {
+        return LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: <Color>[litColor, unlitColor],
+          stops: <double>[stopStart, stopEnd],
+        ).createShader(bounds);
+      },
+      child: Text(text, style: style.copyWith(color: litColor)),
     );
   }
 }

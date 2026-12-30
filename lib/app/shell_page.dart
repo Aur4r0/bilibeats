@@ -265,110 +265,113 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                   Expanded(
                     child: Stack(
                       children: <Widget>[
-                        Row(
-                          children: <Widget>[
-                            _Sidebar(
-                              width: sidebarWidth,
-                              activeSection: _section,
-                              auth: auth,
-                              tokens: tokens,
-                              l10n: l10n,
-                              onSelectSection: (section) {
-                                setState(() {
-                                  _section = section;
-                                  _visitedSections.add(section);
-                                });
-                              },
-                              onAuthTap: () => _handleAuthTap(auth),
-                            ),
-                            Expanded(
-                              child: Column(
-                                children: <Widget>[
-                                  _TopBar(
-                                    controller: _searchController,
-                                    tokens: tokens,
-                                    l10n: l10n,
-                                    onSearchSubmit: _submitSearch,
-                                    onToggleTheme: prefsLoaded
-                                        ? _toggleThemeMode
-                                        : null,
-                                    onToggleLocale: prefsLoaded
-                                        ? _toggleLocale
-                                        : null,
-                                  ),
-                                  Expanded(
-                                    child: ClipRect(
-                                      child: Stack(
-                                        children: <Widget>[
-                                          Positioned.fill(
-                                            child: ColoredBox(
-                                              color: tokens.bgCanvas,
-                                              child: IndexedStack(
-                                                index: _section.index,
-                                                children: <Widget>[
-                                                  for (final section
-                                                      in AppSection.values)
-                                                    KeyedSubtree(
-                                                      key: ValueKey<AppSection>(
-                                                        section,
+                        ExcludeFocus(
+                          excluding: _lyricsOpen,
+                          child: Row(
+                            children: <Widget>[
+                              _Sidebar(
+                                width: sidebarWidth,
+                                activeSection: _section,
+                                auth: auth,
+                                tokens: tokens,
+                                l10n: l10n,
+                                onSelectSection: (section) {
+                                  setState(() {
+                                    _section = section;
+                                    _visitedSections.add(section);
+                                  });
+                                },
+                                onAuthTap: () => _handleAuthTap(auth),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  children: <Widget>[
+                                    _TopBar(
+                                      controller: _searchController,
+                                      tokens: tokens,
+                                      l10n: l10n,
+                                      onSearchSubmit: _submitSearch,
+                                      onToggleTheme: prefsLoaded
+                                          ? _toggleThemeMode
+                                          : null,
+                                      onToggleLocale: prefsLoaded
+                                          ? _toggleLocale
+                                          : null,
+                                    ),
+                                    Expanded(
+                                      child: ClipRect(
+                                        child: Stack(
+                                          children: <Widget>[
+                                            Positioned.fill(
+                                              child: ColoredBox(
+                                                color: tokens.bgCanvas,
+                                                child: IndexedStack(
+                                                  index: _section.index,
+                                                  children: <Widget>[
+                                                    for (final section
+                                                        in AppSection.values)
+                                                      KeyedSubtree(
+                                                        key:
+                                                            ValueKey<
+                                                              AppSection
+                                                            >(section),
+                                                        child:
+                                                            _buildSectionContent(
+                                                              section,
+                                                              context,
+                                                            ),
                                                       ),
-                                                      child:
-                                                          _buildSectionContent(
-                                                            section,
-                                                            context,
-                                                          ),
-                                                    ),
-                                                ],
+                                                  ],
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                          Align(
-                                            alignment: Alignment.centerRight,
-                                            child: AnimatedSwitcher(
-                                              duration: tokens.motionMedium,
-                                              switchInCurve:
-                                                  tokens.curveStandard,
-                                              switchOutCurve:
-                                                  tokens.curveStandard,
-                                              transitionBuilder:
-                                                  (child, animation) {
-                                                    return SlideTransition(
-                                                      position:
-                                                          Tween<Offset>(
-                                                            begin: const Offset(
-                                                              1,
-                                                              0,
-                                                            ),
-                                                            end: Offset.zero,
-                                                          ).animate(animation),
-                                                      child: child,
-                                                    );
-                                                  },
-                                              child: _queueOpen
-                                                  ? QueueDrawer(
-                                                      key: const ValueKey<String>(
-                                                        'shell_queue_drawer_open',
+                                            Align(
+                                              alignment: Alignment.centerRight,
+                                              child: AnimatedSwitcher(
+                                                duration: tokens.motionMedium,
+                                                switchInCurve:
+                                                    tokens.curveStandard,
+                                                switchOutCurve:
+                                                    tokens.curveStandard,
+                                                transitionBuilder:
+                                                    (child, animation) {
+                                                      return SlideTransition(
+                                                        position: Tween<Offset>(
+                                                          begin: const Offset(
+                                                            1,
+                                                            0,
+                                                          ),
+                                                          end: Offset.zero,
+                                                        ).animate(animation),
+                                                        child: child,
+                                                      );
+                                                    },
+                                                child: _queueOpen
+                                                    ? QueueDrawer(
+                                                        key: const ValueKey<String>(
+                                                          'shell_queue_drawer_open',
+                                                        ),
+                                                        onClose: () => setState(
+                                                          () => _queueOpen =
+                                                              false,
+                                                        ),
+                                                      )
+                                                    : const SizedBox.shrink(
+                                                        key: ValueKey<String>(
+                                                          'shell_queue_drawer_closed',
+                                                        ),
                                                       ),
-                                                      onClose: () => setState(
-                                                        () =>
-                                                            _queueOpen = false,
-                                                      ),
-                                                    )
-                                                  : const SizedBox.shrink(
-                                                      key: ValueKey<String>(
-                                                        'shell_queue_drawer_closed',
-                                                      ),
-                                                    ),
+                                              ),
                                             ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         // Expandable full-surface lyrics overlay (above shell, keeps PlayerBar accessible).
                         Positioned.fill(

@@ -1319,6 +1319,42 @@ abstract class AppLocalizations {
   /// **'时间偏移'**
   String get lyricsOffsetLabel;
 
+  /// No description provided for @lyricsOffsetValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'{value} ms'**
+  String lyricsOffsetValue(String value);
+
+  /// No description provided for @lyricsOffsetDecrease.
+  ///
+  /// In zh, this message translates to:
+  /// **'-200ms'**
+  String get lyricsOffsetDecrease;
+
+  /// No description provided for @lyricsOffsetIncrease.
+  ///
+  /// In zh, this message translates to:
+  /// **'+200ms'**
+  String get lyricsOffsetIncrease;
+
+  /// No description provided for @lyricsOffsetDecreaseTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'延后 200 毫秒'**
+  String get lyricsOffsetDecreaseTooltip;
+
+  /// No description provided for @lyricsOffsetIncreaseTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'提前 200 毫秒'**
+  String get lyricsOffsetIncreaseTooltip;
+
+  /// No description provided for @lyricsOffsetResetTooltip.
+  ///
+  /// In zh, this message translates to:
+  /// **'重置偏移为 0 毫秒'**
+  String get lyricsOffsetResetTooltip;
+
   /// No description provided for @lyricsNoTrack.
   ///
   /// In zh, this message translates to:

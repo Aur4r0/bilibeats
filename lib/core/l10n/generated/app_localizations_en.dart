@@ -687,6 +687,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lyricsOffsetLabel => 'Timing Offset';
 
   @override
+  String lyricsOffsetValue(String value) {
+    return '$value ms';
+  }
+
+  @override
+  String get lyricsOffsetDecrease => '-200ms';
+
+  @override
+  String get lyricsOffsetIncrease => '+200ms';
+
+  @override
+  String get lyricsOffsetDecreaseTooltip => 'Delay lyrics by 200ms';
+
+  @override
+  String get lyricsOffsetIncreaseTooltip => 'Advance lyrics by 200ms';
+
+  @override
+  String get lyricsOffsetResetTooltip => 'Reset offset to 0ms';
+
+  @override
   String get lyricsNoTrack => 'Play a track to view synced lyrics';
 
   @override

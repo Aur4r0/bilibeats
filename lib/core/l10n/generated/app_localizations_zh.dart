@@ -668,6 +668,26 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lyricsOffsetLabel => '时间偏移';
 
   @override
+  String lyricsOffsetValue(String value) {
+    return '$value ms';
+  }
+
+  @override
+  String get lyricsOffsetDecrease => '-200ms';
+
+  @override
+  String get lyricsOffsetIncrease => '+200ms';
+
+  @override
+  String get lyricsOffsetDecreaseTooltip => '延后 200 毫秒';
+
+  @override
+  String get lyricsOffsetIncreaseTooltip => '提前 200 毫秒';
+
+  @override
+  String get lyricsOffsetResetTooltip => '重置偏移为 0 毫秒';
+
+  @override
   String get lyricsNoTrack => '播放一首歌曲以查看同步歌词';
 
   @override

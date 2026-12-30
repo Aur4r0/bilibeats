@@ -76,10 +76,13 @@ class _FakeBridgeApi implements RustLibApi {
 
   final List<Track> liked = [];
   final List<BigInt> seekCalls = [];
+  final List<({String bvid, String cid, int offsetMs})> offsetCalls = [];
   int prevCalls = 0;
   int nextCalls = 0;
   int togglePauseCalls = 0;
   Object? seekError;
+  Object? offsetError;
+  Completer<int>? offsetGate;
   Object? transportError;
   Object? toggleLikeError;
   AppPreferences prefs = const AppPreferences(
@@ -381,7 +384,16 @@ class _FakeBridgeApi implements RustLibApi {
     required String bvid,
     required String cid,
     required int offsetMs,
-  }) async => offsetMs;
+  }) async {
+    offsetCalls.add((bvid: bvid, cid: cid, offsetMs: offsetMs));
+    final err = offsetError;
+    if (err != null) throw err;
+    final gate = offsetGate;
+    if (gate != null) {
+      return gate.future;
+    }
+    return offsetMs.clamp(-10000, 10000);
+  }
 
   @override
   Future<ListeningStats> crateApiGetListeningStats() async => ListeningStats(
@@ -1259,6 +1271,293 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'adjusts ±200ms lyric offset, resets to 0, guards overlapping writes, and surfaces errors via toast',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(1280, 800));
+      final api = _FakeBridgeApi();
+      addTearDown(api.close);
+
+      final container = ProviderContainer(
+        overrides: [
+          bridgeSessionProvider.overrideWith((ref) {
+            final session = BridgeSession(
+              api: api,
+              onInit: () async {},
+              onDispose: () {},
+            );
+            ref.onDispose(() {
+              unawaited(session.dispose());
+            });
+            return session;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        _wrapOverlay(
+          api: api,
+          container: container,
+          child: LyricsOverlay(onClose: () {}),
+        ),
+      );
+      await tester.pump();
+
+      api.queueController.add(
+        QueueSnapshot(
+          items: [_track(bvid: 'BV1off', cid: '777')],
+          currentIndex: BigInt.zero,
+          positionMs: BigInt.from(4800),
+          playMode: PlayMode.sequential,
+        ),
+      );
+      api.lyricsController.add(_sampleLyrics(offsetMs: 0));
+      api.clockController.add(
+        PlaybackClockAnchor(
+          positionMs: BigInt.from(4800),
+          durationMs: BigInt.from(180000),
+          monotonicAnchorMs: BigInt.zero,
+          isPlaying: false,
+          playbackRate: 1.0,
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(LyricsOverlay.offsetBarKey), findsOneWidget);
+      expect(find.text('0 ms'), findsOneWidget);
+      expect(_isLineActive(tester, 0), isTrue);
+
+      // +200ms pushes effective pos from 4800 -> 5000ms, activating line 1 immediately.
+      await tester.tap(find.byKey(LyricsOverlay.offsetIncreaseKey));
+      await tester.pump();
+      expect(api.offsetCalls, [(bvid: 'BV1off', cid: '777', offsetMs: 200)]);
+      expect(find.text('+200 ms'), findsOneWidget);
+      expect(_isLineActive(tester, 1), isTrue);
+
+      // -200ms twice -> -200 ms, reverting back to line 0.
+      await tester.tap(find.byKey(LyricsOverlay.offsetDecreaseKey));
+      await tester.pump();
+      await tester.tap(find.byKey(LyricsOverlay.offsetDecreaseKey));
+      await tester.pump();
+      expect(api.offsetCalls.last, (bvid: 'BV1off', cid: '777', offsetMs: -200));
+      expect(find.text('-200 ms'), findsOneWidget);
+      expect(_isLineActive(tester, 0), isTrue);
+
+      // Tapping displayed offset resets to 0 ms.
+      await tester.tap(find.byKey(LyricsOverlay.offsetValueKey));
+      await tester.pump();
+      expect(api.offsetCalls.last, (bvid: 'BV1off', cid: '777', offsetMs: 0));
+      expect(find.text('0 ms'), findsOneWidget);
+
+      // Overlapping write guard ignores second tap while first write is in flight.
+      api.offsetGate = Completer<int>();
+      await tester.tap(find.byKey(LyricsOverlay.offsetIncreaseKey));
+      await tester.pump();
+      final callsBefore = api.offsetCalls.length;
+      await tester.tap(find.byKey(LyricsOverlay.offsetIncreaseKey));
+      await tester.pump();
+      expect(api.offsetCalls.length, callsBefore);
+      api.offsetGate!.complete(200);
+      api.offsetGate = null;
+      await tester.pump();
+      expect(find.text('+200 ms'), findsOneWidget);
+
+      // Error reverts optimistic offset and surfaces localToastProvider error.
+      api.offsetError = const BridgeError(
+        code: 'db_err',
+        message: 'offset write failed',
+      );
+      await tester.tap(find.byKey(LyricsOverlay.offsetIncreaseKey));
+      await tester.pump();
+      expect(find.text('+200 ms'), findsOneWidget);
+      expect(
+        container.read(localToastProvider)?.event.message,
+        contains('offset write failed'),
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'clears stale lyrics immediately when currentLyricsProvider emits null on track switch',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(1280, 800));
+      final api = _FakeBridgeApi();
+      addTearDown(api.close);
+
+      await tester.pumpWidget(
+        _wrapOverlay(
+          api: api,
+          child: LyricsOverlay(onClose: () {}),
+        ),
+      );
+      await tester.pump();
+
+      api.queueController.add(
+        QueueSnapshot(
+          items: [_track(bvid: 'BV1a', title: 'Track A')],
+          currentIndex: BigInt.zero,
+          positionMs: BigInt.zero,
+          playMode: PlayMode.sequential,
+        ),
+      );
+      api.lyricsController.add(_sampleLyrics());
+      await tester.pump();
+      expect(find.text('First line glowing softly'), findsOneWidget);
+
+      api.queueController.add(
+        QueueSnapshot(
+          items: [_track(bvid: 'BV1b', title: 'Track B')],
+          currentIndex: BigInt.zero,
+          positionMs: BigInt.zero,
+          playMode: PlayMode.sequential,
+        ),
+      );
+      api.lyricsController.add(null);
+      await tester.pump();
+
+      expect(find.text('First line glowing softly'), findsNothing);
+      expect(find.byKey(LyricsOverlay.emptyStateKey), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'unifies play/pause state across button, background, and ticker when EngineStates says paused',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(1280, 800));
+      final program = await FragmentProgram.fromAsset('shaders/fluid_glow.frag');
+      final api = _FakeBridgeApi();
+      addTearDown(api.close);
+
+      await tester.pumpWidget(
+        _wrapOverlay(
+          api: api,
+          child: LyricsOverlay(
+            onClose: () {},
+            glowProgramOverride: program,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      api.lyricsController.add(_sampleLyrics());
+      api.clockController.add(
+        PlaybackClockAnchor(
+          positionMs: BigInt.zero,
+          durationMs: BigInt.from(180000),
+          monotonicAnchorMs: BigInt.zero,
+          isPlaying: true,
+          playbackRate: 1.0,
+        ),
+      );
+      api.statesController.add(
+        const EngineStates(
+          playback: PlaybackState.paused,
+          network: NetworkState.streaming,
+          outputDevice: OutputDeviceState.ready,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+
+      final glow = tester.widget<FluidGlowBackground>(
+        find.byType(FluidGlowBackground),
+      );
+      expect(glow.animate, isFalse);
+      expect(
+        tester
+            .state<FluidGlowBackgroundState>(find.byType(FluidGlowBackground))
+            .isTickerActive,
+        isFalse,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(LyricsOverlay.playPauseButtonKey),
+          matching: find.byIcon(Icons.play_arrow_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(SchedulerBinding.instance.transientCallbackCount, 0);
+      expect(SchedulerBinding.instance.hasScheduledFrame, isFalse);
+      await tester.pump(const Duration(seconds: 2));
+      expect(_isLineActive(tester, 0), isFalse);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'wraps occluded shell body in ExcludeFocus while LyricsOverlay is open',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(1280, 800));
+      final api = _FakeBridgeApi()
+        ..prefs = const AppPreferences(
+          themeMode: 'dark',
+          locale: 'en',
+          motionMode: 'reduced',
+          audioQuality: AudioQuality.high,
+          volume: 0.8,
+          playMode: PlayMode.sequential,
+        );
+      addTearDown(api.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            bridgeSessionProvider.overrideWith((ref) {
+              final session = BridgeSession(
+                api: api,
+                onInit: () async {},
+                onDispose: () {},
+              );
+              ref.onDispose(() {
+                unawaited(session.dispose());
+              });
+              return session;
+            }),
+          ],
+          child: const BiliBeatsApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final excludeFinder = find.ancestor(
+        of: find.byKey(BiliBeatsShell.searchFieldKey),
+        matching: find.byType(ExcludeFocus),
+      );
+      expect(excludeFinder, findsWidgets);
+      expect(
+        tester.widget<ExcludeFocus>(excludeFinder.first).excluding,
+        isFalse,
+      );
+
+      await tester.tap(find.byKey(PlayerBar.lyricsButtonKey));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ExcludeFocus>(excludeFinder.first).excluding,
+        isTrue,
+      );
+
+      await tester.tap(find.byKey(LyricsOverlay.closeButtonKey));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ExcludeFocus>(excludeFinder.first).excluding,
+        isFalse,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
     },
   );
 }

@@ -377,6 +377,19 @@
     }
   },
   "lyricsOffsetLabel": "时间偏移",
+  "lyricsOffsetValue": "{value} ms",
+  "@lyricsOffsetValue": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "lyricsOffsetDecrease": "-200ms",
+  "lyricsOffsetIncrease": "+200ms",
+  "lyricsOffsetDecreaseTooltip": "延后 200 毫秒",
+  "lyricsOffsetIncreaseTooltip": "提前 200 毫秒",
+  "lyricsOffsetResetTooltip": "重置偏移为 0 毫秒",
   "lyricsNoTrack": "播放一首歌曲以查看同步歌词",
   "lyricsTranslationLabel": "译文",
   "lyricsShowTranslation": "显示译文",
