@@ -1174,9 +1174,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                     fontWeight: selected
                                         ? FontWeight.w600
                                         : FontWeight.w500,
-                                    color: selected
-                                        ? tokens.accent
-                                        : tokens.textPrimary,
+                                    color: tokens.textPrimary,
                                   ),
                                 ),
                                 Text(
@@ -1644,9 +1642,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             fontWeight: selected
                                 ? FontWeight.w600
                                 : FontWeight.w500,
-                            color: selected
-                                ? tokens.accent
-                                : tokens.textPrimary,
+                            color: tokens.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 2),

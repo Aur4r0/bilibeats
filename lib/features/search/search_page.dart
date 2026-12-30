@@ -1274,7 +1274,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             ),
           ),
         ),
-        if (anyError && !allErrored && firstError != null)
+        if (anyError && hasAnyData && firstError != null)
           Padding(
             padding: EdgeInsets.fromLTRB(
               horizontalPadding,
@@ -1667,7 +1667,7 @@ class _ModePill extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? tokens.accent : tokens.textPrimary,
+                  color: tokens.textPrimary,
                 ),
               ),
             ],
@@ -2291,7 +2291,7 @@ class _PillBadge extends StatelessWidget {
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w600,
-          color: highlight ? tokens.accent : tokens.textSecondary,
+          color: highlight ? tokens.textPrimary : tokens.textSecondary,
         ),
       ),
     );

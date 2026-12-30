@@ -87,10 +87,16 @@ class ArtworkImage extends StatelessWidget {
     final override = imageProviderOverride;
     final normalizedUrl = _normalizeUrl(url);
 
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final rawCacheWidth = size * dpr * 1.5;
+    final cacheWidth = rawCacheWidth.isFinite
+        ? rawCacheWidth.round().clamp(64, 1024)
+        : 256;
+
     Widget content;
     if (override != null) {
       content = Image(
-        image: override,
+        image: ResizeImage.resizeIfNeeded(cacheWidth, null, override),
         width: size,
         height: size,
         fit: fit,
@@ -104,6 +110,7 @@ class ArtworkImage extends StatelessWidget {
         normalizedUrl,
         width: size,
         height: size,
+        cacheWidth: cacheWidth,
         fit: fit,
         gaplessPlayback: true,
         headers: defaultHeaders,

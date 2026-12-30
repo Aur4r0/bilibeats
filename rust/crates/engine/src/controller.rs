@@ -503,6 +503,39 @@ impl M0PlaybackController {
         Ok(())
     }
 
+    /// Pause playback explicitly without ever toggling back to playing.
+    ///
+    /// When called during `Loading`, `Buffering`, `Seeking`, or `Recovering`, sets
+    /// `paused_by_user = true` so playback enters `Paused` once audio resumes.
+    /// Calling `pause` while already `Paused`, `Idle`, or `Failed` is a no-op.
+    pub fn pause(&self) -> Result<()> {
+        let mut inner = self.core.inner.lock().unwrap();
+        match inner.states.playback {
+            PlaybackState::Playing => {
+                inner.base_position_ms = self.core.current_position_locked(&inner);
+                inner.base_frames_played = self.core.output.frames_played();
+                inner.paused_by_user = true;
+                self.core.output.set_playing(false);
+                let _ = inner.states.transition_playback(PlaybackState::Paused);
+            }
+            PlaybackState::Loading
+            | PlaybackState::Buffering
+            | PlaybackState::Seeking
+            | PlaybackState::Recovering => {
+                if inner.paused_by_user {
+                    return Ok(());
+                }
+                inner.paused_by_user = true;
+            }
+            PlaybackState::Paused | PlaybackState::Idle | PlaybackState::Failed => {
+                return Ok(());
+            }
+        }
+        self.core.emit_states_locked(&inner);
+        self.core.emit_clock_locked(&inner);
+        Ok(())
+    }
+
     /// Seek the active track to `position_ms` (clamped to track duration when known).
     pub fn seek_ms(&self, position_ms: u64) -> Result<()> {
         let mut inner = self.core.inner.lock().unwrap();
@@ -1143,6 +1176,249 @@ fn remix_channels(src: &[f32], src_ch: usize, dst_ch: usize, out: &mut Vec<f32>)
             for _ in copy..dst_ch {
                 out.push(0.0);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::output::AudioFormat;
+    use bilibeats_core::bili::client::BiliHeaders;
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+
+    struct TestOutput {
+        playing: AtomicBool,
+        volume: AtomicUsize,
+        frames: AtomicU64,
+        buffered: Mutex<Vec<f32>>,
+        device_tx: watch::Sender<OutputDeviceState>,
+    }
+
+    impl TestOutput {
+        fn new() -> Self {
+            let (device_tx, _) = watch::channel(OutputDeviceState::Ready);
+            Self {
+                playing: AtomicBool::new(false),
+                volume: AtomicUsize::new(1.0_f32.to_bits() as usize),
+                frames: AtomicU64::new(0),
+                buffered: Mutex::new(Vec::new()),
+                device_tx,
+            }
+        }
+    }
+
+    impl AudioOutput for TestOutput {
+        fn format(&self) -> AudioFormat {
+            AudioFormat {
+                sample_rate: 48_000,
+                channels: 2,
+            }
+        }
+
+        fn push_samples(&self, samples: &[f32]) -> usize {
+            self.buffered.lock().unwrap().extend_from_slice(samples);
+            samples.len()
+        }
+
+        fn buffered_samples(&self) -> usize {
+            self.buffered.lock().unwrap().len()
+        }
+
+        fn capacity_samples(&self) -> usize {
+            48_000 * 2 * 4
+        }
+
+        fn clear(&self) {
+            self.buffered.lock().unwrap().clear();
+        }
+
+        fn set_volume(&self, volume: f32) {
+            self.volume
+                .store(volume.clamp(0.0, 1.0).to_bits() as usize, Ordering::Release);
+        }
+
+        fn volume(&self) -> f32 {
+            f32::from_bits(self.volume.load(Ordering::Acquire) as u32)
+        }
+
+        fn set_playing(&self, playing: bool) {
+            self.playing.store(playing, Ordering::Release);
+        }
+
+        fn is_playing(&self) -> bool {
+            self.playing.load(Ordering::Acquire)
+        }
+
+        fn frames_played(&self) -> u64 {
+            self.frames.load(Ordering::Acquire)
+        }
+
+        fn subscribe_device_state(&self) -> watch::Receiver<OutputDeviceState> {
+            self.device_tx.subscribe()
+        }
+
+        fn trigger_recovery(&self, _reason: String) {}
+    }
+
+    struct StubResolver;
+
+    #[async_trait]
+    impl TrackResolver for StubResolver {
+        async fn resolve(&self, bvid: &str, quality: AudioQuality) -> Result<ResolvedTrackSource> {
+            Ok(ResolvedTrackSource {
+                track: Track {
+                    id: TrackId::new(bvid, "1"),
+                    title: bvid.into(),
+                    artist: Artist {
+                        id: None,
+                        name: "Test".into(),
+                    },
+                    duration_secs: 60,
+                    cover_url: String::new(),
+                    page_count: 1,
+                    part_title: None,
+                },
+                stream: ResolvedStream {
+                    url: format!("https://example.invalid/{bvid}.m4s"),
+                    backup_urls: Vec::new(),
+                    mime_type: "audio/mp4".into(),
+                    is_dash: true,
+                    quality,
+                    quality_code: 30280,
+                    size_bytes: None,
+                    headers: BiliHeaders {
+                        user_agent: "test".into(),
+                        referer: "https://www.bilibili.com/".into(),
+                        accept_language: "en-US".into(),
+                        cookie: None,
+                    },
+                },
+            })
+        }
+    }
+
+    struct StubLauncher;
+
+    impl DecoderLauncher for StubLauncher {
+        fn launch(&self, _config: DecoderConfig) -> DecoderLaunchResult {
+            let (_tx, rx) = mpsc::channel(4);
+            DecoderLaunchResult {
+                handle: None,
+                events: rx,
+            }
+        }
+    }
+
+    fn test_controller() -> (M0PlaybackController, Arc<TestOutput>) {
+        let output = Arc::new(TestOutput::new());
+        let controller = M0PlaybackController::with_components(
+            Arc::new(StubResolver),
+            output.clone(),
+            Arc::new(StubLauncher),
+            AudioQuality::High,
+        );
+        (controller, output)
+    }
+
+    #[tokio::test]
+    async fn pause_transitions_playing_to_paused_and_is_idempotent() {
+        let (controller, output) = test_controller();
+        {
+            let mut inner = controller.core.inner.lock().unwrap();
+            inner.has_active_track = true;
+            inner
+                .states
+                .transition_playback(PlaybackState::Loading)
+                .unwrap();
+            inner
+                .states
+                .transition_playback(PlaybackState::Playing)
+                .unwrap();
+            output.set_playing(true);
+        }
+
+        controller.pause().unwrap();
+        assert_eq!(controller.states().playback, PlaybackState::Paused);
+        assert!(!output.is_playing());
+        assert!(controller.core.inner.lock().unwrap().paused_by_user);
+
+        // Calling pause again while already Paused must remain Paused (never toggle).
+        controller.pause().unwrap();
+        assert_eq!(controller.states().playback, PlaybackState::Paused);
+        assert!(!output.is_playing());
+        assert!(controller.core.inner.lock().unwrap().paused_by_user);
+    }
+
+    #[tokio::test]
+    async fn pause_is_noop_in_idle_and_failed() {
+        let (controller, output) = test_controller();
+        controller.pause().unwrap();
+        assert_eq!(controller.states().playback, PlaybackState::Idle);
+        assert!(!controller.core.inner.lock().unwrap().paused_by_user);
+        assert!(!output.is_playing());
+
+        {
+            let mut inner = controller.core.inner.lock().unwrap();
+            inner
+                .states
+                .transition_playback(PlaybackState::Failed)
+                .unwrap();
+        }
+        controller.pause().unwrap();
+        assert_eq!(controller.states().playback, PlaybackState::Failed);
+        assert!(!controller.core.inner.lock().unwrap().paused_by_user);
+    }
+
+    #[tokio::test]
+    async fn pause_during_transient_states_sets_paused_by_user_without_toggling() {
+        for transient in [
+            PlaybackState::Loading,
+            PlaybackState::Buffering,
+            PlaybackState::Seeking,
+            PlaybackState::Recovering,
+        ] {
+            let (controller, output) = test_controller();
+            let cancel = CancellationToken::new();
+            let (generation, seek_seq) = {
+                let mut inner = controller.core.inner.lock().unwrap();
+                inner.generation = 1;
+                inner.has_active_track = true;
+                inner.awaiting_first_chunk = true;
+                inner.paused_by_user = false;
+                inner
+                    .states
+                    .transition_playback(PlaybackState::Loading)
+                    .unwrap();
+                if transient != PlaybackState::Loading {
+                    inner.states.transition_playback(transient).unwrap();
+                }
+                (inner.generation, inner.seek_seq)
+            };
+
+            controller.pause().unwrap();
+            assert!(
+                controller.core.inner.lock().unwrap().paused_by_user,
+                "expected paused_by_user=true after pause in {transient:?}"
+            );
+
+            // Second pause must be idempotent rather than unpausing.
+            controller.pause().unwrap();
+            assert!(
+                controller.core.inner.lock().unwrap().paused_by_user,
+                "expected paused_by_user to remain true on repeated pause in {transient:?}"
+            );
+
+            let res = controller
+                .core
+                .try_push_for_generation(generation, seek_seq, &cancel, &[0.1, -0.1], 1_000);
+            assert!(matches!(res, PushResult::Pushed(2)));
+            assert_eq!(
+                controller.states().playback,
+                PlaybackState::Paused,
+                "expected first chunk after pause in {transient:?} to settle into Paused"
+            );
+            assert!(!output.is_playing());
         }
     }
 }

@@ -888,6 +888,21 @@ void main() {
         expect(find.text('Night Drive Season'), findsOneWidget);
         expect(find.text('Episode One'), findsNothing);
 
+        final modeL10n = AppLocalizations.of(
+          tester.element(find.byType(SearchPage)),
+        );
+        final selectedPillText = tester.widget<Text>(
+          find.descendant(
+            of: find.byKey(SearchPage.collectionsTabKey),
+            matching: find.text(modeL10n.searchTabCollections),
+          ),
+        );
+        expect(selectedPillText.style?.color, BiliBeatsTokens.light.textPrimary);
+        final kindBadgeText = tester.widget<Text>(
+          find.text(modeL10n.searchCollectionKindSeason),
+        );
+        expect(kindBadgeText.style?.color, BiliBeatsTokens.light.textPrimary);
+
         // Expand collection tracks and play track 2.
         await tester.tap(find.byKey(SearchPage.collectionExpandKey(0)));
         await tester.pumpAndSettle();
@@ -1293,6 +1308,75 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Recovered Playlist Song'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'Local Library tab shows partial error banner when all 3 local sources fail while retaining healthy playlist tracks',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final healthyTrack = _track(
+          'BV1allerr0001',
+          '1',
+          title: 'Survived Playlist Track',
+          artist: 'Healthy Artist',
+        );
+
+        final api = _FakeBridgeApi()
+          ..onListLiked = () async {
+            throw const BridgeError(code: 'DB', message: 'liked unavailable');
+          }
+          ..onListRecent = () async {
+            throw const BridgeError(code: 'DB', message: 'recent unavailable');
+          }
+          ..onListPlaylists = () async {
+            return [
+              Playlist(
+                id: 11,
+                name: 'Healthy Mix',
+                isBuiltinLiked: false,
+                trackCount: BigInt.one,
+              ),
+              Playlist(
+                id: 12,
+                name: 'Broken Mix',
+                isBuiltinLiked: false,
+                trackCount: BigInt.one,
+              ),
+            ];
+          }
+          ..onPlaylistTracks = (id) async {
+            if (id == 11) {
+              return [healthyTrack];
+            }
+            throw const BridgeError(code: 'DB', message: 'playlist 12 failed');
+          };
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapWithApi(
+            api: api,
+            child: const BiliBeatsApp(initialSection: AppSection.search),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(SearchPage.localTabKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(SearchPage.localPartialErrorKey), findsOneWidget);
+        expect(find.byKey(SearchPage.localRetryKey), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(SearchPage.localFilterFieldKey),
+          'survived',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Survived Playlist Track'), findsOneWidget);
+        expect(find.byKey(SearchPage.localPartialErrorKey), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();

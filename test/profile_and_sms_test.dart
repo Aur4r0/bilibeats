@@ -1294,11 +1294,15 @@ void main() {
         await tester.pump();
         expect(find.text(l10n.authSmsNeedSendFirst), findsOneWidget);
 
-        // Second send succeeds -> starts 60s cooldown
+        // Second send succeeds -> starts 60s cooldown and uses textPrimary contrast
         await tester.tap(find.byKey(QrLoginDialog.smsSendButtonKey));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
         expect(find.text(l10n.authSmsResendCountdown(60)), findsOneWidget);
+        expect(
+          tester.widget<Text>(find.byKey(QrLoginDialog.smsStatusTextKey)).style?.color,
+          BiliBeatsTokens.light.textPrimary,
+        );
 
         // Empty code validation
         await tester.tap(find.byKey(QrLoginDialog.smsSubmitButtonKey));

@@ -30,7 +30,8 @@
 | **Task 3: 5-Tab Library Workspace & Playlist Actions** | `a5d9941`, `96c1fd2` | Added 5-tab `LibraryPage` (Liked, Recent, Saved Collections, Playlists, Bilibili Favorites with `isSeason` keying), `AddToPlaylistDialog`, `TrackRow` playlist actions, and scroll-safe states at `960x640`. |
 | **Task 4: YRC Karaoke, ±200 ms Offset & Cover Palette Glow** | `f158227`, `58d300d` | Added YRC word-level karaoke sweep, ±200 ms lyric timing offset controls with WCAG AAA pill contrast, dynamic cover-art palette extraction driving `FluidGlowBackground`, and `ExcludeFocus` isolation behind `LyricsOverlay`. |
 | **Task 5: Personal Center Stats & SMS Login UI** | `e5d4a3d`, `56a7935` | Added `ProfilePage` listening stats dashboard (weekly daily bars, time-of-day distribution, top tracks, localized annual tag pills in `zh`/`en`) and SMS login tab in `QrLoginDialog`. |
-| **Task 6: Linux MPRIS 2.2, Keyboard Shortcuts & M2 Verification** | `feat/m2-parity-polish` (HEAD) | Added `#[cfg(target_os = "linux")]` MPRIS 2.2 service (`org.mpris.MediaPlayer2` & `org.mpris.MediaPlayer2.Player` via `zbus` 5.19.1, owning `org.mpris.MediaPlayer2.BiliBeats` with `.instance<pid>` fallback, `Weak<ServiceCore>` shutdown without cycles, non-fatal fallback if Session D-Bus is absent), global desktop keyboard shortcuts in `BiliBeatsShell` (`Space`, `Ctrl/Cmd+F`, `Ctrl/Cmd+ArrowRight`, `Ctrl/Cmd+ArrowLeft`, `L`, `Q`, `Esc`) guarded against hijacking `EditableText` and interactive controls, `FocusScope` retention across `ExcludeFocus`, search unfocus on sidebar navigation, integration test coverage for startup queue restore & 5-tab navigation (`test/shortcuts_and_m2_integration_test.dart`), and this verification report. |
+| **Task 6: Linux MPRIS 2.2, Keyboard Shortcuts & M2 Verification** | `74f134f`, `1d17569` | Added `#[cfg(target_os = "linux")]` MPRIS 2.2 service (`org.mpris.MediaPlayer2` & `org.mpris.MediaPlayer2.Player` via `zbus` 5.19.1, owning `org.mpris.MediaPlayer2.BiliBeats` with `.instance<pid>` fallback, `Weak<ServiceCore>` shutdown without cycles, non-fatal fallback if Session D-Bus is absent), global desktop keyboard shortcuts in `BiliBeatsShell` (`Space`, `Ctrl/Cmd+F`, `Ctrl/Cmd+ArrowRight`, `Ctrl/Cmd+ArrowLeft`, `L`, `Q`, `Esc`) guarded against hijacking `EditableText` and interactive controls, `FocusScope` retention across `ExcludeFocus`, Linux-only `ServiceCore` helper gating and search unfocus on sidebar navigation (`1d17569`), integration test coverage for startup queue restore & 5-tab navigation (`test/shortcuts_and_m2_integration_test.dart`), and this verification report. |
+| **Final Review Fix Wave** | `feat/m2-parity-polish` (HEAD) | Fixed all 4 final-review findings: (1) aspect-preserving `cacheWidth` decode caps in `ArtworkImage` (`(size * dpr * 1.5).round().clamp(64, 1024)`, no `cacheHeight`) + `48 MiB` `ImageCache` cap in `BiliBeatsApp`, dropping post-Discover steady RSS from `290.8 MiB` to `246.2 MiB` (`252,060 kB`); (2) switched the remaining 5 `accent`-on-`accentSoft`/`bgElevated` text sites (`_ModePill`, `_PillBadge`, selected playlist name, selected fav folder title, SMS `codeSent` status) to `tokens.textPrimary` for WCAG AA ≥ 4.5:1 contrast in Light and Dark; (3) changed `SearchPage._buildLocalTab`'s `_LocalErrorBanner` guard from `anyError && !allErrored` to `anyError && hasAnyData` so partial failures remain visible even when all 3 local sources fail while retaining healthy/cached tracks; (4) added explicit non-toggling `pause()` on `M0PlaybackController` / `ServiceCore` and wired MPRIS `Pause` to handle `Playing`, `Loading`, `Buffering`, `Seeking`, and `Recovering` idempotently. |
 
 ---
 
@@ -42,7 +43,7 @@
 - **`org.mpris.MediaPlayer2`:** `Identity = "BiliBeats"`, `DesktopEntry = "io.github.sh1j13.BiliBeats"`, `CanQuit = false`, `CanRaise = false`, `HasTrackList = false`, empty `SupportedUriSchemes` / `SupportedMimeTypes`.
 - **`org.mpris.MediaPlayer2.Player`:**
   - Properties: `PlaybackStatus` (`"Playing"` / `"Paused"` / `"Stopped"`), `LoopStatus` (`"None"` / `"Track"` / `"Playlist"`), `Shuffle`, `Volume` (read/write, clamped `0.0..=1.0`, rejects non-finite), `Position` (microseconds, interpolated from `PlaybackClockAnchor` using local monotonic elapsed time), `Metadata` (`mpris:trackid` sanitized D-Bus `ObjectPath`, `xesam:title`, `xesam:artist`, normalized `mpris:artUrl`, `mpris:length` in microseconds), `Rate = 1.0`, `MinimumRate = 1.0`, `MaximumRate = 1.0`, `CanGoNext`, `CanGoPrevious`, `CanPlay`, `CanPause`, `CanSeek`, `CanControl`.
-  - Methods: `Play` (resumes when `Paused`, starts active/first queue item when `Idle`/`Failed`, no-op when already playing/buffering), `Pause` (pauses only when `Playing`, never blindly toggles), `PlayPause`, `Stop`, `Next`, `Previous`, `Seek(offset_us)`, `SetPosition(track_id, position_us)` (verifies `mpris:trackid` match and ignores negative offsets per spec), `OpenUri` (no-op).
+  - Methods: `Play` (resumes when `Paused`, starts active/first queue item when `Idle`/`Failed`, no-op when already playing/buffering), `Pause` (calls explicit non-toggling `ServiceCore::pause()` / `M0PlaybackController::pause()`: pauses immediately when `Playing`, sets `paused_by_user = true` idempotently during `Loading`/`Buffering`/`Seeking`/`Recovering`, no-op when `Paused`/`Idle`/`Failed`), `PlayPause`, `Stop`, `Next`, `Previous`, `Seek(offset_us)`, `SetPosition(track_id, position_us)` (verifies `mpris:trackid` match and ignores negative offsets per spec), `OpenUri` (no-op).
   - Signals: `PropertiesChanged` on state/queue/metadata/volume updates (synced via `watch::Sender<f32>` from `AppService::set_volume` & `update_preferences`), and `Seeked(position_us)`.
 - **Lifecycle:** Spawned only in `AppService::new_with_paths` (`AppService::new_for_test` remains strictly D-Bus-free). Holds only `Weak<ServiceCore>` + `CancellationToken`, releasing the D-Bus name immediately when `AppService` drops.
 
@@ -64,13 +65,13 @@
 
 | Command | Result | Details |
 | :--- | :--- | :--- |
-| `cd rust && cargo test --workspace` | **Pass** | **184 passed, 0 failed, 2 ignored** (live network & PipeWire tests): `bilibeats-bridge` 13 unit; `bilibeats-core` 120 unit + 6 `credential_and_codec_policy`; `bilibeats-engine` 13 unit (incl. 9 new `mpris::tests`) + 11 `app_service_tests` + 9 `audio_pipeline_tests` (1 ignored) + 12 `output_and_burst_tests` (1 ignored); 0 doc-tests. |
-| `cd rust && cargo clippy --workspace --all-targets -- -D warnings` | **Pass** | 0 warnings, 0 errors (`2.50s`). |
+| `cd rust && cargo test --workspace` | **Pass** | **187 passed, 0 failed, 2 ignored** (live network & PipeWire tests): `bilibeats-bridge` 13 unit; `bilibeats-core` 120 unit + 6 `credential_and_codec_policy`; `bilibeats-engine` 16 unit (incl. 9 `mpris::tests` + 3 `controller::tests::pause_*`) + 11 `app_service_tests` + 9 `audio_pipeline_tests` (1 ignored) + 12 `output_and_burst_tests` (1 ignored); 0 doc-tests. |
+| `cd rust && cargo clippy --workspace --all-targets -- -D warnings` | **Pass** | 0 warnings, 0 errors (`1.31s`). |
 | `grep -E '^name = "(openssl|openssl-sys|native-tls)"' rust/Cargo.lock` | **Pass** | Exit `1` — **0 matches**. Adding `zbus` added only 1 line (`"zbus"` edge under `bilibeats-engine`, reusing `zbus 5.19.1` already locked for `oo7`). |
 | `ls -1 rust/crates` | **Pass** | Strictly 3 crates: `bridge`, `core`, `engine`. |
 | `git diff rust/crates/bridge/build.rs rust_builder/cargokit` | **Pass** | Empty (0 changes). |
-| `flutter clean && flutter pub get && flutter gen-l10n && flutter analyze` | **Pass** | `No issues found!` (`1.7s`). |
-| `flutter test -r expanded` | **Pass** | **157 passed, 0 failed** across all 14 test files (all 152 existing tests + 5 new tests in `test/shortcuts_and_m2_integration_test.dart`). |
+| `flutter analyze` | **Pass** | `No issues found!` (`1.6s`). |
+| `flutter test -r expanded` | **Pass** | **160 passed, 0 failed** across all 14 test files (incl. 2 new `ArtworkImage` decode-cap tests and 1 new `SearchPage` all-3-sources-errored partial banner regression test). |
 | `flutter build linux --release` | **Pass** | Built clean `build/linux/x64/release/bundle/bilibeats` with **no stale `kernel_blob.bin`**. |
 | `nm -D build/linux/x64/release/bundle/lib/libbilibeats_bridge.so \| grep ' U _Unwind_'` | **Pass** | **0 dynamic `U _Unwind_` matches**. |
 | `nm -D build/linux/x64/release/bundle/lib/libbilibeats_bridge.so \| grep 'probe_panic'` | **Pass** | **0 `probe_panic` matches**. |
@@ -116,22 +117,22 @@ Both `org.mpris.MediaPlayer2` and `org.mpris.MediaPlayer2.Player` (all propertie
 
 ### Runtime Performance Metrics
 
-| Metric | Run 1 (Bus Introspection) | Run 2 (`stdin=DEVNULL`, 13 s) | Notes |
+| Metric | Baseline (`1d17569`, Run 2) | Fix Wave (`stdin=DEVNULL`, 13 s) | Notes |
 | :--- | :--- | :--- | :--- |
-| Cold start to MPRIS D-Bus registration | **300.8 ms** | **209.3 ms** | Includes GTK + Impeller + Rust `AppService` + `zbus` Session D-Bus registration |
-| Initial RSS (`t+1s`) | — | **210,104 kB (~205.2 MiB)** | `RssAnon: 65,620 kB`, `Threads: 65`, `FDs: 68` (comparable to M1's ~196 MiB) |
-| Post-Discover live fetch RSS (`t+4s`..`t+13s`) | `274,000 kB` at `t+2s` | **297,768 kB (~290.8 MiB)** | `VmHWM: 316,896 kB`, `RssAnon: 151,280 kB`, `Threads: 65`, `FDs: 71` (flat zero growth across 9 s) |
-| Steady idle CPU (5 s window) | — | **0.80% of 1 core** | `0.040s / 5.000s` (~0.06% of 14 cores) |
+| Cold start to MPRIS D-Bus registration | **209.3 ms** | **266.7 ms** | Includes GTK + Impeller + Rust `AppService` + `zbus` Session D-Bus registration |
+| Initial RSS (`t+1s`) | **210,104 kB (~205.2 MiB)** | **209,720 kB (~204.8 MiB)** | `RssAnon: 65,360 kB`, `Threads: 65`, `FDs: 68` |
+| Post-Discover live fetch RSS (`t+4s`..`t+13s`) | **297,768 kB (~290.8 MiB)** | **252,060 kB (~246.2 MiB)** | `252.1 MB` decimal; **-44.6 MiB (-15.3%)**. `VmHWM: 256,896 kB` (`~250.9 MiB`, down from `316,896 kB`), `RssAnon: 105,596 kB` (down from `151,280 kB`), `Threads: 62`, `FDs: 70` (flat zero growth across 9 s) |
+| Steady idle CPU (5 s window) | **0.80% of 1 core** (`0.040s / 5.000s`) | **0.40% of 1 core** (`0.020s / 5.000s`) | ~0.03% of 14 cores |
 | Stdout / Stderr | 0 bytes stdout | 0 bytes stdout | Only 3 benign GTK/GDK/Impeller notices (`atk_socket_embed`, `OpenGLESSDF`, empty cursor theme) |
-| Exit & Hygiene | `MPRIS_AFTER_EXIT: []` | `FINAL_RC: -15` (`SIGTERM`), `MPRIS_AFTER_EXIT: []` | 0 stray processes, 0 `bilibeats` coredumps in `coredumpctl` |
+| Exit & Hygiene | `FINAL_RC: -15` (`SIGTERM`), `MPRIS_AFTER_EXIT: []` | `FINAL_RC: -15` (`SIGTERM`), `MPRIS_AFTER_EXIT: []` | `org.mpris.MediaPlayer2.BiliBeats` registered & released cleanly; 0 stray processes |
 
-> **Note on RSS observation:** Initial startup RSS (`~205 MiB`) stays below 250 MB. After the default Discover tab loads live Bilibili toplist, region recommendations, and cover images, steady RSS settles flat at `~291 MiB` (likely dominated by Flutter's default 100 MB decoded `ImageCache`). Run 1 also exited with code `0` between `t+2s` and `t+7s` before the script sent `SIGTERM` (likely window close or inherited stdin), whereas Run 2 stayed alive and completely flat through `t+13s` and exited cleanly on `SIGTERM` (`-15`).
+> **Note on RSS observation:** With aspect-preserving `cacheWidth` decoding in `ArtworkImage` (`(size * dpr * 1.5).round().clamp(64, 1024)`, no `cacheHeight`) and a `48 MiB` `ImageCache` cap in `BiliBeatsApp`, post-Discover steady RSS dropped by **44.6 MiB** (`297,768 kB` → `252,060 kB`, **246.2 MiB**, below the **250 MiB** target; `252.1 MB` decimal) and stayed completely flat from `t+4s` through `t+13s`. (Prior to the fix wave, baseline Run 1 exited with code `0` between `t+2s` and `t+7s` while reading inherited stdin; both baseline Run 2 and the fix-wave run with `stdin=DEVNULL` stayed alive through `t+13s` and exited cleanly on `SIGTERM` `-15`.)
 
 ---
 
 ## 6. Deferred Items for Packaging / M3
 
-1. **Image Cache & RSS Tuning:** Set explicit `cacheWidth`/`cacheHeight` on Discover/Library cover thumbnails (and consider capping `PaintingBinding.instance.imageCache.maximumSizeBytes`) to keep post-Discover steady RSS under 250 MB.
+1. **Image Cache & RSS Tuning (Resolved in Fix Wave):** `ArtworkImage` now applies aspect-preserving `cacheWidth` decode caps and `BiliBeatsApp` caps `PaintingBinding.instance.imageCache.maximumSizeBytes` at `48 MiB`, bringing post-Discover steady RSS from `~290.8 MiB` down to `~246.2 MiB` (`252,060 kB`; `252.1 MB` decimal). Further tightening (e.g., `32 MiB` cache cap) remains optional during M3 if strict decimal `< 250 MB` headroom is desired.
 2. **Release Symbol Stripping & Packaging:** Strip debug symbols from `libbilibeats_bridge.so` (`23M` → ~8–9 MB) during Fedora RPM / Flatpak (`io.github.sh1j13.BiliBeats`) packaging.
 3. **Interactive Authenticated & Hardware QA:**
    - Complete live VIP QR/SMS login verification of `30251` Hi-Res FLAC playback, demux, and seek.

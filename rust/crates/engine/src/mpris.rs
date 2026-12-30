@@ -49,9 +49,17 @@ pub fn should_start_idle_track(state: PlaybackState) -> bool {
     matches!(state, PlaybackState::Idle | PlaybackState::Failed)
 }
 
-/// Returns `true` when MPRIS `Pause` should call `toggle_pause` to pause playback.
+/// Returns `true` when MPRIS `Pause` should request pausing playback (matches every
+/// state exposed as `PlaybackStatus = "Playing"`).
 pub fn should_toggle_for_pause(state: PlaybackState) -> bool {
-    matches!(state, PlaybackState::Playing)
+    matches!(
+        state,
+        PlaybackState::Playing
+            | PlaybackState::Loading
+            | PlaybackState::Buffering
+            | PlaybackState::Seeking
+            | PlaybackState::Recovering
+    )
 }
 
 /// Maps [`PlayMode`] to an MPRIS 2.2 `LoopStatus` string.
@@ -381,13 +389,10 @@ impl MprisPlayer {
     }
 
     fn pause(&self) -> zbus::fdo::Result<()> {
-        if let Some(core) = self.core.upgrade() {
-            let state = core.states().playback;
-            if should_toggle_for_pause(state)
-                && let Err(err) = core.toggle_pause()
-            {
-                tracing::debug!(err = %err, "MPRIS Pause failed");
-            }
+        if let Some(core) = self.core.upgrade()
+            && let Err(err) = core.pause()
+        {
+            tracing::debug!(err = %err, "MPRIS Pause failed");
         }
         Ok(())
     }
@@ -924,10 +929,28 @@ mod tests {
         assert!(!should_start_idle_track(PlaybackState::Playing));
 
         assert!(should_toggle_for_pause(PlaybackState::Playing));
+        assert!(should_toggle_for_pause(PlaybackState::Loading));
+        assert!(should_toggle_for_pause(PlaybackState::Buffering));
+        assert!(should_toggle_for_pause(PlaybackState::Seeking));
+        assert!(should_toggle_for_pause(PlaybackState::Recovering));
         assert!(!should_toggle_for_pause(PlaybackState::Paused));
         assert!(!should_toggle_for_pause(PlaybackState::Idle));
-        assert!(!should_toggle_for_pause(PlaybackState::Loading));
         assert!(!should_toggle_for_pause(PlaybackState::Failed));
+        for state in [
+            PlaybackState::Idle,
+            PlaybackState::Loading,
+            PlaybackState::Buffering,
+            PlaybackState::Playing,
+            PlaybackState::Paused,
+            PlaybackState::Seeking,
+            PlaybackState::Recovering,
+            PlaybackState::Failed,
+        ] {
+            assert_eq!(
+                should_toggle_for_pause(state),
+                playback_status_str(state) == "Playing"
+            );
+        }
     }
 
     #[test]

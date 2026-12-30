@@ -49,6 +49,9 @@ class BiliBeatsApp extends ConsumerStatefulWidget {
     this.onSearchSubmit,
   });
 
+  /// Maximum decoded bitmap memory retained by Flutter's global [ImageCache].
+  static const int maxImageCacheBytes = 48 << 20;
+
   final Widget? home;
   final AppSection initialSection;
   final WidgetBuilder? discoverBuilder;
@@ -69,6 +72,8 @@ class _BiliBeatsAppState extends ConsumerState<BiliBeatsApp> {
   @override
   void initState() {
     super.initState();
+    PaintingBinding.instance.imageCache.maximumSizeBytes =
+        BiliBeatsApp.maxImageCacheBytes;
     unawaited(_restoreSessionSafely());
     unawaited(_restoreQueueSafely());
   }

@@ -787,7 +787,7 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
 
     final statusColor = switch (_smsPhase) {
       _SmsPhase.error => tokens.errorText,
-      _SmsPhase.codeSent => tokens.accent,
+      _SmsPhase.codeSent => tokens.textPrimary,
       _ => tokens.textSecondary,
     };
 

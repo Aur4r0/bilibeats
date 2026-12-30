@@ -534,6 +534,11 @@ impl ServiceCore {
         self.controller.toggle_pause()
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn pause(&self) -> Result<()> {
+        self.controller.pause()
+    }
+
     pub(crate) fn seek_ms(&self, ms: u64) -> Result<()> {
         self.controller.seek_ms(ms)
     }

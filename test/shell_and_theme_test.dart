@@ -609,26 +609,65 @@ void main() {
   });
 
   group('ArtworkImage', () {
-    testWidgets('passes Bilibili Referer and User-Agent headers', (
+    testWidgets('passes Bilibili Referer and User-Agent headers and decode width cap', (
       tester,
     ) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: BiliBeatsTheme.light(),
-          home: const Scaffold(
-            body: ArtworkImage(
-              url: '//i0.hdslb.com/bfs/archive/test.jpg',
-              size: 48,
-              borderRadius: 10,
+          home: const MediaQuery(
+            data: MediaQueryData(devicePixelRatio: 2.0),
+            child: Scaffold(
+              body: ArtworkImage(
+                url: '//i0.hdslb.com/bfs/archive/test.jpg',
+                size: 48,
+                borderRadius: 10,
+              ),
             ),
           ),
         ),
       );
       final image = tester.widget<Image>(find.byType(Image));
-      final provider = image.image as NetworkImage;
+      final resize = image.image as ResizeImage;
+      expect(resize.width, 144);
+      expect(resize.height, isNull);
+      final provider = resize.imageProvider as NetworkImage;
       expect(provider.url, 'https://i0.hdslb.com/bfs/archive/test.jpg');
       expect(provider.headers?['Referer'], 'https://www.bilibili.com/');
       expect(provider.headers?['User-Agent'], contains('Mozilla/5.0'));
+    });
+
+    testWidgets('clamps aspect-preserving cacheWidth across sizes without cacheHeight', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: BiliBeatsTheme.light(),
+          home: const MediaQuery(
+            data: MediaQueryData(devicePixelRatio: 2.0),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    ArtworkImage(url: 'https://i0.hdslb.com/tiny.jpg', size: 20),
+                    ArtworkImage(url: 'https://i0.hdslb.com/mid.jpg', size: 60),
+                    ArtworkImage(url: 'https://i0.hdslb.com/hero.jpg', size: 800),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final images = tester.widgetList<Image>(find.byType(Image)).toList();
+      expect(images, hasLength(3));
+      final resizes = images.map((img) => img.image as ResizeImage).toList();
+      expect(resizes[0].width, 64);
+      expect(resizes[0].height, isNull);
+      expect(resizes[1].width, 180);
+      expect(resizes[1].height, isNull);
+      expect(resizes[2].width, 1024);
+      expect(resizes[2].height, isNull);
     });
 
     testWidgets('renders placeholder for null/empty url and on load error', (
@@ -704,6 +743,11 @@ void main() {
           _wrapApp(api: api, child: const BiliBeatsApp()),
         );
         await tester.pumpAndSettle();
+
+        expect(
+          PaintingBinding.instance.imageCache.maximumSizeBytes,
+          BiliBeatsApp.maxImageCacheBytes,
+        );
 
         final zhMaterialApp = tester.widget<MaterialApp>(
           find.byType(MaterialApp),

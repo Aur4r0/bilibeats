@@ -5,6 +5,7 @@ import 'package:bilibeats/app/shell_page.dart';
 import 'package:bilibeats/core/bridge/api.dart';
 import 'package:bilibeats/core/bridge/bridge_session.dart';
 import 'package:bilibeats/core/bridge/frb_generated.dart';
+import 'package:bilibeats/core/design_system/tokens.dart';
 import 'package:bilibeats/core/l10n/generated/app_localizations.dart';
 import 'package:bilibeats/core/theme/app_theme.dart';
 import 'package:bilibeats/features/auth/qr_login_dialog.dart';
@@ -755,6 +756,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Track Alpha'), findsOneWidget);
         expect(find.text('Track Beta'), findsOneWidget);
+        final selectedPlaylistText = tester.widget<Text>(
+          find.descendant(
+            of: find.byKey(LibraryPage.playlistItemKey(2)),
+            matching: find.text('Chill'),
+          ),
+        );
+        expect(
+          selectedPlaylistText.style?.color,
+          BiliBeatsTokens.light.textPrimary,
+        );
 
         // Move Track Alpha from Chill (2) to Focus (3)
         await tester.tap(
@@ -1015,6 +1026,16 @@ void main() {
         await tester.tap(find.byKey(LibraryPage.favItemsRetryKey));
         await tester.pumpAndSettle();
         expect(find.text('Season Song'), findsOneWidget);
+        final selectedFolderText = tester.widget<Text>(
+          find.descendant(
+            of: find.byKey(LibraryPage.favFolderItemKey(202, isSeason: true)),
+            matching: find.byType(Text),
+          ).first,
+        );
+        expect(
+          selectedFolderText.style?.color,
+          BiliBeatsTokens.light.textPrimary,
+        );
 
         // Race guard across folder switch
         final slowFolder = Completer<FavItemsPage>();
