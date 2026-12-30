@@ -84,6 +84,7 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
   String _searchQuery = '';
   bool _queueOpen = false;
   bool _lyricsOpen = false;
+  bool _lyricsBackdropActive = false;
   ToastEvent? _activeToast;
   Timer? _toastTimer;
 
@@ -135,16 +136,34 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
     widget.onSearchSubmit?.call(query);
   }
 
+  bool get _isReducedMotion =>
+      ref.read(appPreferencesProvider).value?.motionMode.trim().toLowerCase() ==
+      'reduced';
+
+  void _setLyricsOpen(bool open) {
+    if (_lyricsOpen == open && (!open || _lyricsBackdropActive)) {
+      return;
+    }
+    setState(() {
+      _lyricsOpen = open;
+      if (open) {
+        _lyricsBackdropActive = true;
+      } else if (_isReducedMotion) {
+        _lyricsBackdropActive = false;
+      }
+    });
+  }
+
   void _openLyrics() {
-    setState(() => _lyricsOpen = true);
+    _setLyricsOpen(true);
   }
 
   void _closeLyrics() {
-    setState(() => _lyricsOpen = false);
+    _setLyricsOpen(false);
   }
 
   void _toggleLyrics() {
-    setState(() => _lyricsOpen = !_lyricsOpen);
+    _setLyricsOpen(!_lyricsOpen);
   }
 
   void _toggleQueue() {
@@ -173,6 +192,9 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
     final wasLyricsOpen = _lyricsOpen;
     setState(() {
       _lyricsOpen = false;
+      if (_isReducedMotion) {
+        _lyricsBackdropActive = false;
+      }
       _section = AppSection.search;
       _visitedSections.add(AppSection.search);
     });
@@ -404,6 +426,18 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
     ref.listen<AsyncValue<LyricsDocument?>>(currentLyricsProvider, (_, _) {});
 
     final tokens = BiliBeatsTokens.of(context);
+    final parentTheme = Theme.of(context);
+    final rawDarkTheme = BiliBeatsTheme.dark();
+    final darkDockTheme = rawDarkTheme.copyWith(
+      textTheme: parentTheme.textTheme.apply(
+        bodyColor: BiliBeatsTokens.dark.textPrimary,
+        displayColor: BiliBeatsTokens.dark.textPrimary,
+      ),
+      primaryTextTheme: parentTheme.primaryTextTheme.apply(
+        bodyColor: BiliBeatsTokens.dark.textPrimary,
+        displayColor: BiliBeatsTokens.dark.textPrimary,
+      ),
+    );
     final l10n = AppLocalizations.of(context);
     final auth = ref.watch(authStatusProvider).value;
     final prefsLoaded = ref.watch(appPreferencesProvider).value != null;
@@ -624,19 +658,25 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
                   ),
                   // Layer 6: Floating bottom PlayerBar dock (morphs to centered dark glass over LyricsOverlay).
                   AnimatedPositioned(
-                    duration: animMedium,
+                    duration: animSlow,
                     curve: tokens.curveEmphasized,
                     left: _lyricsOpen ? 24.0 : chromeLeft,
                     right: _lyricsOpen ? 24.0 : topBarRight,
                     bottom: margin,
                     height: BiliBeatsLayout.playerBarHeight,
-                    child: Theme(
-                      data: _lyricsOpen
-                          ? BiliBeatsTheme.dark()
-                          : Theme.of(context),
+                    child: AnimatedTheme(
+                      duration: animSlow,
+                      curve: tokens.curveStandard,
+                      data: _lyricsOpen ? darkDockTheme : parentTheme,
+                      onEnd: () {
+                        if (!_lyricsOpen && _lyricsBackdropActive && mounted) {
+                          setState(() => _lyricsBackdropActive = false);
+                        }
+                      },
                       child: PlayerBar(
                         isQueueOpen: _queueOpen,
                         isLyricsOpen: _lyricsOpen,
+                        keepOverlayBackdrop: _lyricsBackdropActive,
                         onOpenLyrics: _lyricsOpen ? _toggleLyrics : _openLyrics,
                         onToggleQueue: _toggleQueue,
                       ),

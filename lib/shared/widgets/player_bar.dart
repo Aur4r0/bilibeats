@@ -10,6 +10,7 @@ import '../../core/bridge/app_providers.dart';
 import '../../core/bridge/bridge_session.dart';
 import '../../core/design_system/tokens.dart';
 import '../../core/l10n/generated/app_localizations.dart';
+import '../../core/theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../utils/local_toast.dart';
 import '../utils/lyrics_clock.dart';
@@ -26,6 +27,7 @@ class PlayerBar extends ConsumerStatefulWidget {
     this.onToggleQueue,
     this.isQueueOpen = false,
     this.isLyricsOpen = false,
+    this.keepOverlayBackdrop = false,
   });
 
   static const artworkTapKey = ValueKey<String>('player_bar_artwork_tap');
@@ -44,6 +46,10 @@ class PlayerBar extends ConsumerStatefulWidget {
   final VoidCallback? onToggleQueue;
   final bool isQueueOpen;
   final bool isLyricsOpen;
+
+  /// Keeps standalone blur active while an overlying `LyricsOverlay` is fading
+  /// out so glass doesn't pop back to the shell backdrop group mid-transition.
+  final bool keepOverlayBackdrop;
 
   @override
   ConsumerState<PlayerBar> createState() => _PlayerBarState();
@@ -377,9 +383,13 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
       }
     });
 
+    final parentBrightness = Theme.of(context).brightness;
+    final wrapInDarkTheme =
+        widget.isLyricsOpen && parentBrightness != Brightness.dark;
     final tokens = widget.isLyricsOpen
         ? BiliBeatsTokens.dark
         : BiliBeatsTokens.of(context);
+    final useOverlayBackdrop = widget.isLyricsOpen || widget.keepOverlayBackdrop;
     final l10n = AppLocalizations.of(context);
     final queue = ref.watch(queueSnapshotProvider).value;
     final states = ref.watch(engineStatesProvider).value;
@@ -413,7 +423,7 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
           )
         : 0;
 
-    return LayoutBuilder(
+    final barContent = LayoutBuilder(
       builder: (context, constraints) {
         final isCompact = constraints.maxWidth < 800;
         final volumeWidth = isCompact ? 76.0 : 96.0;
@@ -423,7 +433,7 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
               ? LiquidGlassVariant.darkOverlay
               : LiquidGlassVariant.island,
           borderRadius: BorderRadius.circular(BiliBeatsLayout.dockRadius),
-          useBackdropGroup: !widget.isLyricsOpen,
+          useBackdropGroup: !useOverlayBackdrop,
           padding: EdgeInsets.symmetric(
             horizontal: isCompact ? tokens.spaceMd : tokens.spaceLg,
           ),
@@ -663,6 +673,9 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
                             height: 32,
                           ),
                           padding: EdgeInsets.zero,
+                          style: IconButton.styleFrom(
+                            foregroundColor: tokens.textSecondary,
+                          ),
                           icon: Icon(_volumeIcon(_volume)),
                         ),
                         SizedBox(width: tokens.spaceXs),
@@ -693,6 +706,11 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
           );
       },
     );
+
+    if (wrapInDarkTheme) {
+      return Theme(data: BiliBeatsTheme.dark(), child: barContent);
+    }
+    return barContent;
   }
 }
 

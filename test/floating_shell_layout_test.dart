@@ -603,10 +603,81 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final toastMaterial = find.ancestor(
+        of: find.byKey(BiliBeatsShell.toastCloseKey),
+        matching: find.byWidgetPredicate(
+          (w) => w is Material && w.elevation == 6,
+        ),
+      );
+      expect(toastMaterial, findsOneWidget);
+      expect(tester.getRect(toastMaterial).bottom, lessThanOrEqualTo(800 - 108));
       final toastCloseRect = tester.getRect(
         find.byKey(BiliBeatsShell.toastCloseKey),
       );
       expect(toastCloseRect.bottom, lessThanOrEqualTo(800 - 108));
+
+      _expectNoFlutterErrors(tester);
+    },
+  );
+
+  testWidgets(
+    'tapping empty padding inside QueueDrawer or PlayerBar does not trigger Layer 1 controls underneath',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(1280, 800));
+      final api = _FakeBridgeApi(queueItems: <Track>[_sampleTrack(1)]);
+      addTearDown(api.close);
+
+      var underQueueTaps = 0;
+      var underPlayerTaps = 0;
+      await tester.pumpWidget(
+        _buildTestApp(
+          api: api,
+          child: BiliBeatsShell(
+            discoverBuilder: (_) => Stack(
+              children: <Widget>[
+                Positioned(
+                  right: 12,
+                  top: 300,
+                  width: 300,
+                  height: 200,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => underQueueTaps++,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+                Positioned(
+                  left: 200,
+                  right: 200,
+                  bottom: 12,
+                  height: BiliBeatsLayout.playerBarHeight,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => underPlayerTaps++,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open QueueDrawer (1 track leaves wide empty padding inside bottom half).
+      await tester.tap(find.byKey(PlayerBar.queueButtonKey));
+      await tester.pumpAndSettle();
+
+      final queueRect = tester.getRect(find.byType(QueueDrawer));
+      await tester.tapAt(Offset(queueRect.center.dx, queueRect.bottom - 120));
+      await tester.pumpAndSettle();
+      expect(underQueueTaps, 0);
+
+      // Tap empty top edge inside PlayerBar (above the icons/text cluster).
+      final playerRect = tester.getRect(find.byType(PlayerBar));
+      await tester.tapAt(Offset(playerRect.center.dx, playerRect.top + 4));
+      await tester.pumpAndSettle();
+      expect(underPlayerTaps, 0);
 
       _expectNoFlutterErrors(tester);
     },
@@ -633,6 +704,9 @@ void main() {
           api: api,
           locale: const Locale('en'),
           child: BiliBeatsShell(
+            discoverBuilder: (_) => const SizedBox.expand(
+              key: ValueKey<String>('probe_discover_stage'),
+            ),
             lyricsOverlayBuilder: (context, onClose) => SizedBox.expand(
               key: const ValueKey<String>('probe_lyrics_overlay'),
               child: Align(
@@ -647,6 +721,10 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
+
+      // Open QueueDrawer too so Layer 4 ExcludeFocus is verified while lyrics are open.
+      await tester.tap(find.byKey(PlayerBar.queueButtonKey));
       await tester.pumpAndSettle();
 
       // Open lyrics overlay.
@@ -679,24 +757,45 @@ void main() {
       final playerCtx = tester.element(playerBarFinder);
       expect(Theme.of(playerCtx).brightness, Brightness.dark);
 
-      // Background shell layers exclude focus while lyrics overlay is open.
-      final sidebarExclude = find.ancestor(
-        of: find.byKey(BiliBeatsShell.navItemKey(AppSection.discover)),
-        matching: find.byType(ExcludeFocus),
-      );
-      expect(sidebarExclude, findsWidgets);
-      expect(
-        tester.widget<ExcludeFocus>(sidebarExclude.first).excluding,
-        isTrue,
-      );
+      // All 4 background shell layers exclude focus while lyrics overlay is open.
+      for (final target in <Finder>[
+        find.byKey(const ValueKey<String>('probe_discover_stage')),
+        find.byKey(BiliBeatsShell.navItemKey(AppSection.discover)),
+        find.byKey(BiliBeatsShell.searchFieldKey),
+        find.byType(QueueDrawer),
+      ]) {
+        final exclude = find.ancestor(
+          of: target,
+          matching: find.byType(ExcludeFocus),
+        );
+        expect(exclude, findsWidgets);
+        expect(
+          tester.widgetList<ExcludeFocus>(exclude).any((w) => w.excluding),
+          isTrue,
+        );
+      }
 
       // PlayerBar remains tappable above LyricsOverlay.
       await tester.tap(find.byKey(PlayerBar.playPauseButtonKey));
       await tester.pumpAndSettle();
       expect(api.togglePauseCalls, 1);
 
-      // Toggling lyrics off restores island styling and sidebar-aligned geometry.
+      // Mid-close transition keeps standalone blur active while LyricsOverlay fades out.
       await tester.tap(find.byKey(PlayerBar.lyricsButtonKey));
+      await tester.pump(const Duration(milliseconds: 120));
+      final midCloseGlass = tester.widget<LiquidGlassSurface>(
+        find.descendant(
+          of: playerBarFinder,
+          matching: find.byType(LiquidGlassSurface),
+        ),
+      );
+      expect(midCloseGlass.useBackdropGroup, isFalse);
+      final midCloseMute = tester.widget<IconButton>(
+        find.byKey(PlayerBar.muteButtonKey),
+      );
+      expect(midCloseMute.style?.foregroundColor?.resolve(const <WidgetState>{}), isNotNull);
+
+      // Once LyricsOverlay settles closed, island styling, grouped blur, Light theme, and geometry restore.
       await tester.pumpAndSettle();
       final restoredRect = tester.getRect(playerBarFinder);
       expect(restoredRect.left, BiliBeatsLayout.sidebarWidth + 24);
@@ -711,6 +810,50 @@ void main() {
       expect(restoredGlass.useBackdropGroup, isTrue);
       expect(Theme.of(tester.element(playerBarFinder)).brightness, Brightness.light);
 
+      _expectNoFlutterErrors(tester);
+    },
+  );
+
+  testWidgets(
+    'standalone PlayerBar(isLyricsOpen: true) applies dark Theme to mute button and sliders under Light Theme',
+    (tester) async {
+      await _setSurfaceSize(tester, const Size(960, 640));
+      final api = _FakeBridgeApi(queueItems: <Track>[_sampleTrack(1)]);
+      addTearDown(api.close);
+
+      await tester.pumpWidget(
+        _buildTestApp(
+          api: api,
+          themeMode: ThemeMode.light,
+          locale: const Locale('en'),
+          child: const Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 724,
+                child: PlayerBar(isLyricsOpen: true),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final muteButton = tester.widget<IconButton>(
+        find.byKey(PlayerBar.muteButtonKey),
+      );
+      expect(
+        muteButton.style?.foregroundColor?.resolve(const <WidgetState>{}),
+        BiliBeatsTokens.dark.textSecondary,
+      );
+      expect(
+        Theme.of(tester.element(find.byKey(PlayerBar.seekSliderKey))).brightness,
+        Brightness.dark,
+      );
+      expect(
+        Theme.of(tester.element(find.byKey(PlayerBar.volumeSliderKey)))
+            .brightness,
+        Brightness.dark,
+      );
       _expectNoFlutterErrors(tester);
     },
   );
@@ -774,12 +917,38 @@ void main() {
         _buildTestApp(
           api: api,
           locale: const Locale('en'),
-          child: BiliBeatsShell(
-            lyricsOverlayBuilder: (_, _) => const SizedBox.expand(),
-          ),
+          child: const BiliBeatsShell(),
         ),
       );
       await tester.pumpAndSettle();
+
+      // Shell AnimatedPositioned, AnimatedTheme, and AnimatedSwitchers use Duration.zero under reduced motion.
+      final playerPositioned = tester.widget<AnimatedPositioned>(
+        find.ancestor(
+          of: find.byType(PlayerBar),
+          matching: find.byType(AnimatedPositioned),
+        ),
+      );
+      expect(playerPositioned.duration, Duration.zero);
+      final playerThemeAnim = tester.widget<AnimatedTheme>(
+        find
+            .ancestor(
+              of: find.byType(PlayerBar),
+              matching: find.byType(AnimatedTheme),
+            )
+            .first,
+      );
+      expect(playerThemeAnim.duration, Duration.zero);
+      final shellSwitchers = tester.widgetList<AnimatedSwitcher>(
+        find.descendant(
+          of: find.byType(BiliBeatsShell),
+          matching: find.byType(AnimatedSwitcher),
+        ),
+      );
+      expect(shellSwitchers, isNotEmpty);
+      for (final switcher in shellSwitchers) {
+        expect(switcher.duration, Duration.zero);
+      }
 
       // Shell chrome has zero BackdropFilter in reduced mode.
       expect(find.byType(BackdropFilter), findsNothing);
@@ -789,7 +958,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(BackdropFilter), findsNothing);
 
-      // LyricsOverlay open still has zero BackdropFilter.
+      // Non-stub LyricsOverlay open still has zero BackdropFilter.
       await tester.tap(find.byKey(PlayerBar.lyricsButtonKey));
       await tester.pumpAndSettle();
       expect(find.byType(BackdropFilter), findsNothing);
@@ -934,9 +1103,20 @@ void main() {
         lessThanOrEqualTo(playerBarTop),
       );
 
-      // Settings: last option clears PlayerBar when scrolled to bottom.
+      // Settings: header clears top capsule, and final About card scrolls above PlayerBar.
       await tester.tap(find.byKey(BiliBeatsShell.navItemKey(AppSection.settings)));
       await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(SettingsPage)),
+      );
+      final settingsHeaderRect = tester.getRect(
+        find.descendant(
+          of: find.byType(SettingsPage),
+          matching: find.text(l10n.settingsTitle),
+        ),
+      );
+      expect(settingsHeaderRect.top, greaterThanOrEqualTo(topCapsuleBottom));
+
       final settingsScroll = find
           .descendant(
             of: find.byType(SettingsPage),
@@ -944,15 +1124,13 @@ void main() {
           )
           .first;
       await tester.scrollUntilVisible(
-        find.byKey(SettingsPage.qualityOptionKey(AudioQuality.hiRes)),
+        find.text(SettingsPage.appVersion),
         250,
         scrollable: settingsScroll,
       );
       await tester.pumpAndSettle();
-      final settingsRect = tester.getRect(
-        find.byKey(SettingsPage.qualityOptionKey(AudioQuality.hiRes)),
-      );
-      expect(settingsRect.bottom, lessThanOrEqualTo(playerBarTop));
+      final aboutRect = tester.getRect(find.text(SettingsPage.appVersion));
+      expect(aboutRect.bottom, lessThanOrEqualTo(playerBarTop));
 
       _expectNoFlutterErrors(tester);
     },
