@@ -1064,9 +1064,40 @@ class _AnnualTagsSection extends StatelessWidget {
     required this.l10n,
   });
 
+  static const _topFanSuffix = '头号粉丝';
+
   final List<AnnualTag> tags;
   final BiliBeatsTokens tokens;
   final AppLocalizations l10n;
+
+  String _localizedTagLabel(AnnualTag tag) {
+    final mapped = switch (tag.label) {
+      '深夜循环派' => l10n.profileTagLateNight,
+      '早安元气党' => l10n.profileTagMorningVibe,
+      '午后摸鱼听众' => l10n.profileTagAfternoonChill,
+      '夜幕沉浸派' => l10n.profileTagEveningImmerse,
+      '单曲循环死忠粉' => l10n.profileTagSingleLoop,
+      '宝藏音乐探索家' => l10n.profileTagExplorer,
+      '品味专一听众' => l10n.profileTagFocusedTaste,
+      '年度耳机焊死达人' => l10n.profileTagHeadphonePro,
+      '重度音乐依赖' => l10n.profileTagHeavyListener,
+      '旋律常客' => l10n.profileTagRegularListener,
+      '初入乐海' => l10n.profileTagNewListener,
+      _ => null,
+    };
+    if (mapped != null) {
+      return mapped;
+    }
+    if (tag.category == 'artist' && tag.label.endsWith(_topFanSuffix)) {
+      final artist = tag.label
+          .substring(0, tag.label.length - _topFanSuffix.length)
+          .trim();
+      if (artist.isNotEmpty) {
+        return l10n.profileTagTopFan(artist);
+      }
+    }
+    return tag.label;
+  }
 
   IconData _iconForCategory(String category) {
     return switch (category) {
@@ -1117,7 +1148,7 @@ class _AnnualTagsSection extends StatelessWidget {
                     ),
                     SizedBox(width: tokens.spaceXs + 2),
                     Text(
-                      tag.label,
+                      _localizedTagLabel(tag),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,

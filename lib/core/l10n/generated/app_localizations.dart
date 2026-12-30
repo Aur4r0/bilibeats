@@ -1481,6 +1481,78 @@ abstract class AppLocalizations {
   /// **'无法加载听歌统计'**
   String get profileLoadError;
 
+  /// No description provided for @profileTagLateNight.
+  ///
+  /// In zh, this message translates to:
+  /// **'深夜循环派'**
+  String get profileTagLateNight;
+
+  /// No description provided for @profileTagMorningVibe.
+  ///
+  /// In zh, this message translates to:
+  /// **'早安元气党'**
+  String get profileTagMorningVibe;
+
+  /// No description provided for @profileTagAfternoonChill.
+  ///
+  /// In zh, this message translates to:
+  /// **'午后摸鱼听众'**
+  String get profileTagAfternoonChill;
+
+  /// No description provided for @profileTagEveningImmerse.
+  ///
+  /// In zh, this message translates to:
+  /// **'夜幕沉浸派'**
+  String get profileTagEveningImmerse;
+
+  /// No description provided for @profileTagSingleLoop.
+  ///
+  /// In zh, this message translates to:
+  /// **'单曲循环死忠粉'**
+  String get profileTagSingleLoop;
+
+  /// No description provided for @profileTagExplorer.
+  ///
+  /// In zh, this message translates to:
+  /// **'宝藏音乐探索家'**
+  String get profileTagExplorer;
+
+  /// No description provided for @profileTagFocusedTaste.
+  ///
+  /// In zh, this message translates to:
+  /// **'品味专一听众'**
+  String get profileTagFocusedTaste;
+
+  /// No description provided for @profileTagHeadphonePro.
+  ///
+  /// In zh, this message translates to:
+  /// **'年度耳机焊死达人'**
+  String get profileTagHeadphonePro;
+
+  /// No description provided for @profileTagHeavyListener.
+  ///
+  /// In zh, this message translates to:
+  /// **'重度音乐依赖'**
+  String get profileTagHeavyListener;
+
+  /// No description provided for @profileTagRegularListener.
+  ///
+  /// In zh, this message translates to:
+  /// **'旋律常客'**
+  String get profileTagRegularListener;
+
+  /// No description provided for @profileTagNewListener.
+  ///
+  /// In zh, this message translates to:
+  /// **'初入乐海'**
+  String get profileTagNewListener;
+
+  /// No description provided for @profileTagTopFan.
+  ///
+  /// In zh, this message translates to:
+  /// **'{artist}头号粉丝'**
+  String profileTagTopFan(String artist);
+
   /// No description provided for @settingsTitle.
   ///
   /// In zh, this message translates to:

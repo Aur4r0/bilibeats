@@ -755,6 +755,44 @@ class AppLocalizationsZh extends AppLocalizations {
   String get profileLoadError => '无法加载听歌统计';
 
   @override
+  String get profileTagLateNight => '深夜循环派';
+
+  @override
+  String get profileTagMorningVibe => '早安元气党';
+
+  @override
+  String get profileTagAfternoonChill => '午后摸鱼听众';
+
+  @override
+  String get profileTagEveningImmerse => '夜幕沉浸派';
+
+  @override
+  String get profileTagSingleLoop => '单曲循环死忠粉';
+
+  @override
+  String get profileTagExplorer => '宝藏音乐探索家';
+
+  @override
+  String get profileTagFocusedTaste => '品味专一听众';
+
+  @override
+  String get profileTagHeadphonePro => '年度耳机焊死达人';
+
+  @override
+  String get profileTagHeavyListener => '重度音乐依赖';
+
+  @override
+  String get profileTagRegularListener => '旋律常客';
+
+  @override
+  String get profileTagNewListener => '初入乐海';
+
+  @override
+  String profileTagTopFan(String artist) {
+    return '$artist头号粉丝';
+  }
+
+  @override
   String get settingsTitle => '设置';
 
   @override

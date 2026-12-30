@@ -778,6 +778,44 @@ class AppLocalizationsEn extends AppLocalizations {
   String get profileLoadError => 'Unable to load listening stats';
 
   @override
+  String get profileTagLateNight => 'Late-Night Looper';
+
+  @override
+  String get profileTagMorningVibe => 'Morning Energy';
+
+  @override
+  String get profileTagAfternoonChill => 'Afternoon Listener';
+
+  @override
+  String get profileTagEveningImmerse => 'Evening Immersive';
+
+  @override
+  String get profileTagSingleLoop => 'Single-Track Loyalist';
+
+  @override
+  String get profileTagExplorer => 'Music Explorer';
+
+  @override
+  String get profileTagFocusedTaste => 'Focused Taste';
+
+  @override
+  String get profileTagHeadphonePro => 'Headphones On All Year';
+
+  @override
+  String get profileTagHeavyListener => 'Heavy Listener';
+
+  @override
+  String get profileTagRegularListener => 'Melody Regular';
+
+  @override
+  String get profileTagNewListener => 'Just Getting Started';
+
+  @override
+  String profileTagTopFan(String artist) {
+    return '#1 $artist Fan';
+  }
+
+  @override
   String get settingsTitle => 'Settings';
 
   @override

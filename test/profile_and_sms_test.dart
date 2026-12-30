@@ -684,12 +684,17 @@ void main() {
         expect(find.text(l10n.profileTimeEvening), findsOneWidget);
         expect(find.text(l10n.profileTimeNight), findsOneWidget);
 
-        // Annual tags rendered with accessible contrast
+        // Annual tags localized in en locale with accessible contrast
         expect(find.byKey(ProfilePage.annualTagsSectionKey), findsOneWidget);
-        expect(find.text('夜幕沉浸派'), findsOneWidget);
-        expect(find.text('宝藏音乐探索家'), findsOneWidget);
-        expect(find.text('旋律常客'), findsOneWidget);
-        final tagText = tester.widget<Text>(find.text('夜幕沉浸派'));
+        expect(find.text(l10n.profileTagEveningImmerse), findsOneWidget);
+        expect(find.text(l10n.profileTagExplorer), findsOneWidget);
+        expect(find.text(l10n.profileTagRegularListener), findsOneWidget);
+        expect(find.text('夜幕沉浸派'), findsNothing);
+        expect(find.text('宝藏音乐探索家'), findsNothing);
+        expect(find.text('旋律常客'), findsNothing);
+        final tagText = tester.widget<Text>(
+          find.text(l10n.profileTagEveningImmerse),
+        );
         expect(
           _contrastRatio(
             tagText.style?.color ?? BiliBeatsTokens.light.textPrimary,
@@ -915,6 +920,97 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     });
+
+    for (final locale in const ['en', 'zh']) {
+      testWidgets(
+        'localizes all 11 fixed annual tags, artist top-fan pattern, and falls back for unknown tags in $locale',
+        (tester) async {
+          await _setSurfaceSize(tester, const Size(1280, 800));
+          final api = _FakeBridgeApi()
+            ..prefs = AppPreferences(
+              themeMode: locale == 'zh' ? 'light' : 'dark',
+              locale: locale,
+              motionMode: 'immersive',
+              audioQuality: AudioQuality.high,
+              volume: 0.7,
+              playMode: PlayMode.sequential,
+            )
+            ..stats = _sampleStats(
+              annualTags: const [
+                AnnualTag(label: '深夜循环派', category: 'time'),
+                AnnualTag(label: '早安元气党', category: 'time'),
+                AnnualTag(label: '午后摸鱼听众', category: 'time'),
+                AnnualTag(label: '夜幕沉浸派', category: 'time'),
+                AnnualTag(label: '单曲循环死忠粉', category: 'habit'),
+                AnnualTag(label: '宝藏音乐探索家', category: 'habit'),
+                AnnualTag(label: '品味专一听众', category: 'habit'),
+                AnnualTag(label: '年度耳机焊死达人', category: 'milestone'),
+                AnnualTag(label: '重度音乐依赖', category: 'milestone'),
+                AnnualTag(label: '旋律常客', category: 'milestone'),
+                AnnualTag(label: '初入乐海', category: 'milestone'),
+                AnnualTag(label: 'Miku头号粉丝', category: 'artist'),
+                AnnualTag(label: '头号粉丝', category: 'artist'),
+                AnnualTag(label: 'Custom Badge', category: 'other'),
+              ],
+            );
+          addTearDown(api.close);
+
+          await tester.pumpWidget(
+            _wrapApp(
+              api: api,
+              child: const BiliBeatsApp(initialSection: AppSection.profile),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final l10n = AppLocalizations.of(
+            tester.element(find.byType(ProfilePage)),
+          );
+          for (final expected in [
+            l10n.profileTagLateNight,
+            l10n.profileTagMorningVibe,
+            l10n.profileTagAfternoonChill,
+            l10n.profileTagEveningImmerse,
+            l10n.profileTagSingleLoop,
+            l10n.profileTagExplorer,
+            l10n.profileTagFocusedTaste,
+            l10n.profileTagHeadphonePro,
+            l10n.profileTagHeavyListener,
+            l10n.profileTagRegularListener,
+            l10n.profileTagNewListener,
+            l10n.profileTagTopFan('Miku'),
+            '头号粉丝',
+            'Custom Badge',
+          ]) {
+            expect(find.text(expected), findsOneWidget);
+          }
+
+          if (locale == 'en') {
+            expect(find.text('#1 Miku Fan'), findsOneWidget);
+            for (final zhLabel in const [
+              '深夜循环派',
+              '早安元气党',
+              '午后摸鱼听众',
+              '夜幕沉浸派',
+              '单曲循环死忠粉',
+              '宝藏音乐探索家',
+              '品味专一听众',
+              '年度耳机焊死达人',
+              '重度音乐依赖',
+              '旋律常客',
+              '初入乐海',
+              'Miku头号粉丝',
+            ]) {
+              expect(find.text(zhLabel), findsNothing);
+            }
+          }
+
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        },
+      );
+    }
   });
 
   group('QrLoginDialog SMS tab', () {
@@ -1331,11 +1427,19 @@ void main() {
             expect(tester.takeException(), isNull);
             expect(find.byType(ProfilePage), findsOneWidget);
 
-            // Verify annual tag contrast in both light (zh) and dark (en)
+            // Verify localized annual tag and contrast in both light (zh) and dark (en)
+            final l10n = AppLocalizations.of(
+              tester.element(find.byType(ProfilePage)),
+            );
             final expectedTokens = locale == 'zh'
                 ? BiliBeatsTokens.light
                 : BiliBeatsTokens.dark;
-            final tagText = tester.widget<Text>(find.text('夜幕沉浸派'));
+            final tagText = tester.widget<Text>(
+              find.text(l10n.profileTagEveningImmerse),
+            );
+            if (locale == 'en') {
+              expect(find.text('夜幕沉浸派'), findsNothing);
+            }
             expect(
               _contrastRatio(
                 tagText.style?.color ?? expectedTokens.textPrimary,

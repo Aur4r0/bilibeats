@@ -427,6 +427,25 @@
   "profileEmptyTitle": "还没有听歌统计",
   "profileEmptyHint": "播放几首歌曲后，你的专属听歌报告和榜单将在这里生成",
   "profileLoadError": "无法加载听歌统计",
+  "profileTagLateNight": "深夜循环派",
+  "profileTagMorningVibe": "早安元气党",
+  "profileTagAfternoonChill": "午后摸鱼听众",
+  "profileTagEveningImmerse": "夜幕沉浸派",
+  "profileTagSingleLoop": "单曲循环死忠粉",
+  "profileTagExplorer": "宝藏音乐探索家",
+  "profileTagFocusedTaste": "品味专一听众",
+  "profileTagHeadphonePro": "年度耳机焊死达人",
+  "profileTagHeavyListener": "重度音乐依赖",
+  "profileTagRegularListener": "旋律常客",
+  "profileTagNewListener": "初入乐海",
+  "profileTagTopFan": "{artist}头号粉丝",
+  "@profileTagTopFan": {
+    "placeholders": {
+      "artist": {
+        "type": "String"
+      }
+    }
+  },
 
   "settingsTitle": "设置",
   "settingsAppearanceSection": "外观",
