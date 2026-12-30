@@ -38,7 +38,8 @@ class BiliBeatsApp extends ConsumerStatefulWidget {
   const BiliBeatsApp({
     super.key,
     this.home,
-    this.initialSection = AppSection.search,
+    this.initialSection = AppSection.discover,
+    this.discoverBuilder,
     this.searchBuilder,
     this.libraryBuilder,
     this.settingsBuilder,
@@ -49,6 +50,7 @@ class BiliBeatsApp extends ConsumerStatefulWidget {
 
   final Widget? home;
   final AppSection initialSection;
+  final WidgetBuilder? discoverBuilder;
   final Widget Function(BuildContext context, String query)? searchBuilder;
   final WidgetBuilder? libraryBuilder;
   final WidgetBuilder? settingsBuilder;
@@ -114,6 +116,7 @@ class _BiliBeatsAppState extends ConsumerState<BiliBeatsApp> {
           widget.home ??
           BiliBeatsShell(
             initialSection: widget.initialSection,
+            discoverBuilder: widget.discoverBuilder,
             searchBuilder: widget.searchBuilder,
             libraryBuilder: widget.libraryBuilder,
             settingsBuilder: widget.settingsBuilder,

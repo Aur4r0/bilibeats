@@ -557,7 +557,12 @@ void main() {
       final api = _FakeBridgeApi();
       addTearDown(api.close);
 
-      await tester.pumpWidget(_wrapWithApi(api: api, child: const BiliBeatsApp()));
+      await tester.pumpWidget(
+        _wrapWithApi(
+          api: api,
+          child: const BiliBeatsApp(initialSection: AppSection.search),
+        ),
+      );
       await tester.pumpAndSettle();
 
       final l10n = AppLocalizations.of(tester.element(find.byType(SearchPage)));

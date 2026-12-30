@@ -13,6 +13,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appTitle => 'BiliBeats';
 
   @override
+  String get navDiscover => '发现';
+
+  @override
   String get navSearch => '搜索';
 
   @override
@@ -211,6 +214,124 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get searchError => '搜索失败，请稍后重试';
+
+  @override
+  String get searchTabVideos => '视频音乐';
+
+  @override
+  String get searchTabCollections => 'UP 合集/多 P';
+
+  @override
+  String get searchTabLocal => '本地曲库';
+
+  @override
+  String get searchCollectionsEmpty => '输入关键词搜索 UP 合集或多 P 视频';
+
+  @override
+  String get searchCollectionsNoResults => '未找到相关合集';
+
+  @override
+  String searchCollectionsCount(int count) {
+    return '共 $count 个合集';
+  }
+
+  @override
+  String get searchCollectionKindSeason => '合集';
+
+  @override
+  String get searchCollectionKindMultiP => '多 P';
+
+  @override
+  String searchCollectionTrackCount(int count) {
+    return '$count 首';
+  }
+
+  @override
+  String get searchCollectionSave => '收藏合集';
+
+  @override
+  String get searchCollectionSaved => '已收藏';
+
+  @override
+  String get searchCollectionExpand => '展开曲目';
+
+  @override
+  String get searchCollectionCollapse => '收起曲目';
+
+  @override
+  String get searchCollectionEmptyTracks => '该合集暂无可播放曲目';
+
+  @override
+  String get searchLocalHint => '即时筛选喜欢与最近播放的歌曲、UP 主或 BV 号';
+
+  @override
+  String get searchLocalEmpty => '输入关键词即时筛选本地曲库';
+
+  @override
+  String get searchLocalNoResults => '本地曲库中未找到匹配曲目';
+
+  @override
+  String searchLocalCount(int count) {
+    return '匹配 $count 首曲目';
+  }
+
+  @override
+  String get searchLocalClear => '清除筛选';
+
+  @override
+  String get discoverTitle => '发现音乐';
+
+  @override
+  String get discoverSubtitle => '热门榜单、音乐区推荐与无限漫游';
+
+  @override
+  String get discoverRefresh => '刷新';
+
+  @override
+  String get discoverRoamingTitle => '无限漫游';
+
+  @override
+  String get discoverRoamingSubtitle => '基于当前曲目或精选种子，源源不断发现相似好歌';
+
+  @override
+  String discoverRoamingSeedLabel(String title) {
+    return '当前种子：$title';
+  }
+
+  @override
+  String get discoverRoamingStart => '开启漫游';
+
+  @override
+  String get discoverRoamingStarting => '正在开启…';
+
+  @override
+  String discoverRoamingStarted(int count) {
+    return '已为你加入 $count 首漫游推荐';
+  }
+
+  @override
+  String get discoverRoamingEmpty => '暂未找到新的漫游推荐';
+
+  @override
+  String get discoverRoamFromTrack => '以此曲开启漫游';
+
+  @override
+  String get discoverToplistTitle => '热歌榜';
+
+  @override
+  String get discoverToplistEmpty => '暂无榜单曲目';
+
+  @override
+  String get discoverRegionTitle => '音乐区推荐';
+
+  @override
+  String get discoverRegionEmpty => '暂无推荐曲目';
+
+  @override
+  String get discoverPlayAll => '播放全部';
+
+  @override
+  String get discoverLoadMore => '加载更多';
 
   @override
   String get libraryTitle => '资料库';

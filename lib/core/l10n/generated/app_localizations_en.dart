@@ -13,6 +13,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appTitle => 'BiliBeats';
 
   @override
+  String get navDiscover => 'Discover';
+
+  @override
   String get navSearch => 'Search';
 
   @override
@@ -213,6 +216,128 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchError => 'Search failed. Please try again';
+
+  @override
+  String get searchTabVideos => 'Videos';
+
+  @override
+  String get searchTabCollections => 'UP Collections';
+
+  @override
+  String get searchTabLocal => 'Local Library';
+
+  @override
+  String get searchCollectionsEmpty =>
+      'Enter a keyword to search UP collections and multi-part videos';
+
+  @override
+  String get searchCollectionsNoResults => 'No matching collections found';
+
+  @override
+  String searchCollectionsCount(int count) {
+    return '$count collections';
+  }
+
+  @override
+  String get searchCollectionKindSeason => 'Season';
+
+  @override
+  String get searchCollectionKindMultiP => 'Multi-P';
+
+  @override
+  String searchCollectionTrackCount(int count) {
+    return '$count tracks';
+  }
+
+  @override
+  String get searchCollectionSave => 'Save';
+
+  @override
+  String get searchCollectionSaved => 'Saved';
+
+  @override
+  String get searchCollectionExpand => 'Show tracks';
+
+  @override
+  String get searchCollectionCollapse => 'Hide tracks';
+
+  @override
+  String get searchCollectionEmptyTracks => 'This collection has no tracks';
+
+  @override
+  String get searchLocalHint =>
+      'Filter liked and recent tracks by title, artist, part, or BV ID';
+
+  @override
+  String get searchLocalEmpty => 'Type a keyword to filter your local library';
+
+  @override
+  String get searchLocalNoResults => 'No matching tracks in your local library';
+
+  @override
+  String searchLocalCount(int count) {
+    return '$count matching tracks';
+  }
+
+  @override
+  String get searchLocalClear => 'Clear filter';
+
+  @override
+  String get discoverTitle => 'Discover';
+
+  @override
+  String get discoverSubtitle =>
+      'Top charts, music picks, and infinite roaming';
+
+  @override
+  String get discoverRefresh => 'Refresh';
+
+  @override
+  String get discoverRoamingTitle => 'Infinite Roaming';
+
+  @override
+  String get discoverRoamingSubtitle =>
+      'Keep the music flowing with endless picks seeded from your track or curated charts';
+
+  @override
+  String discoverRoamingSeedLabel(String title) {
+    return 'Seeded from: $title';
+  }
+
+  @override
+  String get discoverRoamingStart => 'Start Roaming';
+
+  @override
+  String get discoverRoamingStarting => 'Starting…';
+
+  @override
+  String discoverRoamingStarted(int count) {
+    return 'Added $count roaming tracks to your queue';
+  }
+
+  @override
+  String get discoverRoamingEmpty => 'No new roaming tracks found';
+
+  @override
+  String get discoverRoamFromTrack => 'Roam from this track';
+
+  @override
+  String get discoverToplistTitle => 'Hot Charts';
+
+  @override
+  String get discoverToplistEmpty => 'No chart tracks available';
+
+  @override
+  String get discoverRegionTitle => 'Music Region';
+
+  @override
+  String get discoverRegionEmpty => 'No recommendations available';
+
+  @override
+  String get discoverPlayAll => 'Play All';
+
+  @override
+  String get discoverLoadMore => 'Load more';
 
   @override
   String get libraryTitle => 'Library';

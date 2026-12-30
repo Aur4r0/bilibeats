@@ -10,6 +10,7 @@ import '../core/bridge/bridge_session.dart';
 import '../core/design_system/tokens.dart';
 import '../core/l10n/generated/app_localizations.dart';
 import '../features/auth/qr_login_dialog.dart';
+import '../features/discover/discover_page.dart';
 import '../features/library/library_page.dart';
 import '../features/lyrics/lyrics_overlay.dart';
 import '../features/search/search_page.dart';
@@ -20,7 +21,7 @@ import '../shared/widgets/player_bar.dart';
 import '../shared/widgets/queue_drawer.dart';
 
 /// Primary desktop navigation destinations inside [BiliBeatsShell].
-enum AppSection { search, library, settings }
+enum AppSection { discover, search, library, settings }
 
 /// Apple Music–inspired responsive desktop shell hosting the sidebar, top bar,
 /// main content slot, persistent [PlayerBar], slide-over [QueueDrawer],
@@ -28,7 +29,8 @@ enum AppSection { search, library, settings }
 class BiliBeatsShell extends ConsumerStatefulWidget {
   const BiliBeatsShell({
     super.key,
-    this.initialSection = AppSection.search,
+    this.initialSection = AppSection.discover,
+    this.discoverBuilder,
     this.searchBuilder,
     this.libraryBuilder,
     this.settingsBuilder,
@@ -49,6 +51,7 @@ class BiliBeatsShell extends ConsumerStatefulWidget {
       ValueKey<String>('shell_nav_${section.name}');
 
   final AppSection initialSection;
+  final WidgetBuilder? discoverBuilder;
   final Widget Function(BuildContext context, String query)? searchBuilder;
   final WidgetBuilder? libraryBuilder;
   final WidgetBuilder? settingsBuilder;
@@ -207,6 +210,8 @@ class _BiliBeatsShellState extends ConsumerState<BiliBeatsShell> {
       return const SizedBox.shrink();
     }
     return switch (section) {
+      AppSection.discover =>
+        widget.discoverBuilder?.call(context) ?? const DiscoverPage(),
       AppSection.search =>
         widget.searchBuilder?.call(context, _searchQuery) ??
             SearchPage(query: _searchQuery),
@@ -549,6 +554,15 @@ class _Sidebar extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: tokens.spaceMd),
             child: Column(
               children: <Widget>[
+                _NavTile(
+                  key: BiliBeatsShell.navItemKey(AppSection.discover),
+                  icon: Icons.explore_rounded,
+                  label: l10n.navDiscover,
+                  selected: activeSection == AppSection.discover,
+                  tokens: tokens,
+                  onTap: () => onSelectSection(AppSection.discover),
+                ),
+                const SizedBox(height: 2),
                 _NavTile(
                   key: BiliBeatsShell.navItemKey(AppSection.search),
                   icon: Icons.search_rounded,

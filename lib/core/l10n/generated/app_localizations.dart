@@ -101,6 +101,12 @@ abstract class AppLocalizations {
   /// **'BiliBeats'**
   String get appTitle;
 
+  /// No description provided for @navDiscover.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现'**
+  String get navDiscover;
+
   /// No description provided for @navSearch.
   ///
   /// In zh, this message translates to:
@@ -484,6 +490,222 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'搜索失败，请稍后重试'**
   String get searchError;
+
+  /// No description provided for @searchTabVideos.
+  ///
+  /// In zh, this message translates to:
+  /// **'视频音乐'**
+  String get searchTabVideos;
+
+  /// No description provided for @searchTabCollections.
+  ///
+  /// In zh, this message translates to:
+  /// **'UP 合集/多 P'**
+  String get searchTabCollections;
+
+  /// No description provided for @searchTabLocal.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地曲库'**
+  String get searchTabLocal;
+
+  /// No description provided for @searchCollectionsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入关键词搜索 UP 合集或多 P 视频'**
+  String get searchCollectionsEmpty;
+
+  /// No description provided for @searchCollectionsNoResults.
+  ///
+  /// In zh, this message translates to:
+  /// **'未找到相关合集'**
+  String get searchCollectionsNoResults;
+
+  /// No description provided for @searchCollectionsCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'共 {count} 个合集'**
+  String searchCollectionsCount(int count);
+
+  /// No description provided for @searchCollectionKindSeason.
+  ///
+  /// In zh, this message translates to:
+  /// **'合集'**
+  String get searchCollectionKindSeason;
+
+  /// No description provided for @searchCollectionKindMultiP.
+  ///
+  /// In zh, this message translates to:
+  /// **'多 P'**
+  String get searchCollectionKindMultiP;
+
+  /// No description provided for @searchCollectionTrackCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 首'**
+  String searchCollectionTrackCount(int count);
+
+  /// No description provided for @searchCollectionSave.
+  ///
+  /// In zh, this message translates to:
+  /// **'收藏合集'**
+  String get searchCollectionSave;
+
+  /// No description provided for @searchCollectionSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已收藏'**
+  String get searchCollectionSaved;
+
+  /// No description provided for @searchCollectionExpand.
+  ///
+  /// In zh, this message translates to:
+  /// **'展开曲目'**
+  String get searchCollectionExpand;
+
+  /// No description provided for @searchCollectionCollapse.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起曲目'**
+  String get searchCollectionCollapse;
+
+  /// No description provided for @searchCollectionEmptyTracks.
+  ///
+  /// In zh, this message translates to:
+  /// **'该合集暂无可播放曲目'**
+  String get searchCollectionEmptyTracks;
+
+  /// No description provided for @searchLocalHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'即时筛选喜欢与最近播放的歌曲、UP 主或 BV 号'**
+  String get searchLocalHint;
+
+  /// No description provided for @searchLocalEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入关键词即时筛选本地曲库'**
+  String get searchLocalEmpty;
+
+  /// No description provided for @searchLocalNoResults.
+  ///
+  /// In zh, this message translates to:
+  /// **'本地曲库中未找到匹配曲目'**
+  String get searchLocalNoResults;
+
+  /// No description provided for @searchLocalCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'匹配 {count} 首曲目'**
+  String searchLocalCount(int count);
+
+  /// No description provided for @searchLocalClear.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除筛选'**
+  String get searchLocalClear;
+
+  /// No description provided for @discoverTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'发现音乐'**
+  String get discoverTitle;
+
+  /// No description provided for @discoverSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'热门榜单、音乐区推荐与无限漫游'**
+  String get discoverSubtitle;
+
+  /// No description provided for @discoverRefresh.
+  ///
+  /// In zh, this message translates to:
+  /// **'刷新'**
+  String get discoverRefresh;
+
+  /// No description provided for @discoverRoamingTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'无限漫游'**
+  String get discoverRoamingTitle;
+
+  /// No description provided for @discoverRoamingSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'基于当前曲目或精选种子，源源不断发现相似好歌'**
+  String get discoverRoamingSubtitle;
+
+  /// No description provided for @discoverRoamingSeedLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前种子：{title}'**
+  String discoverRoamingSeedLabel(String title);
+
+  /// No description provided for @discoverRoamingStart.
+  ///
+  /// In zh, this message translates to:
+  /// **'开启漫游'**
+  String get discoverRoamingStart;
+
+  /// No description provided for @discoverRoamingStarting.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在开启…'**
+  String get discoverRoamingStarting;
+
+  /// No description provided for @discoverRoamingStarted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已为你加入 {count} 首漫游推荐'**
+  String discoverRoamingStarted(int count);
+
+  /// No description provided for @discoverRoamingEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂未找到新的漫游推荐'**
+  String get discoverRoamingEmpty;
+
+  /// No description provided for @discoverRoamFromTrack.
+  ///
+  /// In zh, this message translates to:
+  /// **'以此曲开启漫游'**
+  String get discoverRoamFromTrack;
+
+  /// No description provided for @discoverToplistTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'热歌榜'**
+  String get discoverToplistTitle;
+
+  /// No description provided for @discoverToplistEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无榜单曲目'**
+  String get discoverToplistEmpty;
+
+  /// No description provided for @discoverRegionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'音乐区推荐'**
+  String get discoverRegionTitle;
+
+  /// No description provided for @discoverRegionEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无推荐曲目'**
+  String get discoverRegionEmpty;
+
+  /// No description provided for @discoverPlayAll.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放全部'**
+  String get discoverPlayAll;
+
+  /// No description provided for @discoverLoadMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'加载更多'**
+  String get discoverLoadMore;
 
   /// No description provided for @libraryTitle.
   ///

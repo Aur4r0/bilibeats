@@ -712,6 +712,13 @@ void main() {
         expect(zhMaterialApp.locale, const Locale('zh'));
         expect(
           find.descendant(
+            of: find.byKey(BiliBeatsShell.navItemKey(AppSection.discover)),
+            matching: find.text('发现'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
             of: find.byKey(BiliBeatsShell.navItemKey(AppSection.search)),
             matching: find.text('搜索'),
           ),
@@ -734,6 +741,13 @@ void main() {
         expect(
           tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
           const Locale('en'),
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(BiliBeatsShell.navItemKey(AppSection.discover)),
+            matching: find.text('Discover'),
+          ),
+          findsOneWidget,
         );
         expect(
           find.descendant(
@@ -1706,6 +1720,7 @@ void main() {
           _wrapApp(
             api: api,
             child: BiliBeatsApp(
+              initialSection: AppSection.search,
               searchBuilder: (ctx, query) => const _StatefulCounterTab(
                 key: ValueKey<String>('counter_search_tab'),
               ),

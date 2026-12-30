@@ -33,12 +33,19 @@ String? extractBvid(String raw) {
   return match?.group(1);
 }
 
-/// Search and direct BV lookup destination inside the desktop shell.
+enum _SearchMode { videos, collections, local }
+
+/// Search and direct BV lookup destination inside the desktop shell, hosting
+/// segmented tabs for Videos, UP Collections/Multi-P, and Local Library.
 class SearchPage extends ConsumerStatefulWidget {
   const SearchPage({
     super.key,
     this.query = '',
   });
+
+  static const videosTabKey = ValueKey<String>('search_tab_videos');
+  static const collectionsTabKey = ValueKey<String>('search_tab_collections');
+  static const localTabKey = ValueKey<String>('search_tab_local');
 
   static const playAllButtonKey = ValueKey<String>('search_play_all');
   static const loadMoreButtonKey = ValueKey<String>('search_load_more');
@@ -47,6 +54,18 @@ class SearchPage extends ConsumerStatefulWidget {
   static const bvPlayButtonKey = ValueKey<String>('search_bv_play');
   static const bvEnqueueButtonKey = ValueKey<String>('search_bv_enqueue');
   static const bvLikeButtonKey = ValueKey<String>('search_bv_like');
+
+  static const collectionsLoadMoreKey = ValueKey<String>(
+    'search_collections_load_more',
+  );
+  static const collectionsRetryKey = ValueKey<String>(
+    'search_collections_retry',
+  );
+
+  static const localFilterFieldKey = ValueKey<String>(
+    'search_local_filter_field',
+  );
+  static const localPlayAllKey = ValueKey<String>('search_local_play_all');
 
   static Key resultRowKey(int index) =>
       ValueKey<String>('search_result_row_$index');
@@ -60,6 +79,24 @@ class SearchPage extends ConsumerStatefulWidget {
   static Key episodeLikeKey(int index) =>
       ValueKey<String>('search_episode_like_$index');
 
+  static Key collectionCardKey(int index) =>
+      ValueKey<String>('search_collection_card_$index');
+
+  static Key collectionExpandKey(int index) =>
+      ValueKey<String>('search_collection_expand_$index');
+
+  static Key collectionPlayAllKey(int index) =>
+      ValueKey<String>('search_collection_play_all_$index');
+
+  static Key collectionSaveKey(int index) =>
+      ValueKey<String>('search_collection_save_$index');
+
+  static Key collectionTrackRowKey(int collectionIndex, int trackIndex) =>
+      ValueKey<String>('search_collection_${collectionIndex}_track_$trackIndex');
+
+  static Key localRowKey(int index) =>
+      ValueKey<String>('search_local_row_$index');
+
   final String query;
 
   @override
@@ -67,8 +104,12 @@ class SearchPage extends ConsumerStatefulWidget {
 }
 
 class _SearchPageState extends ConsumerState<SearchPage> {
+  _SearchMode _mode = _SearchMode.videos;
+
+  // Videos tab state.
   int _searchSeq = 0;
   String _activeRawQuery = '';
+  String _videosLoadedKeyword = '';
   String _activeKeyword = '';
   String? _activeBvid;
 
@@ -82,10 +123,27 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   BvidLookupResult? _lookupResult;
   List<Track> _episodes = const <Track>[];
 
+  // UP Collections tab state.
+  int _collectionsSeq = 0;
+  String _collectionsLoadedKeyword = '';
+  bool _collectionsLoading = false;
+  bool _collectionsLoadingMore = false;
+  bool _collectionsHasMore = false;
+  int _collectionsPage = 1;
+  Object? _collectionsError;
+  List<BiliCollection> _collectionResults = const <BiliCollection>[];
+  final Set<String> _expandedCollectionIds = <String>{};
+  final Set<String> _savingCollectionIds = <String>{};
+
+  // Local Library tab state.
+  late final TextEditingController _localFilterController;
+
   @override
   void initState() {
     super.initState();
     final trimmed = widget.query.trim();
+    _activeRawQuery = trimmed;
+    _localFilterController = TextEditingController(text: trimmed);
     if (trimmed.isNotEmpty) {
       unawaited(_executeQuery(trimmed));
     }
@@ -97,7 +155,82 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final previous = oldWidget.query.trim();
     final next = widget.query.trim();
     if (previous != next) {
-      unawaited(_executeQuery(next));
+      _activeRawQuery = next;
+      _localFilterController.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+      if (next.isEmpty) {
+        setState(() {
+          _resetVideosState();
+          _resetCollectionsState();
+        });
+        return;
+      }
+      switch (_mode) {
+        case _SearchMode.videos:
+          _resetCollectionsState();
+          unawaited(_executeQuery(next));
+        case _SearchMode.collections:
+          _resetVideosState();
+          unawaited(_executeCollectionSearch(next));
+        case _SearchMode.local:
+          _resetVideosState();
+          _resetCollectionsState();
+          setState(() {});
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _localFilterController.dispose();
+    super.dispose();
+  }
+
+  void _resetVideosState() {
+    _searchSeq++;
+    _videosLoadedKeyword = '';
+    _activeKeyword = '';
+    _activeBvid = null;
+    _isLoading = false;
+    _isLoadingMore = false;
+    _hasMore = false;
+    _currentPage = 1;
+    _error = null;
+    _results = const <Track>[];
+    _lookupResult = null;
+    _episodes = const <Track>[];
+  }
+
+  void _resetCollectionsState() {
+    _collectionsSeq++;
+    _collectionsLoadedKeyword = '';
+    _collectionsLoading = false;
+    _collectionsLoadingMore = false;
+    _collectionsHasMore = false;
+    _collectionsPage = 1;
+    _collectionsError = null;
+    _collectionResults = const <BiliCollection>[];
+    _expandedCollectionIds.clear();
+  }
+
+  void _selectMode(_SearchMode mode) {
+    if (_mode == mode) {
+      return;
+    }
+    setState(() => _mode = mode);
+    if (_activeRawQuery.isEmpty) {
+      return;
+    }
+    if (mode == _SearchMode.videos &&
+        _videosLoadedKeyword != _activeRawQuery &&
+        !_isLoading) {
+      unawaited(_executeQuery(_activeRawQuery));
+    } else if (mode == _SearchMode.collections &&
+        _collectionsLoadedKeyword != _activeRawQuery &&
+        !_collectionsLoading) {
+      unawaited(_executeCollectionSearch(_activeRawQuery));
     }
   }
 
@@ -137,6 +270,24 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     return (merged, added);
   }
 
+  (List<BiliCollection>, int) _mergeUniqueCollections(
+    List<BiliCollection> existing,
+    List<BiliCollection> incoming,
+  ) {
+    final seen = <String>{
+      for (final col in existing) col.id,
+    };
+    final merged = <BiliCollection>[...existing];
+    var added = 0;
+    for (final col in incoming) {
+      if (seen.add(col.id)) {
+        merged.add(col);
+        added++;
+      }
+    }
+    return (merged, added);
+  }
+
   Future<void> _executeQuery(String raw) async {
     final trimmed = raw.trim();
     final seq = ++_searchSeq;
@@ -144,6 +295,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     if (trimmed.isEmpty) {
       setState(() {
         _activeRawQuery = '';
+        _videosLoadedKeyword = '';
         _activeKeyword = '';
         _activeBvid = null;
         _isLoading = false;
@@ -161,6 +313,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final bvid = extractBvid(trimmed);
     setState(() {
       _activeRawQuery = trimmed;
+      _videosLoadedKeyword = trimmed;
       _activeKeyword = bvid == null ? trimmed : '';
       _activeBvid = bvid;
       _isLoading = true;
@@ -247,11 +400,137 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         return;
       }
       setState(() => _isLoadingMore = false);
-      final l10n = AppLocalizations.of(context);
-      ref
-          .read(localToastProvider.notifier)
-          .showError(formatCommandError(l10n, error));
+      _reportError(error);
     }
+  }
+
+  Future<void> _executeCollectionSearch(String raw) async {
+    final trimmed = raw.trim();
+    final seq = ++_collectionsSeq;
+
+    if (trimmed.isEmpty) {
+      setState(() {
+        _collectionsLoadedKeyword = '';
+        _collectionsLoading = false;
+        _collectionsLoadingMore = false;
+        _collectionsHasMore = false;
+        _collectionsPage = 1;
+        _collectionsError = null;
+        _collectionResults = const <BiliCollection>[];
+        _expandedCollectionIds.clear();
+      });
+      return;
+    }
+
+    setState(() {
+      _collectionsLoadedKeyword = trimmed;
+      _collectionsLoading = true;
+      _collectionsLoadingMore = false;
+      _collectionsHasMore = false;
+      _collectionsPage = 1;
+      _collectionsError = null;
+      _collectionResults = const <BiliCollection>[];
+      _expandedCollectionIds.clear();
+    });
+
+    final session = ref.read(bridgeSessionProvider);
+    try {
+      final items = await session.searchCollections(trimmed, page: 1);
+      if (!mounted || seq != _collectionsSeq) {
+        return;
+      }
+      final (unique, _) = _mergeUniqueCollections(
+        const <BiliCollection>[],
+        items,
+      );
+      setState(() {
+        _collectionResults = unique;
+        _collectionsPage = 1;
+        _collectionsHasMore = unique.isNotEmpty;
+        _collectionsLoading = false;
+      });
+    } on Object catch (error) {
+      if (!mounted || seq != _collectionsSeq) {
+        return;
+      }
+      setState(() {
+        _collectionsError = error;
+        _collectionsLoading = false;
+      });
+    }
+  }
+
+  Future<void> _loadMoreCollections() async {
+    if (_collectionsLoading ||
+        _collectionsLoadingMore ||
+        !_collectionsHasMore ||
+        _collectionsLoadedKeyword.isEmpty) {
+      return;
+    }
+
+    final seq = _collectionsSeq;
+    final nextPage = _collectionsPage + 1;
+    final keyword = _collectionsLoadedKeyword;
+    final session = ref.read(bridgeSessionProvider);
+
+    setState(() => _collectionsLoadingMore = true);
+    try {
+      final nextBatch = await session.searchCollections(
+        keyword,
+        page: nextPage,
+      );
+      if (!mounted || seq != _collectionsSeq) {
+        return;
+      }
+      final (merged, added) = _mergeUniqueCollections(
+        _collectionResults,
+        nextBatch,
+      );
+      if (added == 0) {
+        setState(() {
+          _collectionsHasMore = false;
+          _collectionsLoadingMore = false;
+        });
+        return;
+      }
+      setState(() {
+        _collectionResults = merged;
+        _collectionsPage = nextPage;
+        _collectionsLoadingMore = false;
+      });
+    } on Object catch (error) {
+      if (!mounted || seq != _collectionsSeq) {
+        return;
+      }
+      setState(() => _collectionsLoadingMore = false);
+      _reportError(error);
+    }
+  }
+
+  Future<void> _toggleSaveCollection(BiliCollection collection) async {
+    if (_savingCollectionIds.contains(collection.id)) {
+      return;
+    }
+    setState(() => _savingCollectionIds.add(collection.id));
+    try {
+      await ref
+          .read(savedCollectionsProvider.notifier)
+          .toggleSavedCollection(collection);
+    } on Object catch (error) {
+      _reportError(error);
+    } finally {
+      if (mounted) {
+        setState(() => _savingCollectionIds.remove(collection.id));
+      }
+    }
+  }
+
+  void _toggleExpandCollection(String collectionId) {
+    setState(() {
+      if (!_expandedCollectionIds.remove(collectionId)) {
+        _expandedCollectionIds.add(collectionId);
+      }
+    });
   }
 
   void _reportError(Object error) {
@@ -273,6 +552,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }
 
   Future<void> _playQueue(List<Track> tracks, {required int startIndex}) async {
+    if (tracks.isEmpty) {
+      return;
+    }
     try {
       await ref
           .read(bridgeSessionProvider)
@@ -329,6 +611,33 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         playback != PlaybackState.failed;
   }
 
+  List<Track> _filterLocalTracks(
+    List<Track> liked,
+    List<Track> recent,
+    String needle,
+  ) {
+    final normalized = needle.trim().toLowerCase();
+    if (normalized.isEmpty) {
+      return const <Track>[];
+    }
+    final seen = <String>{};
+    final matches = <Track>[];
+    for (final track in <Track>[...liked, ...recent]) {
+      if (!seen.add(trackIdKey(track.id))) {
+        continue;
+      }
+      final titleMatch = track.title.toLowerCase().contains(normalized);
+      final artistMatch = track.artist.name.toLowerCase().contains(normalized);
+      final partMatch =
+          track.partTitle?.toLowerCase().contains(normalized) ?? false;
+      final bvidMatch = track.id.bvid.toLowerCase().contains(normalized);
+      if (titleMatch || artistMatch || partMatch || bvidMatch) {
+        matches.add(track);
+      }
+    }
+    return matches;
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = BiliBeatsTokens.of(context);
@@ -338,6 +647,80 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final likedIds = ref.watch(likedIdsProvider);
     final currentKey = _currentTrackKey(queue);
 
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxWidth < 760;
+        final horizontalPadding = isCompact ? tokens.spaceLg : tokens.spaceXl;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                tokens.spaceMd,
+                horizontalPadding,
+                tokens.spaceSm,
+              ),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _SearchModeBar(
+                  activeMode: _mode,
+                  tokens: tokens,
+                  l10n: l10n,
+                  onSelect: _selectMode,
+                ),
+              ),
+            ),
+            Expanded(
+              child: switch (_mode) {
+                _SearchMode.videos => _buildVideosTab(
+                  context: context,
+                  tokens: tokens,
+                  l10n: l10n,
+                  currentKey: currentKey,
+                  playback: playback,
+                  likedIds: likedIds,
+                  horizontalPadding: horizontalPadding,
+                  isCompact: isCompact,
+                ),
+                _SearchMode.collections => _buildCollectionsTab(
+                  context: context,
+                  tokens: tokens,
+                  l10n: l10n,
+                  currentKey: currentKey,
+                  playback: playback,
+                  likedIds: likedIds,
+                  horizontalPadding: horizontalPadding,
+                  isCompact: isCompact,
+                ),
+                _SearchMode.local => _buildLocalTab(
+                  context: context,
+                  tokens: tokens,
+                  l10n: l10n,
+                  currentKey: currentKey,
+                  playback: playback,
+                  likedIds: likedIds,
+                  horizontalPadding: horizontalPadding,
+                ),
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildVideosTab({
+    required BuildContext context,
+    required BiliBeatsTokens tokens,
+    required AppLocalizations l10n,
+    required String? currentKey,
+    required PlaybackState? playback,
+    required Set<String> likedIds,
+    required double horizontalPadding,
+    required bool isCompact,
+  }) {
     if (_activeRawQuery.isEmpty) {
       return _SearchEmptyPrompt(tokens: tokens, l10n: l10n);
     }
@@ -353,49 +736,384 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       return _SearchErrorState(
         tokens: tokens,
         l10n: l10n,
+        retryKey: SearchPage.retryButtonKey,
         message: _formatSearchError(l10n, _error!),
         onRetry: () => unawaited(_executeQuery(_activeRawQuery)),
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isCompact = constraints.maxWidth < 760;
-        final horizontalPadding = isCompact ? tokens.spaceLg : tokens.spaceXl;
+    if (_lookupResult != null) {
+      return _buildBvLookupView(
+        context: context,
+        tokens: tokens,
+        l10n: l10n,
+        result: _lookupResult!,
+        episodes: _episodes,
+        currentKey: currentKey,
+        playback: playback,
+        likedIds: likedIds,
+        horizontalPadding: horizontalPadding,
+        isCompact: isCompact,
+      );
+    }
 
-        if (_lookupResult != null) {
-          return _buildBvLookupView(
-            context: context,
-            tokens: tokens,
-            l10n: l10n,
-            result: _lookupResult!,
-            episodes: _episodes,
-            currentKey: currentKey,
-            playback: playback,
-            likedIds: likedIds,
-            horizontalPadding: horizontalPadding,
-            isCompact: isCompact,
-          );
-        }
+    if (_results.isEmpty) {
+      return _SearchNoResultsState(
+        tokens: tokens,
+        l10n: l10n,
+        title: l10n.searchNoResults,
+        query: _activeRawQuery,
+      );
+    }
 
-        if (_results.isEmpty) {
-          return _SearchNoResultsState(
-            tokens: tokens,
-            l10n: l10n,
-            query: _activeRawQuery,
-          );
-        }
+    return _buildKeywordResultsView(
+      context: context,
+      tokens: tokens,
+      l10n: l10n,
+      currentKey: currentKey,
+      playback: playback,
+      likedIds: likedIds,
+      horizontalPadding: horizontalPadding,
+    );
+  }
 
-        return _buildKeywordResultsView(
-          context: context,
-          tokens: tokens,
-          l10n: l10n,
-          currentKey: currentKey,
-          playback: playback,
-          likedIds: likedIds,
-          horizontalPadding: horizontalPadding,
-        );
-      },
+  Widget _buildCollectionsTab({
+    required BuildContext context,
+    required BiliBeatsTokens tokens,
+    required AppLocalizations l10n,
+    required String? currentKey,
+    required PlaybackState? playback,
+    required Set<String> likedIds,
+    required double horizontalPadding,
+    required bool isCompact,
+  }) {
+    if (_activeRawQuery.isEmpty) {
+      return _SearchSimplePrompt(
+        tokens: tokens,
+        icon: Icons.video_collection_outlined,
+        title: l10n.searchTabCollections,
+        message: l10n.searchCollectionsEmpty,
+      );
+    }
+
+    if (_collectionsLoading) {
+      return _SearchLoadingState(tokens: tokens, message: l10n.loading);
+    }
+
+    if (_collectionsError != null) {
+      return _SearchErrorState(
+        tokens: tokens,
+        l10n: l10n,
+        retryKey: SearchPage.collectionsRetryKey,
+        message: _formatSearchError(l10n, _collectionsError!),
+        onRetry: () => unawaited(_executeCollectionSearch(_activeRawQuery)),
+      );
+    }
+
+    if (_collectionResults.isEmpty) {
+      return _SearchNoResultsState(
+        tokens: tokens,
+        l10n: l10n,
+        title: l10n.searchCollectionsNoResults,
+        query: _activeRawQuery,
+      );
+    }
+
+    final savedItems = ref.watch(savedCollectionsProvider).value;
+    final savedIds = <String>{
+      if (savedItems != null)
+        for (final item in savedItems) item.id,
+    };
+
+    return CustomScrollView(
+      slivers: <Widget>[
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            tokens.spaceSm,
+            horizontalPadding,
+            tokens.spaceMd,
+          ),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  _activeRawQuery,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+                SizedBox(height: tokens.spaceXs),
+                Text(
+                  l10n.searchCollectionsCount(_collectionResults.length),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          sliver: SliverList.separated(
+            itemCount: _collectionResults.length,
+            separatorBuilder: (_, _) => SizedBox(height: tokens.spaceMd),
+            itemBuilder: (context, index) {
+              final collection = _collectionResults[index];
+              final isExpanded = _expandedCollectionIds.contains(collection.id);
+              final isSaved = savedIds.contains(collection.id);
+              final isSaving = _savingCollectionIds.contains(collection.id);
+
+              return _CollectionCard(
+                key: SearchPage.collectionCardKey(index),
+                index: index,
+                collection: collection,
+                isExpanded: isExpanded,
+                isSaved: isSaved,
+                isSaving: isSaving,
+                isCompact: isCompact,
+                currentKey: currentKey,
+                playback: playback,
+                likedIds: likedIds,
+                tokens: tokens,
+                l10n: l10n,
+                isTrackPlaying: _isTrackPlaying,
+                onToggleExpand: () => _toggleExpandCollection(collection.id),
+                onPlayAll: () => unawaited(
+                  _playQueue(collection.tracks, startIndex: 0),
+                ),
+                onPlayTrack: (trackIdx) => unawaited(
+                  _playQueue(collection.tracks, startIndex: trackIdx),
+                ),
+                onToggleSave: () =>
+                    unawaited(_toggleSaveCollection(collection)),
+                onEnqueue: (track) => unawaited(_enqueue(track)),
+                onToggleLike: (track) => unawaited(_toggleLike(track)),
+              );
+            },
+          ),
+        ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            tokens.spaceLg,
+            horizontalPadding,
+            tokens.spaceXl,
+          ),
+          sliver: SliverToBoxAdapter(
+            child: _collectionsHasMore
+                ? Center(
+                    child: OutlinedButton(
+                      key: SearchPage.collectionsLoadMoreKey,
+                      onPressed: _collectionsLoadingMore
+                          ? null
+                          : () => unawaited(_loadMoreCollections()),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: tokens.textPrimary,
+                        side: BorderSide(color: tokens.hairline),
+                        backgroundColor: tokens.bgSurface,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: tokens.spaceXl,
+                          vertical: tokens.spaceMd,
+                        ),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: _collectionsLoadingMore
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: tokens.accent,
+                                  ),
+                                ),
+                                SizedBox(width: tokens.spaceSm),
+                                Text(l10n.loading),
+                              ],
+                            )
+                          : Text(l10n.searchLoadMore),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLocalTab({
+    required BuildContext context,
+    required BiliBeatsTokens tokens,
+    required AppLocalizations l10n,
+    required String? currentKey,
+    required PlaybackState? playback,
+    required Set<String> likedIds,
+    required double horizontalPadding,
+  }) {
+    final likedAsync = ref.watch(likedTracksProvider);
+    final recentAsync = ref.watch(recentTracksProvider);
+    final hasAnyData = likedAsync.hasValue || recentAsync.hasValue;
+    final filterQuery = _localFilterController.text;
+    final onPrimary = Theme.of(context).colorScheme.onPrimary;
+
+    final likedTracks = likedAsync.value ?? const <Track>[];
+    final recentTracks = recentAsync.value ?? const <Track>[];
+    final filtered = _filterLocalTracks(likedTracks, recentTracks, filterQuery);
+
+    Widget content;
+    if (!hasAnyData && (likedAsync.isLoading || recentAsync.isLoading)) {
+      content = _SearchLoadingState(tokens: tokens, message: l10n.loading);
+    } else if (!hasAnyData && likedAsync.hasError && recentAsync.hasError) {
+      content = _SearchErrorState(
+        tokens: tokens,
+        l10n: l10n,
+        retryKey: SearchPage.retryButtonKey,
+        message: _formatSearchError(l10n, likedAsync.error!),
+        onRetry: () {
+          ref.invalidate(likedTracksProvider);
+          ref.invalidate(recentTracksProvider);
+        },
+      );
+    } else if (filterQuery.trim().isEmpty) {
+      content = _SearchSimplePrompt(
+        tokens: tokens,
+        icon: Icons.library_music_outlined,
+        title: l10n.searchTabLocal,
+        message: l10n.searchLocalEmpty,
+      );
+    } else if (filtered.isEmpty) {
+      content = _SearchNoResultsState(
+        tokens: tokens,
+        l10n: l10n,
+        title: l10n.searchLocalNoResults,
+        query: filterQuery.trim(),
+      );
+    } else {
+      content = CustomScrollView(
+        slivers: <Widget>[
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              tokens.spaceSm,
+              horizontalPadding,
+              tokens.spaceSm,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      l10n.searchLocalCount(filtered.length),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  FilledButton.icon(
+                    key: SearchPage.localPlayAllKey,
+                    onPressed: () =>
+                        unawaited(_playQueue(filtered, startIndex: 0)),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: tokens.accent,
+                      foregroundColor: onPrimary,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.spaceLg,
+                        vertical: tokens.spaceSm,
+                      ),
+                      shape: const StadiumBorder(),
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                    label: Text(l10n.searchPlayAll),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              0,
+              horizontalPadding,
+              tokens.spaceXl,
+            ),
+            sliver: SliverList.separated(
+              itemCount: filtered.length,
+              separatorBuilder: (_, _) => Divider(
+                height: 1,
+                indent: 48,
+                color: tokens.hairline,
+              ),
+              itemBuilder: (context, index) {
+                final track = filtered[index];
+                return TrackRow(
+                  key: SearchPage.localRowKey(index),
+                  track: track,
+                  index: index + 1,
+                  isPlaying: _isTrackPlaying(currentKey, playback, track),
+                  isLiked: likedIds.contains(trackIdKey(track.id)),
+                  onPlay: () =>
+                      unawaited(_playQueue(filtered, startIndex: index)),
+                  onToggleLike: () => unawaited(_toggleLike(track)),
+                  onEnqueue: () => unawaited(_enqueue(track)),
+                );
+              },
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            tokens.spaceSm,
+            horizontalPadding,
+            tokens.spaceSm,
+          ),
+          child: SizedBox(
+            height: 38,
+            child: TextField(
+              key: SearchPage.localFilterFieldKey,
+              controller: _localFilterController,
+              onChanged: (_) => setState(() {}),
+              style: TextStyle(fontSize: 13, color: tokens.textPrimary),
+              decoration: InputDecoration(
+                hintText: l10n.searchLocalHint,
+                prefixIcon: Icon(
+                  Icons.filter_list_rounded,
+                  size: 18,
+                  color: tokens.textTertiary,
+                ),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 38,
+                  minHeight: 38,
+                ),
+                suffixIcon: filterQuery.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: l10n.searchLocalClear,
+                        onPressed: () {
+                          _localFilterController.clear();
+                          setState(() {});
+                        },
+                        iconSize: 16,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 32,
+                          height: 32,
+                        ),
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: content),
+      ],
     );
   }
 
@@ -420,7 +1138,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         SliverPadding(
           padding: EdgeInsets.fromLTRB(
             horizontalPadding,
-            tokens.spaceLg,
+            tokens.spaceSm,
             horizontalPadding,
             tokens.spaceLg,
           ),
@@ -532,7 +1250,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         SliverPadding(
           padding: EdgeInsets.fromLTRB(
             horizontalPadding,
-            tokens.spaceLg,
+            tokens.spaceSm,
             horizontalPadding,
             tokens.spaceMd,
           ),
@@ -658,6 +1376,364 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SearchModeBar extends StatelessWidget {
+  const _SearchModeBar({
+    required this.activeMode,
+    required this.tokens,
+    required this.l10n,
+    required this.onSelect,
+  });
+
+  final _SearchMode activeMode;
+  final BiliBeatsTokens tokens;
+  final AppLocalizations l10n;
+  final ValueChanged<_SearchMode> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: tokens.bgSurface,
+        borderRadius: BiliBeatsRadii.borderPill,
+        border: Border.all(color: tokens.hairline),
+      ),
+      child: Wrap(
+        spacing: 2,
+        runSpacing: 2,
+        children: <Widget>[
+          _ModePill(
+            key: SearchPage.videosTabKey,
+            icon: Icons.music_video_rounded,
+            label: l10n.searchTabVideos,
+            selected: activeMode == _SearchMode.videos,
+            tokens: tokens,
+            onTap: () => onSelect(_SearchMode.videos),
+          ),
+          _ModePill(
+            key: SearchPage.collectionsTabKey,
+            icon: Icons.video_collection_rounded,
+            label: l10n.searchTabCollections,
+            selected: activeMode == _SearchMode.collections,
+            tokens: tokens,
+            onTap: () => onSelect(_SearchMode.collections),
+          ),
+          _ModePill(
+            key: SearchPage.localTabKey,
+            icon: Icons.library_music_rounded,
+            label: l10n.searchTabLocal,
+            selected: activeMode == _SearchMode.local,
+            tokens: tokens,
+            onTap: () => onSelect(_SearchMode.local),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModePill extends StatelessWidget {
+  const _ModePill({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.tokens,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final BiliBeatsTokens tokens;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? tokens.accentSoft : Colors.transparent,
+      borderRadius: BiliBeatsRadii.borderPill,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BiliBeatsRadii.borderPill,
+        hoverColor: selected ? tokens.accentSoft : tokens.hoverOverlay,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: tokens.spaceMd,
+            vertical: 6,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                icon,
+                size: 15,
+                color: selected ? tokens.accent : tokens.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected ? tokens.accent : tokens.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CollectionCard extends StatelessWidget {
+  const _CollectionCard({
+    super.key,
+    required this.index,
+    required this.collection,
+    required this.isExpanded,
+    required this.isSaved,
+    required this.isSaving,
+    required this.isCompact,
+    required this.currentKey,
+    required this.playback,
+    required this.likedIds,
+    required this.tokens,
+    required this.l10n,
+    required this.isTrackPlaying,
+    required this.onToggleExpand,
+    required this.onPlayAll,
+    required this.onPlayTrack,
+    required this.onToggleSave,
+    required this.onEnqueue,
+    required this.onToggleLike,
+  });
+
+  final int index;
+  final BiliCollection collection;
+  final bool isExpanded;
+  final bool isSaved;
+  final bool isSaving;
+  final bool isCompact;
+  final String? currentKey;
+  final PlaybackState? playback;
+  final Set<String> likedIds;
+  final BiliBeatsTokens tokens;
+  final AppLocalizations l10n;
+  final bool Function(String? currentKey, PlaybackState? playback, Track track)
+  isTrackPlaying;
+  final VoidCallback onToggleExpand;
+  final VoidCallback onPlayAll;
+  final ValueChanged<int> onPlayTrack;
+  final VoidCallback onToggleSave;
+  final ValueChanged<Track> onEnqueue;
+  final ValueChanged<Track> onToggleLike;
+
+  @override
+  Widget build(BuildContext context) {
+    final onPrimary = Theme.of(context).colorScheme.onPrimary;
+    final kindLabel = switch (collection.kind) {
+      CollectionKind.ugcSeason => l10n.searchCollectionKindSeason,
+      CollectionKind.multiP => l10n.searchCollectionKindMultiP,
+    };
+    final hasTracks = collection.tracks.isNotEmpty;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: tokens.bgSurface,
+        borderRadius: BorderRadius.circular(tokens.radiusLg),
+        border: Border.all(color: tokens.hairline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Padding(
+            padding: EdgeInsets.all(tokens.spaceLg),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                ArtworkImage(
+                  url: collection.coverUrl,
+                  size: isCompact ? 64 : 80,
+                  borderRadius: tokens.radiusMd,
+                  placeholderIcon: Icons.video_collection_rounded,
+                ),
+                SizedBox(width: tokens.spaceMd),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Wrap(
+                        spacing: tokens.spaceSm,
+                        runSpacing: tokens.spaceXs,
+                        children: <Widget>[
+                          _PillBadge(
+                            tokens: tokens,
+                            label: kindLabel,
+                            highlight: true,
+                          ),
+                          _PillBadge(
+                            tokens: tokens,
+                            label: l10n.searchCollectionTrackCount(
+                              collection.tracks.length,
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: tokens.spaceXs),
+                      Text(
+                        collection.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      if (collection.owner.name.trim().isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 2),
+                        Text(
+                          collection.owner.name.trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                      SizedBox(height: tokens.spaceMd),
+                      Wrap(
+                        spacing: tokens.spaceSm,
+                        runSpacing: tokens.spaceSm,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: <Widget>[
+                          FilledButton.icon(
+                            key: SearchPage.collectionPlayAllKey(index),
+                            onPressed: hasTracks ? onPlayAll : null,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: tokens.accent,
+                              foregroundColor: onPrimary,
+                              disabledBackgroundColor: tokens.bgElevated,
+                              disabledForegroundColor: tokens.textTertiary,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: tokens.spaceMd,
+                                vertical: tokens.spaceSm,
+                              ),
+                              shape: const StadiumBorder(),
+                            ),
+                            icon: const Icon(
+                              Icons.play_arrow_rounded,
+                              size: 17,
+                            ),
+                            label: Text(l10n.searchPlayAll),
+                          ),
+                          OutlinedButton.icon(
+                            key: SearchPage.collectionSaveKey(index),
+                            onPressed: isSaving ? null : onToggleSave,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: isSaved
+                                  ? tokens.accent
+                                  : tokens.textPrimary,
+                              side: BorderSide(
+                                color: isSaved ? tokens.accent : tokens.hairline,
+                              ),
+                              backgroundColor: isSaved
+                                  ? tokens.accentSoft
+                                  : tokens.bgElevated,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: tokens.spaceMd,
+                                vertical: tokens.spaceSm,
+                              ),
+                              shape: const StadiumBorder(),
+                            ),
+                            icon: Icon(
+                              isSaved
+                                  ? Icons.bookmark_rounded
+                                  : Icons.bookmark_border_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              isSaved
+                                  ? l10n.searchCollectionSaved
+                                  : l10n.searchCollectionSave,
+                            ),
+                          ),
+                          TextButton.icon(
+                            key: SearchPage.collectionExpandKey(index),
+                            onPressed: onToggleExpand,
+                            style: TextButton.styleFrom(
+                              foregroundColor: tokens.textSecondary,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: tokens.spaceSm,
+                                vertical: tokens.spaceSm,
+                              ),
+                            ),
+                            icon: Icon(
+                              isExpanded
+                                  ? Icons.expand_less_rounded
+                                  : Icons.expand_more_rounded,
+                              size: 18,
+                            ),
+                            label: Text(
+                              isExpanded
+                                  ? l10n.searchCollectionCollapse
+                                  : l10n.searchCollectionExpand,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (isExpanded) ...<Widget>[
+            Divider(height: 1, color: tokens.hairline),
+            if (!hasTracks)
+              Padding(
+                padding: EdgeInsets.all(tokens.spaceLg),
+                child: Text(
+                  l10n.searchCollectionEmptyTracks,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              )
+            else
+              Column(
+                children: <Widget>[
+                  for (var i = 0; i < collection.tracks.length; i++) ...<Widget>[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: 48,
+                        color: tokens.hairline,
+                      ),
+                    TrackRow(
+                      key: SearchPage.collectionTrackRowKey(index, i),
+                      track: collection.tracks[i],
+                      index: i + 1,
+                      isPlaying: isTrackPlaying(
+                        currentKey,
+                        playback,
+                        collection.tracks[i],
+                      ),
+                      isLiked: likedIds.contains(
+                        trackIdKey(collection.tracks[i].id),
+                      ),
+                      onPlay: () => onPlayTrack(i),
+                      onToggleLike: () => onToggleLike(collection.tracks[i]),
+                      onEnqueue: () => onEnqueue(collection.tracks[i]),
+                    ),
+                  ],
+                ],
+              ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -1058,6 +2134,58 @@ class _SearchEmptyPrompt extends StatelessWidget {
   }
 }
 
+class _SearchSimplePrompt extends StatelessWidget {
+  const _SearchSimplePrompt({
+    required this.tokens,
+    required this.icon,
+    required this.title,
+    required this.message,
+  });
+
+  final BiliBeatsTokens tokens;
+  final IconData icon;
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Padding(
+          padding: EdgeInsets.all(tokens.spaceXl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: tokens.accentSoft,
+                  borderRadius: BorderRadius.circular(tokens.radiusLg),
+                ),
+                child: Icon(icon, size: 28, color: tokens.accent),
+              ),
+              SizedBox(height: tokens.spaceLg),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              SizedBox(height: tokens.spaceSm),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SearchLoadingState extends StatelessWidget {
   const _SearchLoadingState({required this.tokens, required this.message});
 
@@ -1099,12 +2227,14 @@ class _SearchErrorState extends StatelessWidget {
   const _SearchErrorState({
     required this.tokens,
     required this.l10n,
+    required this.retryKey,
     required this.message,
     required this.onRetry,
   });
 
   final BiliBeatsTokens tokens;
   final AppLocalizations l10n;
+  final Key retryKey;
   final String message;
   final VoidCallback onRetry;
 
@@ -1142,7 +2272,7 @@ class _SearchErrorState extends StatelessWidget {
               ),
               SizedBox(height: tokens.spaceLg),
               FilledButton.icon(
-                key: SearchPage.retryButtonKey,
+                key: retryKey,
                 onPressed: onRetry,
                 style: FilledButton.styleFrom(
                   backgroundColor: tokens.accent,
@@ -1164,11 +2294,13 @@ class _SearchNoResultsState extends StatelessWidget {
   const _SearchNoResultsState({
     required this.tokens,
     required this.l10n,
+    required this.title,
     required this.query,
   });
 
   final BiliBeatsTokens tokens;
   final AppLocalizations l10n;
+  final String title;
   final String query;
 
   @override
@@ -1188,7 +2320,7 @@ class _SearchNoResultsState extends StatelessWidget {
               ),
               SizedBox(height: tokens.spaceMd),
               Text(
-                l10n.searchNoResults,
+                title,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleMedium,
               ),

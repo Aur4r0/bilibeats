@@ -2,6 +2,7 @@
   "@@locale": "zh",
 
   "appTitle": "BiliBeats",
+  "navDiscover": "发现",
   "navSearch": "搜索",
   "navLibrary": "资料库",
   "navSettings": "设置",
@@ -100,6 +101,78 @@
   "searchPlayNext": "下一首播放",
   "searchAddToQueue": "加入队列",
   "searchError": "搜索失败，请稍后重试",
+  "searchTabVideos": "视频音乐",
+  "searchTabCollections": "UP 合集/多 P",
+  "searchTabLocal": "本地曲库",
+  "searchCollectionsEmpty": "输入关键词搜索 UP 合集或多 P 视频",
+  "searchCollectionsNoResults": "未找到相关合集",
+  "searchCollectionsCount": "共 {count} 个合集",
+  "@searchCollectionsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchCollectionKindSeason": "合集",
+  "searchCollectionKindMultiP": "多 P",
+  "searchCollectionTrackCount": "{count} 首",
+  "@searchCollectionTrackCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchCollectionSave": "收藏合集",
+  "searchCollectionSaved": "已收藏",
+  "searchCollectionExpand": "展开曲目",
+  "searchCollectionCollapse": "收起曲目",
+  "searchCollectionEmptyTracks": "该合集暂无可播放曲目",
+  "searchLocalHint": "即时筛选喜欢与最近播放的歌曲、UP 主或 BV 号",
+  "searchLocalEmpty": "输入关键词即时筛选本地曲库",
+  "searchLocalNoResults": "本地曲库中未找到匹配曲目",
+  "searchLocalCount": "匹配 {count} 首曲目",
+  "@searchLocalCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchLocalClear": "清除筛选",
+
+  "discoverTitle": "发现音乐",
+  "discoverSubtitle": "热门榜单、音乐区推荐与无限漫游",
+  "discoverRefresh": "刷新",
+  "discoverRoamingTitle": "无限漫游",
+  "discoverRoamingSubtitle": "基于当前曲目或精选种子，源源不断发现相似好歌",
+  "discoverRoamingSeedLabel": "当前种子：{title}",
+  "@discoverRoamingSeedLabel": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "discoverRoamingStart": "开启漫游",
+  "discoverRoamingStarting": "正在开启…",
+  "discoverRoamingStarted": "已为你加入 {count} 首漫游推荐",
+  "@discoverRoamingStarted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "discoverRoamingEmpty": "暂未找到新的漫游推荐",
+  "discoverRoamFromTrack": "以此曲开启漫游",
+  "discoverToplistTitle": "热歌榜",
+  "discoverToplistEmpty": "暂无榜单曲目",
+  "discoverRegionTitle": "音乐区推荐",
+  "discoverRegionEmpty": "暂无推荐曲目",
+  "discoverPlayAll": "播放全部",
+  "discoverLoadMore": "加载更多",
 
   "libraryTitle": "资料库",
   "libraryLikedTab": "我喜欢的音乐",
