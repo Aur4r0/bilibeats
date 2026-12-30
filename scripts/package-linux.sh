@@ -52,7 +52,10 @@ STAGE_DIR="$WORK_DIR/$ARCHIVE_NAME"
 mkdir -p \
   "$STAGE_DIR/share/applications" \
   "$STAGE_DIR/share/icons/hicolor/scalable/apps" \
+  "$STAGE_DIR/share/icons/hicolor/64x64/apps" \
+  "$STAGE_DIR/share/icons/hicolor/128x128/apps" \
   "$STAGE_DIR/share/icons/hicolor/256x256/apps" \
+  "$STAGE_DIR/share/icons/hicolor/512x512/apps" \
   "$STAGE_DIR/share/metainfo"
 
 cp -a "$BUNDLE_DIR/bilibeats" "$BUNDLE_DIR/lib" "$BUNDLE_DIR/data" "$STAGE_DIR/"
@@ -60,8 +63,10 @@ install -m0644 "packaging/desktop/${APP_ID}.desktop" \
   "$STAGE_DIR/share/applications/${APP_ID}.desktop"
 install -m0644 "packaging/desktop/${APP_ID}.svg" \
   "$STAGE_DIR/share/icons/hicolor/scalable/apps/${APP_ID}.svg"
-install -m0644 "packaging/desktop/${APP_ID}.png" \
-  "$STAGE_DIR/share/icons/hicolor/256x256/apps/${APP_ID}.png"
+for sz in 64 128 256 512; do
+  install -m0644 "macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_${sz}.png" \
+    "$STAGE_DIR/share/icons/hicolor/${sz}x${sz}/apps/${APP_ID}.png"
+done
 install -m0644 "packaging/desktop/${APP_ID}.metainfo.xml" \
   "$STAGE_DIR/share/metainfo/${APP_ID}.metainfo.xml"
 install -m0644 LICENSE "$STAGE_DIR/LICENSE"
@@ -127,12 +132,16 @@ if command -v flatpak-builder >/dev/null 2>&1; then
     FP_MANIFEST="$WORK_DIR/${APP_ID}.yml"
     sed "s|../../dist/bilibeats-1.0.0-linux-x86_64.tar.gz|${TARBALL_PATH}|" \
       "packaging/flatpak/${APP_ID}.yml" > "$FP_MANIFEST"
-    flatpak-builder \
+    if ! flatpak-builder \
       --force-clean \
       --disable-rofiles-fuse \
       --repo="$WORK_DIR/flatpak-repo" \
       "$WORK_DIR/flatpak-build" \
-      "$FP_MANIFEST"
+      "$FP_MANIFEST"; then
+      echo "Flatpak build failed; dumping appstream compose report if present:" >&2
+      find "$WORK_DIR/flatpak-build" -name '*appstream*' -o -name '*.json' -o -name '*.yaml' | xargs tail -n +1 >&2 || true
+      exit 1
+    fi
     flatpak build-bundle \
       "$WORK_DIR/flatpak-repo" \
       "$DIST_DIR/BiliBeats-${VERSION}-x86_64.flatpak" \

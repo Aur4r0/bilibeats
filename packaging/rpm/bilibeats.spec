@@ -43,8 +43,10 @@ install -Dm0644 share/applications/%{app_id}.desktop \
     %{buildroot}%{_datadir}/applications/%{app_id}.desktop
 install -Dm0644 share/icons/hicolor/scalable/apps/%{app_id}.svg \
     %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/%{app_id}.svg
-install -Dm0644 share/icons/hicolor/256x256/apps/%{app_id}.png \
-    %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/%{app_id}.png
+for sz in 64 128 256 512; do
+  install -Dm0644 share/icons/hicolor/${sz}x${sz}/apps/%{app_id}.png \
+      %{buildroot}%{_datadir}/icons/hicolor/${sz}x${sz}/apps/%{app_id}.png
+done
 install -Dm0644 share/metainfo/%{app_id}.metainfo.xml \
     %{buildroot}%{_datadir}/metainfo/%{app_id}.metainfo.xml
 
@@ -55,7 +57,7 @@ install -Dm0644 share/metainfo/%{app_id}.metainfo.xml \
 %{_prefix}/lib/bilibeats
 %{_datadir}/applications/%{app_id}.desktop
 %{_datadir}/icons/hicolor/scalable/apps/%{app_id}.svg
-%{_datadir}/icons/hicolor/256x256/apps/%{app_id}.png
+%{_datadir}/icons/hicolor/*/apps/%{app_id}.png
 %{_datadir}/metainfo/%{app_id}.metainfo.xml
 
 %changelog

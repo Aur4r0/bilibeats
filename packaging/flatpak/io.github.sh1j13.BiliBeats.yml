@@ -28,7 +28,10 @@ modules:
       - chmod 0755 /app/bin/bilibeats
       - install -Dm0644 bundle/share/applications/io.github.sh1j13.BiliBeats.desktop /app/share/applications/io.github.sh1j13.BiliBeats.desktop
       - install -Dm0644 bundle/share/icons/hicolor/scalable/apps/io.github.sh1j13.BiliBeats.svg /app/share/icons/hicolor/scalable/apps/io.github.sh1j13.BiliBeats.svg
+      - install -Dm0644 bundle/share/icons/hicolor/64x64/apps/io.github.sh1j13.BiliBeats.png /app/share/icons/hicolor/64x64/apps/io.github.sh1j13.BiliBeats.png
+      - install -Dm0644 bundle/share/icons/hicolor/128x128/apps/io.github.sh1j13.BiliBeats.png /app/share/icons/hicolor/128x128/apps/io.github.sh1j13.BiliBeats.png
       - install -Dm0644 bundle/share/icons/hicolor/256x256/apps/io.github.sh1j13.BiliBeats.png /app/share/icons/hicolor/256x256/apps/io.github.sh1j13.BiliBeats.png
+      - install -Dm0644 bundle/share/icons/hicolor/512x512/apps/io.github.sh1j13.BiliBeats.png /app/share/icons/hicolor/512x512/apps/io.github.sh1j13.BiliBeats.png
       - install -Dm0644 bundle/share/metainfo/io.github.sh1j13.BiliBeats.metainfo.xml /app/share/metainfo/io.github.sh1j13.BiliBeats.metainfo.xml
       - install -Dm0644 bundle/LICENSE /app/share/licenses/io.github.sh1j13.BiliBeats/LICENSE
     sources:

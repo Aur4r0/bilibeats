@@ -16,7 +16,10 @@ mkdir -p \
   "$PKG_ROOT/usr/lib/bilibeats" \
   "$PKG_ROOT/usr/share/applications" \
   "$PKG_ROOT/usr/share/icons/hicolor/scalable/apps" \
+  "$PKG_ROOT/usr/share/icons/hicolor/64x64/apps" \
+  "$PKG_ROOT/usr/share/icons/hicolor/128x128/apps" \
   "$PKG_ROOT/usr/share/icons/hicolor/256x256/apps" \
+  "$PKG_ROOT/usr/share/icons/hicolor/512x512/apps" \
   "$PKG_ROOT/usr/share/metainfo" \
   "$PKG_ROOT/usr/share/doc/bilibeats"
 
@@ -32,8 +35,10 @@ install -m0644 "$STAGE_SRC/share/applications/${APP_ID}.desktop" \
   "$PKG_ROOT/usr/share/applications/${APP_ID}.desktop"
 install -m0644 "$STAGE_SRC/share/icons/hicolor/scalable/apps/${APP_ID}.svg" \
   "$PKG_ROOT/usr/share/icons/hicolor/scalable/apps/${APP_ID}.svg"
-install -m0644 "$STAGE_SRC/share/icons/hicolor/256x256/apps/${APP_ID}.png" \
-  "$PKG_ROOT/usr/share/icons/hicolor/256x256/apps/${APP_ID}.png"
+for sz in 64 128 256 512; do
+  install -m0644 "$STAGE_SRC/share/icons/hicolor/${sz}x${sz}/apps/${APP_ID}.png" \
+    "$PKG_ROOT/usr/share/icons/hicolor/${sz}x${sz}/apps/${APP_ID}.png"
+done
 install -m0644 "$STAGE_SRC/share/metainfo/${APP_ID}.metainfo.xml" \
   "$PKG_ROOT/usr/share/metainfo/${APP_ID}.metainfo.xml"
 install -m0644 "$STAGE_SRC/LICENSE" "$PKG_ROOT/usr/share/doc/bilibeats/copyright"
