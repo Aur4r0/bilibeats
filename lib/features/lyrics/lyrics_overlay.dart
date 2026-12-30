@@ -1222,16 +1222,20 @@ class _LyricOffsetBar extends StatelessWidget {
     final formattedValue = offsetMs > 0 ? '+$offsetMs' : '$offsetMs';
     final displayText = l10n.lyricsOffsetValue(formattedValue);
     final isNonZero = offsetMs != 0;
-    final hairline = tokens.textPrimary.withValues(alpha: 0.16);
+    final hairline = tokens.textPrimary.withValues(alpha: 0.18);
+    final pillBorder = isNonZero
+        ? accentColor.withValues(alpha: 0.60)
+        : hairline;
+    final pillFill = tokens.bgCanvas.withValues(alpha: 0.60);
 
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: DecoratedBox(
         key: LyricsOverlay.offsetBarKey,
         decoration: BoxDecoration(
-          color: tokens.textPrimary.withValues(alpha: 0.10),
+          color: pillFill,
           borderRadius: BorderRadius.circular(tokens.radiusPill),
-          border: Border.all(color: hairline, width: 0.8),
+          border: Border.all(color: pillBorder, width: 0.9),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1259,7 +1263,7 @@ class _LyricOffsetBar extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                       color: offsetMs <= LyricsOverlay.minOffsetMs
                           ? tokens.textPrimary.withValues(alpha: 0.35)
-                          : tokens.textPrimary.withValues(alpha: 0.88),
+                          : tokens.textPrimary.withValues(alpha: 0.92),
                     ),
                   ),
                 ),
@@ -1285,18 +1289,33 @@ class _LyricOffsetBar extends StatelessWidget {
                     horizontal: tokens.spaceMd,
                     vertical: 6,
                   ),
-                  child: Text(
-                    displayText,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const <FontFeature>[
-                        FontFeature.tabularFigures(),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      if (isNonZero) ...<Widget>[
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: accentColor,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const SizedBox(width: 6, height: 6),
+                        ),
+                        const SizedBox(width: 5),
                       ],
-                      color: isNonZero
-                          ? accentColor
-                          : tokens.textPrimary.withValues(alpha: 0.72),
-                    ),
+                      Text(
+                        displayText,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                          color: isNonZero
+                              ? tokens.textPrimary
+                              : tokens.textPrimary.withValues(alpha: 0.78),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1329,7 +1348,7 @@ class _LyricOffsetBar extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                       color: offsetMs >= LyricsOverlay.maxOffsetMs
                           ? tokens.textPrimary.withValues(alpha: 0.35)
-                          : tokens.textPrimary.withValues(alpha: 0.88),
+                          : tokens.textPrimary.withValues(alpha: 0.92),
                     ),
                   ),
                 ),

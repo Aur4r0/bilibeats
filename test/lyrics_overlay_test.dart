@@ -1338,6 +1338,34 @@ void main() {
       expect(find.text('+200 ms'), findsOneWidget);
       expect(_isLineActive(tester, 1), isTrue);
 
+      // Verify non-zero offset pill text maintains WCAG AAA contrast (>= 7:1)
+      // even over the brightest clamped ambient glow slot (L ≈ 0.14) and 0.40 scrim.
+      final pillDecor = tester
+          .widget<DecoratedBox>(find.byKey(LyricsOverlay.offsetBarKey))
+          .decoration as BoxDecoration;
+      final valueText = tester.widget<Text>(find.text('+200 ms'));
+      const worstGlow = Color(0xFF915D1B); // ~L=0.14 bright clamped glow
+      const overlayCanvas = Color(0xFF0D0D10);
+      final scrimmed = Color.alphaBlend(
+        overlayCanvas.withValues(alpha: 0.40),
+        worstGlow,
+      );
+      final pillBg = Color.alphaBlend(pillDecor.color!, scrimmed);
+      final valueFg = Color.alphaBlend(valueText.style!.color!, pillBg);
+      final lumHi = valueFg.computeLuminance() > pillBg.computeLuminance()
+          ? valueFg.computeLuminance()
+          : pillBg.computeLuminance();
+      final lumLo = valueFg.computeLuminance() > pillBg.computeLuminance()
+          ? pillBg.computeLuminance()
+          : valueFg.computeLuminance();
+      final contrastRatio = (lumHi + 0.05) / (lumLo + 0.05);
+      expect(contrastRatio, greaterThanOrEqualTo(7.0));
+      expect(valueText.style?.color, const Color(0xFFF5F5F7));
+      // Accent border marks non-zero state without sacrificing text contrast.
+      expect(pillDecor.border, isA<Border>());
+      final pillBorder = pillDecor.border! as Border;
+      expect(pillBorder.top.color, isNot(equals(const Color(0xFFF5F5F7).withValues(alpha: 0.18))));
+
       // -200ms twice -> -200 ms, reverting back to line 0.
       await tester.tap(find.byKey(LyricsOverlay.offsetDecreaseKey));
       await tester.pump();
