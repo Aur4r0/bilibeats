@@ -725,6 +725,24 @@ abstract class AppLocalizations {
   /// **'我喜欢的音乐'**
   String get libraryLikedTab;
 
+  /// No description provided for @libraryPlaylistsTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'歌单'**
+  String get libraryPlaylistsTab;
+
+  /// No description provided for @libraryCollectionsTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'合集'**
+  String get libraryCollectionsTab;
+
+  /// No description provided for @libraryFavsTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'收藏夹'**
+  String get libraryFavsTab;
+
   /// No description provided for @libraryRecentTab.
   ///
   /// In zh, this message translates to:
@@ -772,6 +790,288 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{count} 首曲目'**
   String libraryTrackCount(int count);
+
+  /// No description provided for @libraryPlaylistNew.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建歌单'**
+  String get libraryPlaylistNew;
+
+  /// No description provided for @libraryPlaylistNewTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'新建歌单'**
+  String get libraryPlaylistNewTitle;
+
+  /// No description provided for @libraryPlaylistRename.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名'**
+  String get libraryPlaylistRename;
+
+  /// No description provided for @libraryPlaylistRenameTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'重命名歌单'**
+  String get libraryPlaylistRenameTitle;
+
+  /// No description provided for @libraryPlaylistDelete.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除'**
+  String get libraryPlaylistDelete;
+
+  /// No description provided for @libraryPlaylistDeleteTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'删除歌单'**
+  String get libraryPlaylistDeleteTitle;
+
+  /// No description provided for @libraryPlaylistDeleteConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'确定要删除歌单「{name}」吗？其中的曲目记录将被移除，此操作无法撤销。'**
+  String libraryPlaylistDeleteConfirm(String name);
+
+  /// No description provided for @libraryPlaylistNameLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'歌单名称'**
+  String get libraryPlaylistNameLabel;
+
+  /// No description provided for @libraryPlaylistNameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入歌单名称'**
+  String get libraryPlaylistNameHint;
+
+  /// No description provided for @libraryPlaylistNameEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'歌单名称不能为空'**
+  String get libraryPlaylistNameEmpty;
+
+  /// No description provided for @libraryPlaylistCreateButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建'**
+  String get libraryPlaylistCreateButton;
+
+  /// No description provided for @libraryPlaylistSaveButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存'**
+  String get libraryPlaylistSaveButton;
+
+  /// No description provided for @libraryPlaylistEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有自定义歌单'**
+  String get libraryPlaylistEmpty;
+
+  /// No description provided for @libraryPlaylistEmptyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击「新建歌单」创建你的第一个歌单'**
+  String get libraryPlaylistEmptyHint;
+
+  /// No description provided for @libraryPlaylistTracksEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'歌单暂无曲目'**
+  String get libraryPlaylistTracksEmpty;
+
+  /// No description provided for @libraryPlaylistTracksEmptyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'在搜索、发现或资料库中点击「加入歌单」添加歌曲'**
+  String get libraryPlaylistTracksEmptyHint;
+
+  /// No description provided for @libraryPlaylistSelectHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择一个歌单查看曲目'**
+  String get libraryPlaylistSelectHint;
+
+  /// No description provided for @libraryPlaylistRemoveTrack.
+  ///
+  /// In zh, this message translates to:
+  /// **'移出歌单'**
+  String get libraryPlaylistRemoveTrack;
+
+  /// No description provided for @libraryPlaylistMoveTrack.
+  ///
+  /// In zh, this message translates to:
+  /// **'移动到歌单'**
+  String get libraryPlaylistMoveTrack;
+
+  /// No description provided for @libraryPlaylistCreated.
+  ///
+  /// In zh, this message translates to:
+  /// **'已创建歌单「{name}」'**
+  String libraryPlaylistCreated(String name);
+
+  /// No description provided for @libraryPlaylistRenamed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已重命名为「{name}」'**
+  String libraryPlaylistRenamed(String name);
+
+  /// No description provided for @libraryPlaylistDeleted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已删除歌单「{name}」'**
+  String libraryPlaylistDeleted(String name);
+
+  /// No description provided for @libraryPlaylistTrackRemoved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已从歌单移除'**
+  String get libraryPlaylistTrackRemoved;
+
+  /// No description provided for @playlistAddAction.
+  ///
+  /// In zh, this message translates to:
+  /// **'加入歌单'**
+  String get playlistAddAction;
+
+  /// No description provided for @playlistAddDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'添加到歌单'**
+  String get playlistAddDialogTitle;
+
+  /// No description provided for @playlistMoveDialogTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'移动到其他歌单'**
+  String get playlistMoveDialogTitle;
+
+  /// No description provided for @playlistCreateAndAdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建并添加'**
+  String get playlistCreateAndAdd;
+
+  /// No description provided for @playlistCreateAndMove.
+  ///
+  /// In zh, this message translates to:
+  /// **'创建并移动'**
+  String get playlistCreateAndMove;
+
+  /// No description provided for @playlistAddedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已添加到「{name}」'**
+  String playlistAddedToast(String name);
+
+  /// No description provided for @playlistAlreadyInToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'曲目已在「{name}」中'**
+  String playlistAlreadyInToast(String name);
+
+  /// No description provided for @playlistMovedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已移动到「{name}」'**
+  String playlistMovedToast(String name);
+
+  /// No description provided for @playlistPickerNoTargets.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无其他可选歌单，请在下方新建'**
+  String get playlistPickerNoTargets;
+
+  /// No description provided for @libraryCollectionsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'还没有收藏的合集'**
+  String get libraryCollectionsEmpty;
+
+  /// No description provided for @libraryCollectionsEmptyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'在搜索「UP 合集/多 P」中收藏你喜欢的合集'**
+  String get libraryCollectionsEmptyHint;
+
+  /// No description provided for @libraryCollectionUnsave.
+  ///
+  /// In zh, this message translates to:
+  /// **'取消收藏'**
+  String get libraryCollectionUnsave;
+
+  /// No description provided for @libraryCollectionUnsavedToast.
+  ///
+  /// In zh, this message translates to:
+  /// **'已取消收藏合集'**
+  String get libraryCollectionUnsavedToast;
+
+  /// No description provided for @libraryCollectionCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'共 {count} 个合集'**
+  String libraryCollectionCount(int count);
+
+  /// No description provided for @libraryFavsLoginTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'登录以查看 B 站收藏夹'**
+  String get libraryFavsLoginTitle;
+
+  /// No description provided for @libraryFavsLoginHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用哔哩哔哩账号扫码登录后，可同步浏览你的收藏夹与追更合集'**
+  String get libraryFavsLoginHint;
+
+  /// No description provided for @libraryFavsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'暂无收藏夹'**
+  String get libraryFavsEmpty;
+
+  /// No description provided for @libraryFavsEmptyHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'你的 B 站账号下暂未创建公开或可访问的收藏夹'**
+  String get libraryFavsEmptyHint;
+
+  /// No description provided for @libraryFavsItemsEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'该收藏夹暂无内容'**
+  String get libraryFavsItemsEmpty;
+
+  /// No description provided for @libraryFavsSeasonBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'合集'**
+  String get libraryFavsSeasonBadge;
+
+  /// No description provided for @libraryFavsFolderBadge.
+  ///
+  /// In zh, this message translates to:
+  /// **'收藏夹'**
+  String get libraryFavsFolderBadge;
+
+  /// No description provided for @libraryFavsFolderCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'共 {count} 个收藏夹'**
+  String libraryFavsFolderCount(int count);
+
+  /// No description provided for @libraryFavsLoadMore.
+  ///
+  /// In zh, this message translates to:
+  /// **'加载更多'**
+  String get libraryFavsLoadMore;
+
+  /// No description provided for @libraryFavsSelectHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'选择一个收藏夹查看内容'**
+  String get libraryFavsSelectHint;
 
   /// No description provided for @authTitle.
   ///

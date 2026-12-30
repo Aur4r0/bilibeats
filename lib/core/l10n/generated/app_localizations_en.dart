@@ -351,6 +351,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryLikedTab => 'Liked Songs';
 
   @override
+  String get libraryPlaylistsTab => 'Playlists';
+
+  @override
+  String get libraryCollectionsTab => 'Collections';
+
+  @override
+  String get libraryFavsTab => 'Favorites';
+
+  @override
   String get libraryRecentTab => 'Recently Played';
 
   @override
@@ -377,6 +386,172 @@ class AppLocalizationsEn extends AppLocalizations {
   String libraryTrackCount(int count) {
     return '$count tracks';
   }
+
+  @override
+  String get libraryPlaylistNew => 'New Playlist';
+
+  @override
+  String get libraryPlaylistNewTitle => 'Create Playlist';
+
+  @override
+  String get libraryPlaylistRename => 'Rename';
+
+  @override
+  String get libraryPlaylistRenameTitle => 'Rename Playlist';
+
+  @override
+  String get libraryPlaylistDelete => 'Delete';
+
+  @override
+  String get libraryPlaylistDeleteTitle => 'Delete Playlist';
+
+  @override
+  String libraryPlaylistDeleteConfirm(String name) {
+    return 'Delete playlist \"$name\"? Its track entries will be removed and this action cannot be undone.';
+  }
+
+  @override
+  String get libraryPlaylistNameLabel => 'Playlist name';
+
+  @override
+  String get libraryPlaylistNameHint => 'Enter playlist name';
+
+  @override
+  String get libraryPlaylistNameEmpty => 'Playlist name cannot be empty';
+
+  @override
+  String get libraryPlaylistCreateButton => 'Create';
+
+  @override
+  String get libraryPlaylistSaveButton => 'Save';
+
+  @override
+  String get libraryPlaylistEmpty => 'No custom playlists yet';
+
+  @override
+  String get libraryPlaylistEmptyHint =>
+      'Click New Playlist to organize your favorite tracks';
+
+  @override
+  String get libraryPlaylistTracksEmpty => 'No tracks in this playlist';
+
+  @override
+  String get libraryPlaylistTracksEmptyHint =>
+      'Use Add to Playlist from Search, Discover, or Library to add tracks';
+
+  @override
+  String get libraryPlaylistSelectHint =>
+      'Select a playlist to view its tracks';
+
+  @override
+  String get libraryPlaylistRemoveTrack => 'Remove from Playlist';
+
+  @override
+  String get libraryPlaylistMoveTrack => 'Move to Playlist';
+
+  @override
+  String libraryPlaylistCreated(String name) {
+    return 'Created playlist \"$name\"';
+  }
+
+  @override
+  String libraryPlaylistRenamed(String name) {
+    return 'Renamed to \"$name\"';
+  }
+
+  @override
+  String libraryPlaylistDeleted(String name) {
+    return 'Deleted playlist \"$name\"';
+  }
+
+  @override
+  String get libraryPlaylistTrackRemoved => 'Removed from playlist';
+
+  @override
+  String get playlistAddAction => 'Add to Playlist';
+
+  @override
+  String get playlistAddDialogTitle => 'Add to Playlist';
+
+  @override
+  String get playlistMoveDialogTitle => 'Move to Playlist';
+
+  @override
+  String get playlistCreateAndAdd => 'Create & Add';
+
+  @override
+  String get playlistCreateAndMove => 'Create & Move';
+
+  @override
+  String playlistAddedToast(String name) {
+    return 'Added to \"$name\"';
+  }
+
+  @override
+  String playlistAlreadyInToast(String name) {
+    return 'Already in \"$name\"';
+  }
+
+  @override
+  String playlistMovedToast(String name) {
+    return 'Moved to \"$name\"';
+  }
+
+  @override
+  String get playlistPickerNoTargets =>
+      'No other playlists available — create one below';
+
+  @override
+  String get libraryCollectionsEmpty => 'No saved collections yet';
+
+  @override
+  String get libraryCollectionsEmptyHint =>
+      'Save collections from the UP Collections search tab';
+
+  @override
+  String get libraryCollectionUnsave => 'Unsave';
+
+  @override
+  String get libraryCollectionUnsavedToast => 'Removed from saved collections';
+
+  @override
+  String libraryCollectionCount(int count) {
+    return '$count collections';
+  }
+
+  @override
+  String get libraryFavsLoginTitle => 'Sign in to view Bilibili Favorites';
+
+  @override
+  String get libraryFavsLoginHint =>
+      'Sign in with your Bilibili account to browse your favorite folders and seasons';
+
+  @override
+  String get libraryFavsEmpty => 'No favorite folders found';
+
+  @override
+  String get libraryFavsEmptyHint =>
+      'No accessible favorite folders were found on your account';
+
+  @override
+  String get libraryFavsItemsEmpty => 'This folder is empty';
+
+  @override
+  String get libraryFavsSeasonBadge => 'Season';
+
+  @override
+  String get libraryFavsFolderBadge => 'Folder';
+
+  @override
+  String libraryFavsFolderCount(int count) {
+    return '$count folders';
+  }
+
+  @override
+  String get libraryFavsLoadMore => 'Load more';
+
+  @override
+  String get libraryFavsSelectHint => 'Select a folder to view its tracks';
 
   @override
   String get authTitle => 'Sign In with QR Code';

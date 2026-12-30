@@ -18,11 +18,23 @@ class TrackRow extends StatefulWidget {
     required this.onPlay,
     required this.onToggleLike,
     this.onEnqueue,
+    this.onAddToPlaylist,
+    this.onMoveToPlaylist,
+    this.onRemoveFromPlaylist,
     this.index,
   });
 
   static const likeButtonKey = ValueKey<String>('track_row_like');
   static const enqueueButtonKey = ValueKey<String>('track_row_enqueue');
+  static const addToPlaylistButtonKey = ValueKey<String>(
+    'track_row_add_to_playlist',
+  );
+  static const moveToPlaylistButtonKey = ValueKey<String>(
+    'track_row_move_to_playlist',
+  );
+  static const removeFromPlaylistButtonKey = ValueKey<String>(
+    'track_row_remove_from_playlist',
+  );
   static const playingIndicatorKey = ValueKey<String>(
     'track_row_playing_indicator',
   );
@@ -33,6 +45,9 @@ class TrackRow extends StatefulWidget {
   final VoidCallback onPlay;
   final VoidCallback onToggleLike;
   final VoidCallback? onEnqueue;
+  final VoidCallback? onAddToPlaylist;
+  final VoidCallback? onMoveToPlaylist;
+  final VoidCallback? onRemoveFromPlaylist;
 
   /// Optional 1-based display index shown when the row is not playing/hovered.
   final int? index;
@@ -204,6 +219,60 @@ class _TrackRowState extends State<TrackRow> {
                           : tokens.textTertiary,
                     ),
                     icon: const Icon(Icons.playlist_add_rounded),
+                  ),
+                if (widget.onAddToPlaylist != null)
+                  IconButton(
+                    key: TrackRow.addToPlaylistButtonKey,
+                    tooltip: l10n.playlistAddAction,
+                    onPressed: widget.onAddToPlaylist,
+                    iconSize: 17,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 30,
+                      height: 30,
+                    ),
+                    padding: EdgeInsets.zero,
+                    style: IconButton.styleFrom(
+                      foregroundColor: _hovered
+                          ? tokens.textPrimary
+                          : tokens.textTertiary,
+                    ),
+                    icon: const Icon(Icons.library_add_rounded),
+                  ),
+                if (widget.onMoveToPlaylist != null)
+                  IconButton(
+                    key: TrackRow.moveToPlaylistButtonKey,
+                    tooltip: l10n.libraryPlaylistMoveTrack,
+                    onPressed: widget.onMoveToPlaylist,
+                    iconSize: 17,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 30,
+                      height: 30,
+                    ),
+                    padding: EdgeInsets.zero,
+                    style: IconButton.styleFrom(
+                      foregroundColor: _hovered
+                          ? tokens.textPrimary
+                          : tokens.textTertiary,
+                    ),
+                    icon: const Icon(Icons.drive_file_move_outlined),
+                  ),
+                if (widget.onRemoveFromPlaylist != null)
+                  IconButton(
+                    key: TrackRow.removeFromPlaylistButtonKey,
+                    tooltip: l10n.libraryPlaylistRemoveTrack,
+                    onPressed: widget.onRemoveFromPlaylist,
+                    iconSize: 17,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 30,
+                      height: 30,
+                    ),
+                    padding: EdgeInsets.zero,
+                    style: IconButton.styleFrom(
+                      foregroundColor: _hovered
+                          ? tokens.errorText
+                          : tokens.textTertiary,
+                    ),
+                    icon: const Icon(Icons.remove_circle_outline_rounded),
                   ),
                 IconButton(
                   key: TrackRow.likeButtonKey,

@@ -10,6 +10,7 @@ import '../../core/design_system/tokens.dart';
 import '../../core/l10n/generated/app_localizations.dart';
 import '../../shared/utils/formatters.dart';
 import '../../shared/utils/local_toast.dart';
+import '../../shared/widgets/add_to_playlist_dialog.dart';
 import '../../shared/widgets/artwork_image.dart';
 import '../../shared/widgets/track_row.dart';
 
@@ -53,6 +54,9 @@ class SearchPage extends ConsumerStatefulWidget {
   static const bvHeroCardKey = ValueKey<String>('search_bv_hero_card');
   static const bvPlayButtonKey = ValueKey<String>('search_bv_play');
   static const bvEnqueueButtonKey = ValueKey<String>('search_bv_enqueue');
+  static const bvAddToPlaylistButtonKey = ValueKey<String>(
+    'search_bv_add_to_playlist',
+  );
   static const bvLikeButtonKey = ValueKey<String>('search_bv_like');
 
   static const collectionsLoadMoreKey = ValueKey<String>(
@@ -79,6 +83,9 @@ class SearchPage extends ConsumerStatefulWidget {
 
   static Key episodeEnqueueKey(int index) =>
       ValueKey<String>('search_episode_enqueue_$index');
+
+  static Key episodeAddToPlaylistKey(int index) =>
+      ValueKey<String>('search_episode_add_to_playlist_$index');
 
   static Key episodeLikeKey(int index) =>
       ValueKey<String>('search_episode_like_$index');
@@ -694,6 +701,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     }
   }
 
+  Future<void> _openAddToPlaylist(Track track) async {
+    await AddToPlaylistDialog.show(context, track: track);
+  }
+
   String _formatSearchError(AppLocalizations l10n, Object error) {
     if (error is BridgeError && error.message.trim().isNotEmpty) {
       return l10n.errorWithDetail(error.message.trim());
@@ -1009,6 +1020,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 onToggleSave: () =>
                     unawaited(_toggleSaveCollection(collection)),
                 onEnqueue: (track) => unawaited(_enqueue(track)),
+                onAddToPlaylist: (track) => unawaited(_openAddToPlaylist(track)),
                 onToggleLike: (track) => unawaited(_toggleLike(track)),
               );
             },
@@ -1205,6 +1217,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                       unawaited(_playQueue(filtered, startIndex: index)),
                   onToggleLike: () => unawaited(_toggleLike(track)),
                   onEnqueue: () => unawaited(_enqueue(track)),
+                  onAddToPlaylist: () => unawaited(_openAddToPlaylist(track)),
                 );
               },
             ),
@@ -1335,6 +1348,8 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     }
                   },
                   onEnqueue: () => unawaited(_enqueue(heroTrack)),
+                  onAddToPlaylist: () =>
+                      unawaited(_openAddToPlaylist(heroTrack)),
                   onToggleLike: () => unawaited(_toggleLike(heroTrack)),
                 ),
                 if (isMultiP) ...<Widget>[
@@ -1393,6 +1408,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                   onPlay: () =>
                       unawaited(_playQueue(episodes, startIndex: index)),
                   onEnqueue: () => unawaited(_enqueue(episode)),
+                  onAddToPlaylist: () => unawaited(_openAddToPlaylist(episode)),
                   onToggleLike: () => unawaited(_toggleLike(episode)),
                 );
               },
@@ -1492,6 +1508,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                     unawaited(_playQueue(_results, startIndex: index)),
                 onToggleLike: () => unawaited(_toggleLike(track)),
                 onEnqueue: () => unawaited(_enqueue(track)),
+                onAddToPlaylist: () => unawaited(_openAddToPlaylist(track)),
               );
             },
           ),
@@ -1681,6 +1698,7 @@ class _CollectionCard extends StatelessWidget {
     required this.onPlayTrack,
     required this.onToggleSave,
     required this.onEnqueue,
+    required this.onAddToPlaylist,
     required this.onToggleLike,
   });
 
@@ -1702,6 +1720,7 @@ class _CollectionCard extends StatelessWidget {
   final ValueChanged<int> onPlayTrack;
   final VoidCallback onToggleSave;
   final ValueChanged<Track> onEnqueue;
+  final ValueChanged<Track> onAddToPlaylist;
   final ValueChanged<Track> onToggleLike;
 
   @override
@@ -1895,6 +1914,8 @@ class _CollectionCard extends StatelessWidget {
                       onPlay: () => onPlayTrack(i),
                       onToggleLike: () => onToggleLike(collection.tracks[i]),
                       onEnqueue: () => onEnqueue(collection.tracks[i]),
+                      onAddToPlaylist: () =>
+                          onAddToPlaylist(collection.tracks[i]),
                     ),
                   ],
                 ],
@@ -1917,6 +1938,7 @@ class _BvHeroCard extends StatelessWidget {
     required this.isCompact,
     required this.onPlay,
     required this.onEnqueue,
+    required this.onAddToPlaylist,
     required this.onToggleLike,
   });
 
@@ -1929,6 +1951,7 @@ class _BvHeroCard extends StatelessWidget {
   final bool isCompact;
   final VoidCallback onPlay;
   final VoidCallback onEnqueue;
+  final VoidCallback onAddToPlaylist;
   final VoidCallback onToggleLike;
 
   @override
@@ -2038,6 +2061,19 @@ class _BvHeroCard extends StatelessWidget {
                       label: Text(l10n.searchAddToQueue),
                     ),
                     IconButton(
+                      key: SearchPage.bvAddToPlaylistButtonKey,
+                      tooltip: l10n.playlistAddAction,
+                      onPressed: onAddToPlaylist,
+                      style: IconButton.styleFrom(
+                        foregroundColor: tokens.textSecondary,
+                        backgroundColor: tokens.bgElevated,
+                        side: BorderSide(color: tokens.hairline),
+                        minimumSize: const Size(38, 38),
+                        shape: const CircleBorder(),
+                      ),
+                      icon: const Icon(Icons.library_add_rounded, size: 18),
+                    ),
+                    IconButton(
                       key: SearchPage.bvLikeButtonKey,
                       tooltip: isLiked ? l10n.playerUnlike : l10n.playerLike,
                       onPressed: onToggleLike,
@@ -2081,6 +2117,7 @@ class _EpisodeRow extends StatelessWidget {
     required this.l10n,
     required this.onPlay,
     required this.onEnqueue,
+    required this.onAddToPlaylist,
     required this.onToggleLike,
   });
 
@@ -2094,6 +2131,7 @@ class _EpisodeRow extends StatelessWidget {
   final AppLocalizations l10n;
   final VoidCallback onPlay;
   final VoidCallback onEnqueue;
+  final VoidCallback onAddToPlaylist;
   final VoidCallback onToggleLike;
 
   @override
@@ -2166,6 +2204,21 @@ class _EpisodeRow extends StatelessWidget {
                   foregroundColor: tokens.textTertiary,
                 ),
                 icon: const Icon(Icons.playlist_add_rounded),
+              ),
+              IconButton(
+                key: SearchPage.episodeAddToPlaylistKey(index),
+                tooltip: l10n.playlistAddAction,
+                onPressed: onAddToPlaylist,
+                iconSize: 17,
+                constraints: const BoxConstraints.tightFor(
+                  width: 30,
+                  height: 30,
+                ),
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  foregroundColor: tokens.textTertiary,
+                ),
+                icon: const Icon(Icons.library_add_rounded),
               ),
               IconButton(
                 key: SearchPage.episodeLikeKey(index),

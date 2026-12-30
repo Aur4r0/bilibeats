@@ -345,6 +345,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryLikedTab => '我喜欢的音乐';
 
   @override
+  String get libraryPlaylistsTab => '歌单';
+
+  @override
+  String get libraryCollectionsTab => '合集';
+
+  @override
+  String get libraryFavsTab => '收藏夹';
+
+  @override
   String get libraryRecentTab => '最近播放';
 
   @override
@@ -369,6 +378,165 @@ class AppLocalizationsZh extends AppLocalizations {
   String libraryTrackCount(int count) {
     return '$count 首曲目';
   }
+
+  @override
+  String get libraryPlaylistNew => '新建歌单';
+
+  @override
+  String get libraryPlaylistNewTitle => '新建歌单';
+
+  @override
+  String get libraryPlaylistRename => '重命名';
+
+  @override
+  String get libraryPlaylistRenameTitle => '重命名歌单';
+
+  @override
+  String get libraryPlaylistDelete => '删除';
+
+  @override
+  String get libraryPlaylistDeleteTitle => '删除歌单';
+
+  @override
+  String libraryPlaylistDeleteConfirm(String name) {
+    return '确定要删除歌单「$name」吗？其中的曲目记录将被移除，此操作无法撤销。';
+  }
+
+  @override
+  String get libraryPlaylistNameLabel => '歌单名称';
+
+  @override
+  String get libraryPlaylistNameHint => '输入歌单名称';
+
+  @override
+  String get libraryPlaylistNameEmpty => '歌单名称不能为空';
+
+  @override
+  String get libraryPlaylistCreateButton => '创建';
+
+  @override
+  String get libraryPlaylistSaveButton => '保存';
+
+  @override
+  String get libraryPlaylistEmpty => '还没有自定义歌单';
+
+  @override
+  String get libraryPlaylistEmptyHint => '点击「新建歌单」创建你的第一个歌单';
+
+  @override
+  String get libraryPlaylistTracksEmpty => '歌单暂无曲目';
+
+  @override
+  String get libraryPlaylistTracksEmptyHint => '在搜索、发现或资料库中点击「加入歌单」添加歌曲';
+
+  @override
+  String get libraryPlaylistSelectHint => '选择一个歌单查看曲目';
+
+  @override
+  String get libraryPlaylistRemoveTrack => '移出歌单';
+
+  @override
+  String get libraryPlaylistMoveTrack => '移动到歌单';
+
+  @override
+  String libraryPlaylistCreated(String name) {
+    return '已创建歌单「$name」';
+  }
+
+  @override
+  String libraryPlaylistRenamed(String name) {
+    return '已重命名为「$name」';
+  }
+
+  @override
+  String libraryPlaylistDeleted(String name) {
+    return '已删除歌单「$name」';
+  }
+
+  @override
+  String get libraryPlaylistTrackRemoved => '已从歌单移除';
+
+  @override
+  String get playlistAddAction => '加入歌单';
+
+  @override
+  String get playlistAddDialogTitle => '添加到歌单';
+
+  @override
+  String get playlistMoveDialogTitle => '移动到其他歌单';
+
+  @override
+  String get playlistCreateAndAdd => '创建并添加';
+
+  @override
+  String get playlistCreateAndMove => '创建并移动';
+
+  @override
+  String playlistAddedToast(String name) {
+    return '已添加到「$name」';
+  }
+
+  @override
+  String playlistAlreadyInToast(String name) {
+    return '曲目已在「$name」中';
+  }
+
+  @override
+  String playlistMovedToast(String name) {
+    return '已移动到「$name」';
+  }
+
+  @override
+  String get playlistPickerNoTargets => '暂无其他可选歌单，请在下方新建';
+
+  @override
+  String get libraryCollectionsEmpty => '还没有收藏的合集';
+
+  @override
+  String get libraryCollectionsEmptyHint => '在搜索「UP 合集/多 P」中收藏你喜欢的合集';
+
+  @override
+  String get libraryCollectionUnsave => '取消收藏';
+
+  @override
+  String get libraryCollectionUnsavedToast => '已取消收藏合集';
+
+  @override
+  String libraryCollectionCount(int count) {
+    return '共 $count 个合集';
+  }
+
+  @override
+  String get libraryFavsLoginTitle => '登录以查看 B 站收藏夹';
+
+  @override
+  String get libraryFavsLoginHint => '使用哔哩哔哩账号扫码登录后，可同步浏览你的收藏夹与追更合集';
+
+  @override
+  String get libraryFavsEmpty => '暂无收藏夹';
+
+  @override
+  String get libraryFavsEmptyHint => '你的 B 站账号下暂未创建公开或可访问的收藏夹';
+
+  @override
+  String get libraryFavsItemsEmpty => '该收藏夹暂无内容';
+
+  @override
+  String get libraryFavsSeasonBadge => '合集';
+
+  @override
+  String get libraryFavsFolderBadge => '收藏夹';
+
+  @override
+  String libraryFavsFolderCount(int count) {
+    return '共 $count 个收藏夹';
+  }
+
+  @override
+  String get libraryFavsLoadMore => '加载更多';
+
+  @override
+  String get libraryFavsSelectHint => '选择一个收藏夹查看内容';
 
   @override
   String get authTitle => '扫码登录';

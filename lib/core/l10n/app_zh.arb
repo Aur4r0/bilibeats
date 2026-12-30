@@ -184,6 +184,9 @@
 
   "libraryTitle": "资料库",
   "libraryLikedTab": "我喜欢的音乐",
+  "libraryPlaylistsTab": "歌单",
+  "libraryCollectionsTab": "合集",
+  "libraryFavsTab": "收藏夹",
   "libraryRecentTab": "最近播放",
   "libraryLikedEmpty": "还没有喜欢的歌曲",
   "libraryLikedEmptyHint": "点击播放器上的爱心图标收藏曲目",
@@ -199,6 +202,116 @@
       }
     }
   },
+  "libraryPlaylistNew": "新建歌单",
+  "libraryPlaylistNewTitle": "新建歌单",
+  "libraryPlaylistRename": "重命名",
+  "libraryPlaylistRenameTitle": "重命名歌单",
+  "libraryPlaylistDelete": "删除",
+  "libraryPlaylistDeleteTitle": "删除歌单",
+  "libraryPlaylistDeleteConfirm": "确定要删除歌单「{name}」吗？其中的曲目记录将被移除，此操作无法撤销。",
+  "@libraryPlaylistDeleteConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryPlaylistNameLabel": "歌单名称",
+  "libraryPlaylistNameHint": "输入歌单名称",
+  "libraryPlaylistNameEmpty": "歌单名称不能为空",
+  "libraryPlaylistCreateButton": "创建",
+  "libraryPlaylistSaveButton": "保存",
+  "libraryPlaylistEmpty": "还没有自定义歌单",
+  "libraryPlaylistEmptyHint": "点击「新建歌单」创建你的第一个歌单",
+  "libraryPlaylistTracksEmpty": "歌单暂无曲目",
+  "libraryPlaylistTracksEmptyHint": "在搜索、发现或资料库中点击「加入歌单」添加歌曲",
+  "libraryPlaylistSelectHint": "选择一个歌单查看曲目",
+  "libraryPlaylistRemoveTrack": "移出歌单",
+  "libraryPlaylistMoveTrack": "移动到歌单",
+  "libraryPlaylistCreated": "已创建歌单「{name}」",
+  "@libraryPlaylistCreated": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryPlaylistRenamed": "已重命名为「{name}」",
+  "@libraryPlaylistRenamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryPlaylistDeleted": "已删除歌单「{name}」",
+  "@libraryPlaylistDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryPlaylistTrackRemoved": "已从歌单移除",
+  "playlistAddAction": "加入歌单",
+  "playlistAddDialogTitle": "添加到歌单",
+  "playlistMoveDialogTitle": "移动到其他歌单",
+  "playlistCreateAndAdd": "创建并添加",
+  "playlistCreateAndMove": "创建并移动",
+  "playlistAddedToast": "已添加到「{name}」",
+  "@playlistAddedToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "playlistAlreadyInToast": "曲目已在「{name}」中",
+  "@playlistAlreadyInToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "playlistMovedToast": "已移动到「{name}」",
+  "@playlistMovedToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "playlistPickerNoTargets": "暂无其他可选歌单，请在下方新建",
+  "libraryCollectionsEmpty": "还没有收藏的合集",
+  "libraryCollectionsEmptyHint": "在搜索「UP 合集/多 P」中收藏你喜欢的合集",
+  "libraryCollectionUnsave": "取消收藏",
+  "libraryCollectionUnsavedToast": "已取消收藏合集",
+  "libraryCollectionCount": "共 {count} 个合集",
+  "@libraryCollectionCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryFavsLoginTitle": "登录以查看 B 站收藏夹",
+  "libraryFavsLoginHint": "使用哔哩哔哩账号扫码登录后，可同步浏览你的收藏夹与追更合集",
+  "libraryFavsEmpty": "暂无收藏夹",
+  "libraryFavsEmptyHint": "你的 B 站账号下暂未创建公开或可访问的收藏夹",
+  "libraryFavsItemsEmpty": "该收藏夹暂无内容",
+  "libraryFavsSeasonBadge": "合集",
+  "libraryFavsFolderBadge": "收藏夹",
+  "libraryFavsFolderCount": "共 {count} 个收藏夹",
+  "@libraryFavsFolderCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryFavsLoadMore": "加载更多",
+  "libraryFavsSelectHint": "选择一个收藏夹查看内容",
 
   "authTitle": "扫码登录",
   "authScanPrompt": "请使用哔哩哔哩手机客户端扫描二维码登录",

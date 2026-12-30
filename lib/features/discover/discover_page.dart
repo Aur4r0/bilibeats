@@ -10,6 +10,7 @@ import '../../core/design_system/tokens.dart';
 import '../../core/l10n/generated/app_localizations.dart';
 import '../../shared/utils/formatters.dart';
 import '../../shared/utils/local_toast.dart';
+import '../../shared/widgets/add_to_playlist_dialog.dart';
 import '../../shared/widgets/artwork_image.dart';
 import '../../shared/widgets/track_row.dart';
 
@@ -38,6 +39,9 @@ class DiscoverPage extends ConsumerStatefulWidget {
 
   static Key regionEnqueueKey(int index) =>
       ValueKey<String>('discover_region_enqueue_$index');
+
+  static Key regionAddToPlaylistKey(int index) =>
+      ValueKey<String>('discover_region_add_to_playlist_$index');
 
   static Key regionLikeKey(int index) =>
       ValueKey<String>('discover_region_like_$index');
@@ -182,6 +186,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     } on Object catch (error) {
       _reportError(error);
     }
+  }
+
+  Future<void> _openAddToPlaylist(Track track) async {
+    await AddToPlaylistDialog.show(context, track: track);
   }
 
   Track? _currentTrack(QueueSnapshot? queue) {
@@ -433,6 +441,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                         unawaited(_playQueue(tracks, startIndex: i)),
                     onToggleLike: () => unawaited(_toggleLike(tracks[i])),
                     onEnqueue: () => unawaited(_enqueue(tracks[i])),
+                    onAddToPlaylist: () =>
+                        unawaited(_openAddToPlaylist(tracks[i])),
                   ),
                 ),
                 Padding(
@@ -560,6 +570,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                             ),
                             onEnqueue: () =>
                                 unawaited(_enqueue(tracks[start + col])),
+                            onAddToPlaylist: () => unawaited(
+                              _openAddToPlaylist(tracks[start + col]),
+                            ),
                             onToggleLike: () =>
                                 unawaited(_toggleLike(tracks[start + col])),
                             onRoam: () => unawaited(
@@ -882,6 +895,7 @@ class _RegionTrackCard extends StatelessWidget {
     required this.l10n,
     required this.onPlay,
     required this.onEnqueue,
+    required this.onAddToPlaylist,
     required this.onToggleLike,
     required this.onRoam,
   });
@@ -895,6 +909,7 @@ class _RegionTrackCard extends StatelessWidget {
   final AppLocalizations l10n;
   final VoidCallback onPlay;
   final VoidCallback onEnqueue;
+  final VoidCallback onAddToPlaylist;
   final VoidCallback onToggleLike;
   final VoidCallback onRoam;
 
@@ -990,6 +1005,21 @@ class _RegionTrackCard extends StatelessWidget {
                             foregroundColor: tokens.textTertiary,
                           ),
                           icon: const Icon(Icons.playlist_add_rounded),
+                        ),
+                        IconButton(
+                          key: DiscoverPage.regionAddToPlaylistKey(index),
+                          tooltip: l10n.playlistAddAction,
+                          onPressed: onAddToPlaylist,
+                          iconSize: 15,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 26,
+                            height: 26,
+                          ),
+                          padding: EdgeInsets.zero,
+                          style: IconButton.styleFrom(
+                            foregroundColor: tokens.textTertiary,
+                          ),
+                          icon: const Icon(Icons.library_add_rounded),
                         ),
                         IconButton(
                           key: DiscoverPage.regionLikeKey(index),
