@@ -10,12 +10,14 @@ use bilibeats_core::error::BiliError;
 use flutter_rust_bridge::for_generated::BaseAsyncRuntime;
 use flutter_rust_bridge::frb;
 
+pub use bilibeats_core::auth::sms::{GeetestChallenge, GeetestResult, SmsSendResult};
 pub use bilibeats_core::models::{
-    Artist, AudioQuality, AuthStatus, LyricLine, LyricWord, LyricsDocument, PageInfo, PlayMode,
-    QrLoginInfo, QrPollStatus, QueueSnapshot, Track, TrackId,
+    AnnualTag, Artist, AudioQuality, AuthStatus, BiliCollection, CollectionKind, FavFolder,
+    ListeningRankEntry, ListeningStats, LyricLine, LyricWord, LyricsDocument, PageInfo, PlayMode,
+    Playlist, QrLoginInfo, QrPollStatus, QueueSnapshot, Track, TrackId,
 };
 pub use bilibeats_engine::app_service::{
-    AppPreferences, AppService, ToastCode, ToastEvent, ToastLevel,
+    AppPreferences, AppService, FavItemsPage, ToastCode, ToastEvent, ToastLevel,
 };
 pub use bilibeats_engine::controller::PlaybackClockAnchor;
 pub use bilibeats_engine::state::{EngineStates, NetworkState, OutputDeviceState, PlaybackState};
@@ -97,6 +99,89 @@ pub struct _Track {
     pub cover_url: String,
     pub page_count: u32,
     pub part_title: Option<String>,
+}
+
+#[frb(mirror(CollectionKind))]
+pub enum _CollectionKind {
+    UgcSeason,
+    MultiP,
+}
+
+#[frb(mirror(BiliCollection))]
+pub struct _BiliCollection {
+    pub id: String,
+    pub kind: CollectionKind,
+    pub title: String,
+    pub owner: Artist,
+    pub cover_url: String,
+    pub tracks: Vec<Track>,
+}
+
+#[frb(mirror(Playlist))]
+pub struct _Playlist {
+    pub id: i64,
+    pub name: String,
+    pub is_builtin_liked: bool,
+    pub track_count: usize,
+}
+
+#[frb(mirror(FavFolder))]
+pub struct _FavFolder {
+    pub id: i64,
+    pub mid: i64,
+    pub title: String,
+    pub media_count: u32,
+    pub is_season: bool,
+}
+
+#[frb(mirror(FavItemsPage))]
+pub struct _FavItemsPage {
+    pub items: Vec<Track>,
+    pub has_more: bool,
+}
+
+#[frb(mirror(ListeningRankEntry))]
+pub struct _ListeningRankEntry {
+    pub track: Track,
+    pub play_count: u64,
+    pub total_listened_ms: u64,
+}
+
+#[frb(mirror(AnnualTag))]
+pub struct _AnnualTag {
+    pub label: String,
+    pub category: String,
+}
+
+#[frb(mirror(ListeningStats))]
+pub struct _ListeningStats {
+    pub total_listened_ms: u64,
+    pub total_plays: u64,
+    pub unique_tracks: u64,
+    pub weekly_top: Vec<ListeningRankEntry>,
+    pub all_time_top: Vec<ListeningRankEntry>,
+    pub annual_tags: Vec<AnnualTag>,
+    pub weekly_daily_counts: [u64; 7],
+    pub time_distribution_pct: [u8; 4],
+}
+
+#[frb(mirror(GeetestChallenge))]
+pub struct _GeetestChallenge {
+    pub token: String,
+    pub gt: String,
+    pub challenge: String,
+}
+
+#[frb(mirror(GeetestResult))]
+pub struct _GeetestResult {
+    pub challenge: String,
+    pub validate: String,
+    pub seccode: String,
+}
+
+#[frb(mirror(SmsSendResult))]
+pub struct _SmsSendResult {
+    pub captcha_key: String,
 }
 
 #[frb(mirror(AudioQuality))]
@@ -535,6 +620,143 @@ pub fn stop_playback() -> Result<(), BridgeError> {
     })?
 }
 
+pub fn restore_queue_snapshot() -> Result<QueueSnapshot, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.restore_queue_snapshot().map_err(map_bili_error)
+    })?
+}
+
+pub async fn fetch_toplist() -> Result<Vec<Track>, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        service.fetch_toplist().await.map_err(map_bili_error)
+    })
+    .await
+}
+
+pub async fn fetch_region_rcmd(page: u32, count: u32) -> Result<Vec<Track>, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        service
+            .fetch_region_rcmd(page, count)
+            .await
+            .map_err(map_bili_error)
+    })
+    .await
+}
+
+pub async fn fetch_related_tracks(bvid: String) -> Result<Vec<Track>, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        service
+            .fetch_related_tracks(bvid)
+            .await
+            .map_err(map_bili_error)
+    })
+    .await
+}
+
+pub async fn start_roaming(seed_bvid: Option<String>) -> Result<Vec<Track>, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        service
+            .start_roaming(seed_bvid)
+            .await
+            .map_err(map_bili_error)
+    })
+    .await
+}
+
+pub async fn search_collections(
+    keyword: String,
+    page: u32,
+) -> Result<Vec<BiliCollection>, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        service
+            .search_collections(keyword, page)
+            .await
+            .map_err(map_bili_error)
+    })
+    .await
+}
+
+pub async fn fetch_fav_folders(uid: i64) -> Result<Vec<FavFolder>, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        service.fetch_fav_folders(uid).await.map_err(map_bili_error)
+    })
+    .await
+}
+
+pub async fn fetch_fav_items(
+    folder: FavFolder,
+    page: u32,
+    page_size: u32,
+) -> Result<FavItemsPage, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        service
+            .fetch_fav_items(folder, page, page_size)
+            .await
+            .map_err(map_bili_error)
+    })
+    .await
+}
+
+pub async fn start_sms_captcha() -> Result<GeetestChallenge, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        service.start_sms_captcha().await.map_err(map_bili_error)
+    })
+    .await
+}
+
+pub async fn run_sms_geetest(challenge: GeetestChallenge) -> Result<GeetestResult, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        service
+            .run_sms_geetest(challenge)
+            .await
+            .map_err(map_bili_error)
+    })
+    .await
+}
+
+pub async fn send_sms_code(
+    country_cid: String,
+    phone: String,
+    challenge: GeetestChallenge,
+    result: GeetestResult,
+) -> Result<SmsSendResult, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        service
+            .send_sms_code(country_cid, phone, challenge, result)
+            .await
+            .map_err(map_bili_error)
+    })
+    .await
+}
+
+pub async fn submit_sms_login(
+    country_cid: String,
+    phone: String,
+    code: String,
+    captcha_key: String,
+) -> Result<AuthStatus, BridgeError> {
+    guarded_async_call(async move {
+        let service = get_or_init_service()?;
+        let auth = service
+            .submit_sms_login(country_cid, phone, code, captcha_key)
+            .await
+            .map_err(map_bili_error)?;
+        Ok(redact_auth_status(auth))
+    })
+    .await
+}
+
 pub async fn search_tracks(keyword: String, page: u32) -> Result<Vec<Track>, BridgeError> {
     guarded_async_call(async move {
         let service = get_or_init_service()?;
@@ -621,6 +843,119 @@ pub fn list_recent(limit: usize) -> Result<Vec<Track>, BridgeError> {
     guarded_call(|| {
         let service = get_or_init_service()?;
         service.list_recent(limit).map_err(map_bili_error)
+    })?
+}
+
+pub fn list_saved_collections() -> Result<Vec<BiliCollection>, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.list_saved_collections().map_err(map_bili_error)
+    })?
+}
+
+pub fn toggle_saved_collection(collection: BiliCollection) -> Result<bool, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service
+            .toggle_saved_collection(collection)
+            .map_err(map_bili_error)
+    })?
+}
+
+pub fn remove_saved_collection(collection_id: String) -> Result<bool, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service
+            .remove_saved_collection(collection_id)
+            .map_err(map_bili_error)
+    })?
+}
+
+pub fn list_playlists() -> Result<Vec<Playlist>, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.list_playlists().map_err(map_bili_error)
+    })?
+}
+
+pub fn create_playlist(name: String) -> Result<Playlist, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.create_playlist(name).map_err(map_bili_error)
+    })?
+}
+
+pub fn rename_playlist(playlist_id: i64, new_name: String) -> Result<Playlist, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service
+            .rename_playlist(playlist_id, new_name)
+            .map_err(map_bili_error)
+    })?
+}
+
+pub fn delete_playlist(playlist_id: i64) -> Result<(), BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.delete_playlist(playlist_id).map_err(map_bili_error)
+    })?
+}
+
+pub fn playlist_tracks(playlist_id: i64) -> Result<Vec<Track>, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.playlist_tracks(playlist_id).map_err(map_bili_error)
+    })?
+}
+
+pub fn add_to_playlist(playlist_id: i64, track: Track) -> Result<bool, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service
+            .add_to_playlist(playlist_id, track)
+            .map_err(map_bili_error)
+    })?
+}
+
+pub fn remove_from_playlist(
+    playlist_id: i64,
+    bvid: String,
+    cid: String,
+) -> Result<bool, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service
+            .remove_from_playlist(playlist_id, bvid, cid)
+            .map_err(map_bili_error)
+    })?
+}
+
+pub fn move_track_between_playlists(
+    from_id: i64,
+    to_id: i64,
+    track: Track,
+) -> Result<bool, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service
+            .move_track_between_playlists(from_id, to_id, track)
+            .map_err(map_bili_error)
+    })?
+}
+
+pub fn set_lyric_offset(bvid: String, cid: String, offset_ms: i64) -> Result<i64, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service
+            .set_lyric_offset(bvid, cid, offset_ms)
+            .map_err(map_bili_error)
+    })?
+}
+
+pub fn get_listening_stats() -> Result<ListeningStats, BridgeError> {
+    guarded_call(|| {
+        let service = get_or_init_service()?;
+        service.get_listening_stats().map_err(map_bili_error)
     })?
 }
 
@@ -907,5 +1242,35 @@ mod tests {
         assert!(SERVICE.get().is_none());
         stop_playback().expect("stop_playback before init must be a no-op");
         assert!(SERVICE.get().is_none());
+    }
+
+    #[test]
+    fn sms_secrets_are_redacted_in_bridge_errors_and_toasts() {
+        let err = map_bili_error(BiliError::Upstream(
+            "sms failed tel=13800138000&code=123456&captcha_key=ck_live&validate=val_live&seccode=sec_live"
+                .into(),
+        ));
+        for secret in ["13800138000", "123456", "ck_live", "val_live", "sec_live"] {
+            assert!(
+                !err.message.contains(secret),
+                "secret {secret} leaked in bridge error: {}",
+                err.message
+            );
+        }
+        assert!(err.message.contains("<redacted>"));
+
+        let toast = redact_toast(ToastEvent {
+            level: ToastLevel::Error,
+            code: ToastCode::Custom,
+            message: r#"{"tel":"13800138000","captcha_key":"ck_toast"}"#.into(),
+            detail: Some(r#"validate=v_t&seccode=s_t&code=777888"#.into()),
+            count: None,
+        });
+        assert!(!toast.message.contains("13800138000"));
+        assert!(!toast.message.contains("ck_toast"));
+        let detail = toast.detail.unwrap();
+        assert!(!detail.contains("v_t"));
+        assert!(!detail.contains("s_t"));
+        assert!(!detail.contains("777888"));
     }
 }

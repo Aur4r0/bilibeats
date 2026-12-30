@@ -4,13 +4,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use bilibeats_core::auth::sms::{GeetestChallenge, GeetestResult, SmsSendResult};
 use bilibeats_core::bili::api::ResolvedStream;
 use bilibeats_core::bili::client::BiliHeaders;
 use bilibeats_core::config::{AppConfig, AppPaths};
 use bilibeats_core::error::{BiliError, Result};
 use bilibeats_core::models::{
-    Artist, AudioQuality, AuthStatus, LyricLine, LyricsDocument, PageInfo, PlayMode, QrLoginInfo,
-    QrPollStatus, Track, TrackId,
+    Artist, AudioQuality, AuthStatus, BiliCollection, CollectionKind, FavFolder, LyricLine,
+    LyricsDocument, PageInfo, PlayMode, QrLoginInfo, QrPollStatus, Track, TrackId,
 };
 use bilibeats_core::storage::LibraryStore;
 use bilibeats_engine::app_service::{
@@ -351,6 +352,51 @@ impl CatalogProvider for MockCatalog {
         ];
         Ok((track, pages))
     }
+
+    async fn fetch_toplist(&self) -> Result<Vec<Track>> {
+        Ok(vec![make_track(1, "BV1TOP1", "201")])
+    }
+
+    async fn fetch_region_rcmd(&self, page: u32, _count: u32) -> Result<Vec<Track>> {
+        Ok(vec![make_track(page as usize, &format!("BV1RCMD{page}"), "301")])
+    }
+
+    async fn fetch_related_tracks(&self, _bvid: &str) -> Result<Vec<Track>> {
+        let dup = make_track(1, "BV1REL1", "401");
+        Ok(vec![dup.clone(), dup, make_track(2, "BV1REL2", "402")])
+    }
+
+    async fn search_collections(&self, _keyword: &str, _page: u32) -> Result<Vec<BiliCollection>> {
+        let t = make_track(1, "BV1COL1", "501");
+        Ok(vec![BiliCollection {
+            id: "season:1".into(),
+            kind: CollectionKind::UgcSeason,
+            title: "Col".into(),
+            owner: t.artist.clone(),
+            cover_url: t.cover_url.clone(),
+            tracks: vec![t],
+        }])
+    }
+
+    async fn fetch_fav_folders(&self, uid: i64) -> Result<Vec<FavFolder>> {
+        Ok(vec![FavFolder {
+            id: 99,
+            mid: uid,
+            title: "Fav".into(),
+            media_count: 2,
+            is_season: false,
+        }])
+    }
+
+    async fn fetch_fav_items(
+        &self,
+        folder: &FavFolder,
+        _page: u32,
+        _page_size: u32,
+    ) -> Result<(Vec<Track>, bool)> {
+        assert!(folder.is_season, "expected full FavFolder passed through");
+        Ok((vec![make_track(1, "BV1FAV1", "601")], true))
+    }
 }
 
 struct MockAuth {
@@ -408,6 +454,51 @@ impl AuthProvider for MockAuth {
     async fn logout(&self) -> Result<()> {
         self.logged_in.store(false, Ordering::SeqCst);
         Ok(())
+    }
+
+    async fn start_sms_captcha(&self) -> Result<GeetestChallenge> {
+        Ok(GeetestChallenge {
+            token: "tok_sms".into(),
+            gt: "gt_sms".into(),
+            challenge: "chal_sms".into(),
+        })
+    }
+
+    async fn run_sms_geetest(&self, challenge: &GeetestChallenge) -> Result<GeetestResult> {
+        Ok(GeetestResult {
+            challenge: challenge.challenge.clone(),
+            validate: "val_sms".into(),
+            seccode: "sec_sms|jordan".into(),
+        })
+    }
+
+    async fn send_sms_code(
+        &self,
+        _country_cid: &str,
+        _phone: &str,
+        _challenge: &GeetestChallenge,
+        _result: &GeetestResult,
+    ) -> Result<SmsSendResult> {
+        Ok(SmsSendResult {
+            captcha_key: "ck_sms".into(),
+        })
+    }
+
+    async fn submit_sms_login(
+        &self,
+        _country_cid: &str,
+        _phone: &str,
+        _code: &str,
+        _captcha_key: &str,
+    ) -> Result<AuthStatus> {
+        self.logged_in.store(true, Ordering::SeqCst);
+        Ok(AuthStatus {
+            logged_in: true,
+            uid: Some("4242".into()),
+            username: Some("SmsUser".into()),
+            avatar_url: Some("https://i0.hdslb.com/sms.jpg".into()),
+            degraded_reason: None,
+        })
     }
 }
 
@@ -949,4 +1040,222 @@ async fn app_service_queue_commands_and_subscribers_emit_snapshots() {
     let after_next = svc.subscribe_queue().recv().await.unwrap();
     assert_eq!(after_next.current_index, Some(0));
     assert_eq!(after_next.items[0].id, t0.id);
+}
+
+#[tokio::test]
+async fn app_service_m2_playlists_collections_lyric_offset_queue_restore_roaming_stats_and_sms() {
+    let output = Arc::new(TestOutput::new());
+    let resolver = Arc::new(TestResolver::new());
+    let lyrics = Arc::new(MockLyrics::new());
+    lyrics.set("BV_LYR", Duration::from_millis(5), "offset line");
+    let auth = Arc::new(MockAuth::new());
+    let (_dir, _paths, svc) = build_service(
+        "m2-full",
+        resolver,
+        output.clone(),
+        Arc::new(AutoEosLauncher::new(output)),
+        lyrics,
+        auth.clone(),
+    );
+
+    // 1. Playlist CRUD + move between playlists
+    let pl_a = svc.create_playlist("歌单 A".into()).unwrap();
+    let pl_b = svc.create_playlist("歌单 B".into()).unwrap();
+    let t0 = make_track(0, "BV_LYR", "100");
+    let t1 = make_track(1, "BV_MOVE", "101");
+    assert!(svc.add_to_playlist(pl_a.id, t0.clone()).unwrap());
+    assert!(svc.add_to_playlist(pl_a.id, t1.clone()).unwrap());
+    assert_eq!(svc.playlist_tracks(pl_a.id).unwrap().len(), 2);
+    assert!(svc.move_track_between_playlists(pl_a.id, pl_b.id, t1.clone()).unwrap());
+    assert_eq!(svc.playlist_tracks(pl_a.id).unwrap(), vec![t0.clone()]);
+    assert_eq!(svc.playlist_tracks(pl_b.id).unwrap(), vec![t1.clone()]);
+    let renamed = svc.rename_playlist(pl_b.id, "歌单 B2".into()).unwrap();
+    assert_eq!(renamed.name, "歌单 B2");
+    assert!(svc.remove_from_playlist(pl_b.id, t1.id.bvid.clone(), t1.id.cid.clone()).unwrap());
+    assert!(svc.playlist_tracks(pl_b.id).unwrap().is_empty());
+    svc.delete_playlist(pl_b.id).unwrap();
+    assert!(svc.list_playlists().unwrap().iter().all(|p| p.id != pl_b.id));
+
+    // 2. Saved collections toggle/list/remove
+    let col = BiliCollection {
+        id: "season:42".into(),
+        kind: CollectionKind::UgcSeason,
+        title: "合集".into(),
+        owner: t0.artist.clone(),
+        cover_url: t0.cover_url.clone(),
+        tracks: vec![t0.clone()],
+    };
+    assert!(svc.toggle_saved_collection(col.clone()).unwrap());
+    assert_eq!(svc.list_saved_collections().unwrap(), vec![col.clone()]);
+    assert!(svc.remove_saved_collection("season:42".into()).unwrap());
+    assert!(svc.list_saved_collections().unwrap().is_empty());
+
+    // 3. Lyric offset clamp + live emission + persistence on next play
+    let mut lyrics_rx = svc.subscribe_lyrics();
+    svc.play_track(t0.clone()).unwrap();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    // Drain earlier initial/cleared/fetched emissions.
+    while lyrics_rx.try_recv().is_ok() {}
+    assert_eq!(
+        svc.set_lyric_offset(t0.id.bvid.clone(), t0.id.cid.clone(), 25_000)
+            .unwrap(),
+        10_000
+    );
+    assert_eq!(svc.current_lyrics().unwrap().offset_ms, 10_000);
+    assert_eq!(lyrics_rx.recv().await.unwrap().unwrap().offset_ms, 10_000);
+    assert_eq!(
+        svc.set_lyric_offset(t0.id.bvid.clone(), t0.id.cid.clone(), -500)
+            .unwrap(),
+        -500
+    );
+    assert_eq!(svc.current_lyrics().unwrap().offset_ms, -500);
+    assert_eq!(lyrics_rx.recv().await.unwrap().unwrap().offset_ms, -500);
+
+    // 4. Listening stats recorded after AutoEosLauncher finishes playback
+    let stats = svc.get_listening_stats().unwrap();
+    assert!(stats.total_plays >= 1);
+
+    // 5. Queue snapshot restore without auto-play (and no-op when non-empty)
+    let saved_queue = svc.subscribe_queue().recv().await.unwrap();
+    assert!(!saved_queue.items.is_empty());
+    svc.stop_playback().unwrap();
+    let noop = svc.restore_queue_snapshot().unwrap();
+    assert_eq!(noop.items.len(), saved_queue.items.len());
+
+    // 6. Discovery & Favorites pass-through
+    let toplist = svc.fetch_toplist().await.unwrap();
+    assert!(!toplist.is_empty());
+    let rcmd = svc.fetch_region_rcmd(1, 20).await.unwrap();
+    assert!(!rcmd.is_empty());
+    let related = svc.fetch_related_tracks("BV_SEED".into()).await.unwrap();
+    assert!(!related.is_empty());
+    let collections = svc.search_collections("music".into(), 1).await.unwrap();
+    assert!(!collections.is_empty());
+    let folders = svc.fetch_fav_folders(42).await.unwrap();
+    assert_eq!(folders.len(), 1);
+    let fav_page = svc
+        .fetch_fav_items(
+            FavFolder {
+                id: 99,
+                mid: 42,
+                title: "Season".into(),
+                media_count: 2,
+                is_season: true,
+            },
+            1,
+            20,
+        )
+        .await
+        .unwrap();
+    assert!(fav_page.has_more);
+    assert!(!fav_page.items.is_empty());
+
+    // 7. Roaming deduplication
+    svc.clear_queue().unwrap();
+    let added = svc.start_roaming(Some("BV_SEED".into())).await.unwrap();
+    assert_eq!(added.len(), 2);
+    let unique_ids: std::collections::HashSet<_> = added.iter().map(|t| t.id.clone()).collect();
+    assert_eq!(unique_ids.len(), 2);
+
+    // 8. SMS login clears stale degraded_reason and broadcasts auth status
+    auth.degraded.store(true, Ordering::SeqCst);
+    let degraded = svc.restore_session().await.unwrap();
+    assert!(degraded.degraded_reason.is_some());
+    auth.degraded.store(false, Ordering::SeqCst);
+    let challenge = svc.start_sms_captcha().await.unwrap();
+    let result = svc.run_sms_geetest(challenge.clone()).await.unwrap();
+    let sent = svc
+        .send_sms_code("86".into(), "13800138000".into(), challenge, result)
+        .await
+        .unwrap();
+    let sms_auth = svc
+        .submit_sms_login(
+            "86".into(),
+            "13800138000".into(),
+            "123456".into(),
+            sent.captcha_key,
+        )
+        .await
+        .unwrap();
+    assert!(sms_auth.logged_in);
+    assert_eq!(sms_auth.degraded_reason, None);
+    assert_eq!(svc.auth_status().degraded_reason, None);
+
+    // 9. poll_qr_login fallback clears stale degraded_reason when profile fetch fails
+    auth.degraded.store(true, Ordering::SeqCst);
+    let _ = svc.restore_session().await.unwrap();
+    *auth.poll_status.lock().unwrap() = QrPollStatus::Success;
+    let (_poll, qr_auth) = svc.poll_qr_login("secret_qr_1".into()).await.unwrap();
+    assert!(qr_auth.logged_in);
+    assert_eq!(qr_auth.degraded_reason, None);
+}
+
+#[tokio::test]
+async fn app_service_restores_persisted_queue_snapshot_in_idle_without_autoplay() {
+    let (dir, paths) = temp_paths("queue-restore-sqlite");
+    let db_path = paths.db_file();
+    let t0 = make_track(0, "BV_PERSIST0", "10");
+    let t1 = make_track(1, "BV_PERSIST1", "20");
+
+    // Seed a saved snapshot via the first service instance backed by SQLite.
+    {
+        let config = AppConfig::load_or_default(&paths).unwrap();
+        let store = LibraryStore::open(&db_path).unwrap();
+        let resolver = Arc::new(TestResolver::new());
+        let output = Arc::new(TestOutput::new());
+        let svc = AppService::new_for_test(AppServiceComponents {
+            paths: paths.clone(),
+            config,
+            store,
+            resolver,
+            output: output.clone(),
+            launcher: Arc::new(AutoEosLauncher::new(output)),
+            catalog: Arc::new(MockCatalog),
+            lyrics: Arc::new(MockLyrics::new()),
+            auth: Arc::new(MockAuth::new()),
+            rt_handle: tokio::runtime::Handle::current(),
+        })
+        .unwrap();
+        svc.enqueue_track(t0.clone()).unwrap();
+        svc.enqueue_track(t1.clone()).unwrap();
+        svc.set_play_mode(PlayMode::LoopAll).unwrap();
+    }
+
+    // Reopen a fresh AppService and verify restore_queue_snapshot stays Idle and never resolves audio.
+    let resolver = Arc::new(TestResolver::new());
+    let output = Arc::new(TestOutput::new());
+    let config = AppConfig::load_or_default(&paths).unwrap();
+    let store = LibraryStore::open(&db_path).unwrap();
+    let svc2 = AppService::new_for_test(AppServiceComponents {
+        paths,
+        config,
+        store,
+        resolver: resolver.clone(),
+        output: output.clone(),
+        launcher: Arc::new(AutoEosLauncher::new(output)),
+        catalog: Arc::new(MockCatalog),
+        lyrics: Arc::new(MockLyrics::new()),
+        auth: Arc::new(MockAuth::new()),
+        rt_handle: tokio::runtime::Handle::current(),
+    })
+    .unwrap();
+
+    let restored = svc2.restore_queue_snapshot().unwrap();
+    assert_eq!(restored.items, vec![t0.clone(), t1.clone()]);
+    assert_eq!(restored.play_mode, PlayMode::LoopAll);
+    assert_eq!(
+        svc2.subscribe_states().recv().await.unwrap().playback,
+        PlaybackState::Idle
+    );
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(
+        resolver.calls().is_empty(),
+        "restore_queue_snapshot must not auto-play audio"
+    );
+
+    // Roaming without seed falls back to toplist and deduplicates against existing queue.
+    let added = svc2.start_roaming(None).await.unwrap();
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].id.bvid, "BV1TOP1");
+    drop(dir);
 }

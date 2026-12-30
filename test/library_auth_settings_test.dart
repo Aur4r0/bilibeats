@@ -289,6 +289,145 @@ class _FakeBridgeApi implements RustLibApi {
 
   @override
   Stream<ToastEvent> crateApiSubscribeToasts() => toastsController.stream;
+
+  @override
+  Future<QueueSnapshot> crateApiRestoreQueueSnapshot() async => QueueSnapshot(
+    items: const [],
+    positionMs: BigInt.zero,
+    playMode: PlayMode.sequential,
+  );
+
+  @override
+  Future<List<Track>> crateApiFetchToplist() async => const [];
+
+  @override
+  Future<List<Track>> crateApiFetchRegionRcmd({
+    required int page,
+    required int count,
+  }) async => const [];
+
+  @override
+  Future<List<Track>> crateApiFetchRelatedTracks({
+    required String bvid,
+  }) async => const [];
+
+  @override
+  Future<List<Track>> crateApiStartRoaming({String? seedBvid}) async =>
+      const [];
+
+  @override
+  Future<List<BiliCollection>> crateApiSearchCollections({
+    required String keyword,
+    required int page,
+  }) async => const [];
+
+  @override
+  Future<List<FavFolder>> crateApiFetchFavFolders({required int uid}) async =>
+      const [];
+
+  @override
+  Future<FavItemsPage> crateApiFetchFavItems({
+    required FavFolder folder,
+    required int page,
+    required int pageSize,
+  }) async => const FavItemsPage(items: [], hasMore: false);
+
+  @override
+  Future<GeetestChallenge> crateApiStartSmsCaptcha() async =>
+      throw UnimplementedError();
+
+  @override
+  Future<GeetestResult> crateApiRunSmsGeetest({
+    required GeetestChallenge challenge,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<SmsSendResult> crateApiSendSmsCode({
+    required String countryCid,
+    required String phone,
+    required GeetestChallenge challenge,
+    required GeetestResult result,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<AuthStatus> crateApiSubmitSmsLogin({
+    required String countryCid,
+    required String phone,
+    required String code,
+    required String captchaKey,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<List<BiliCollection>> crateApiListSavedCollections() async => const [];
+
+  @override
+  Future<bool> crateApiToggleSavedCollection({
+    required BiliCollection collection,
+  }) async => false;
+
+  @override
+  Future<bool> crateApiRemoveSavedCollection({
+    required String collectionId,
+  }) async => false;
+
+  @override
+  Future<List<Playlist>> crateApiListPlaylists() async => const [];
+
+  @override
+  Future<Playlist> crateApiCreatePlaylist({required String name}) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<Playlist> crateApiRenamePlaylist({
+    required int playlistId,
+    required String newName,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<void> crateApiDeletePlaylist({required int playlistId}) async {}
+
+  @override
+  Future<List<Track>> crateApiPlaylistTracks({required int playlistId}) async =>
+      const [];
+
+  @override
+  Future<bool> crateApiAddToPlaylist({
+    required int playlistId,
+    required Track track,
+  }) async => false;
+
+  @override
+  Future<bool> crateApiRemoveFromPlaylist({
+    required int playlistId,
+    required String bvid,
+    required String cid,
+  }) async => false;
+
+  @override
+  Future<bool> crateApiMoveTrackBetweenPlaylists({
+    required int fromId,
+    required int toId,
+    required Track track,
+  }) async => false;
+
+  @override
+  Future<int> crateApiSetLyricOffset({
+    required String bvid,
+    required String cid,
+    required int offsetMs,
+  }) async => offsetMs;
+
+  @override
+  Future<ListeningStats> crateApiGetListeningStats() async => ListeningStats(
+    totalListenedMs: BigInt.zero,
+    totalPlays: BigInt.zero,
+    uniqueTracks: BigInt.zero,
+    weeklyTop: const [],
+    allTimeTop: const [],
+    annualTags: const [],
+    weeklyDailyCounts: U64Array7.init(),
+    timeDistributionPct: U8Array4.init(),
+  );
 }
 
 Widget _wrapApp({required _FakeBridgeApi api, required Widget child}) {

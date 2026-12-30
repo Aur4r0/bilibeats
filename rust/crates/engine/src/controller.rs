@@ -87,7 +87,9 @@ impl TrackResolver for BiliTrackResolver {
             .unwrap_or(track.id.cid.trim())
             .to_string();
         let duration_secs = pages
-            .first()
+            .iter()
+            .find(|p| p.cid.trim() == cid)
+            .or_else(|| pages.first())
             .map(|p| p.duration_secs)
             .filter(|&d| d > 0)
             .unwrap_or(track.duration_secs);
@@ -107,6 +109,9 @@ impl TrackResolver for BiliTrackResolver {
         quality: AudioQuality,
     ) -> Result<ResolvedTrackSource> {
         let Some(trimmed_cid) = cid.map(str::trim).filter(|s| !s.is_empty()) else {
+            // Missing CID: delegate to `resolve`, which fetches `video_details` and populates
+            // `track.duration_secs` from the matched page so `run_track_generation` can use
+            // `duration_secs * 1000` as the fallback `duration_hint_ms`.
             return self.resolve(bvid, quality).await;
         };
         let stream = self

@@ -30,7 +30,7 @@ abstract final class BiliBeatsTheme {
       onSecondary: tokens.bgCanvas,
       secondaryContainer: tokens.bgSurface,
       onSecondaryContainer: tokens.textPrimary,
-      error: tokens.toastError,
+      error: tokens.errorText,
       onError: Colors.white,
       surface: tokens.bgCanvas,
       onSurface: tokens.textPrimary,

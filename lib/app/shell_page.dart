@@ -916,7 +916,7 @@ class _AccountDialogState extends ConsumerState<_AccountDialog> {
                   _errorMessage!,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: tokens.toastError,
+                    color: tokens.errorText,
                   ),
                 ),
               ],

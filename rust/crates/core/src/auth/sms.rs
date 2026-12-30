@@ -391,7 +391,12 @@ fn generate_state_token() -> Result<String> {
 }
 
 fn open_browser_xdg(url: &str) -> Result<()> {
-    std::process::Command::new("xdg-open")
+    #[cfg(target_os = "macos")]
+    let launcher = "open";
+    #[cfg(not(target_os = "macos"))]
+    let launcher = "xdg-open";
+
+    std::process::Command::new(launcher)
         .arg(url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

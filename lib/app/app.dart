@@ -66,6 +66,7 @@ class _BiliBeatsAppState extends ConsumerState<BiliBeatsApp> {
   void initState() {
     super.initState();
     unawaited(_restoreSessionSafely());
+    unawaited(_restoreQueueSafely());
   }
 
   Future<void> _restoreSessionSafely() async {
@@ -78,6 +79,19 @@ class _BiliBeatsAppState extends ConsumerState<BiliBeatsApp> {
     } on Object {
       // Session restore is best-effort on startup so offline launches or
       // unavailable credentials never block rendering or escape unhandled.
+    }
+  }
+
+  Future<void> _restoreQueueSafely() async {
+    final session = ref.read(bridgeSessionProvider);
+    if (session.isDisposed) {
+      return;
+    }
+    try {
+      await session.restoreQueueSnapshot();
+    } on Object {
+      // Queue snapshot restore is best-effort on startup so offline launches
+      // or test fakes without saved state never block rendering.
     }
   }
 

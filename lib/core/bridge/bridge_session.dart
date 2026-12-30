@@ -185,6 +185,150 @@ class BridgeSession {
     return _injectedApi?.crateApiStopPlayback() ?? bridge_api.stopPlayback();
   }
 
+  Future<bridge_api.QueueSnapshot> restoreQueueSnapshot() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiRestoreQueueSnapshot() ??
+        bridge_api.restoreQueueSnapshot();
+  }
+
+  Future<List<bridge_api.Track>> fetchToplist() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiFetchToplist() ?? bridge_api.fetchToplist();
+  }
+
+  Future<List<bridge_api.Track>> fetchRegionRcmd({
+    int page = 1,
+    int count = 20,
+  }) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    final clampedPage = page < 1 ? 1 : page;
+    final clampedCount = count < 1 ? 1 : count;
+    return _injectedApi?.crateApiFetchRegionRcmd(
+          page: clampedPage,
+          count: clampedCount,
+        ) ??
+        bridge_api.fetchRegionRcmd(page: clampedPage, count: clampedCount);
+  }
+
+  Future<List<bridge_api.Track>> fetchRelatedTracks(String bvid) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiFetchRelatedTracks(bvid: bvid) ??
+        bridge_api.fetchRelatedTracks(bvid: bvid);
+  }
+
+  Future<List<bridge_api.Track>> startRoaming({String? seedBvid}) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiStartRoaming(seedBvid: seedBvid) ??
+        bridge_api.startRoaming(seedBvid: seedBvid);
+  }
+
+  Future<List<bridge_api.BiliCollection>> searchCollections(
+    String keyword, {
+    int page = 1,
+  }) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    final clampedPage = page < 1 ? 1 : page;
+    return _injectedApi?.crateApiSearchCollections(
+          keyword: keyword,
+          page: clampedPage,
+        ) ??
+        bridge_api.searchCollections(keyword: keyword, page: clampedPage);
+  }
+
+  Future<List<bridge_api.FavFolder>> fetchFavFolders(int uid) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiFetchFavFolders(uid: uid) ??
+        bridge_api.fetchFavFolders(uid: uid);
+  }
+
+  Future<bridge_api.FavItemsPage> fetchFavItems(
+    bridge_api.FavFolder folder, {
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    final clampedPage = page < 1 ? 1 : page;
+    final clampedSize = pageSize < 1 ? 1 : pageSize;
+    return _injectedApi?.crateApiFetchFavItems(
+          folder: folder,
+          page: clampedPage,
+          pageSize: clampedSize,
+        ) ??
+        bridge_api.fetchFavItems(
+          folder: folder,
+          page: clampedPage,
+          pageSize: clampedSize,
+        );
+  }
+
+  Future<bridge_api.GeetestChallenge> startSmsCaptcha() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiStartSmsCaptcha() ??
+        bridge_api.startSmsCaptcha();
+  }
+
+  Future<bridge_api.GeetestResult> runSmsGeetest(
+    bridge_api.GeetestChallenge challenge,
+  ) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiRunSmsGeetest(challenge: challenge) ??
+        bridge_api.runSmsGeetest(challenge: challenge);
+  }
+
+  Future<bridge_api.SmsSendResult> sendSmsCode({
+    required String countryCid,
+    required String phone,
+    required bridge_api.GeetestChallenge challenge,
+    required bridge_api.GeetestResult result,
+  }) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiSendSmsCode(
+          countryCid: countryCid,
+          phone: phone,
+          challenge: challenge,
+          result: result,
+        ) ??
+        bridge_api.sendSmsCode(
+          countryCid: countryCid,
+          phone: phone,
+          challenge: challenge,
+          result: result,
+        );
+  }
+
+  Future<bridge_api.AuthStatus> submitSmsLogin({
+    required String countryCid,
+    required String phone,
+    required String code,
+    required String captchaKey,
+  }) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiSubmitSmsLogin(
+          countryCid: countryCid,
+          phone: phone,
+          code: code,
+          captchaKey: captchaKey,
+        ) ??
+        bridge_api.submitSmsLogin(
+          countryCid: countryCid,
+          phone: phone,
+          code: code,
+          captchaKey: captchaKey,
+        );
+  }
+
   Future<List<bridge_api.Track>> searchTracks(
     String keyword, {
     int page = 1,
@@ -258,6 +402,139 @@ class BridgeSession {
     final cap = BigInt.from(clamped);
     return _injectedApi?.crateApiListRecent(limit: cap) ??
         bridge_api.listRecent(limit: cap);
+  }
+
+  Future<List<bridge_api.BiliCollection>> listSavedCollections() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiListSavedCollections() ??
+        bridge_api.listSavedCollections();
+  }
+
+  Future<bool> toggleSavedCollection(
+    bridge_api.BiliCollection collection,
+  ) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiToggleSavedCollection(
+          collection: collection,
+        ) ??
+        bridge_api.toggleSavedCollection(collection: collection);
+  }
+
+  Future<bool> removeSavedCollection(String collectionId) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiRemoveSavedCollection(
+          collectionId: collectionId,
+        ) ??
+        bridge_api.removeSavedCollection(collectionId: collectionId);
+  }
+
+  Future<List<bridge_api.Playlist>> listPlaylists() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiListPlaylists() ?? bridge_api.listPlaylists();
+  }
+
+  Future<bridge_api.Playlist> createPlaylist(String name) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiCreatePlaylist(name: name) ??
+        bridge_api.createPlaylist(name: name);
+  }
+
+  Future<bridge_api.Playlist> renamePlaylist(
+    int playlistId,
+    String newName,
+  ) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiRenamePlaylist(
+          playlistId: playlistId,
+          newName: newName,
+        ) ??
+        bridge_api.renamePlaylist(playlistId: playlistId, newName: newName);
+  }
+
+  Future<void> deletePlaylist(int playlistId) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiDeletePlaylist(playlistId: playlistId) ??
+        bridge_api.deletePlaylist(playlistId: playlistId);
+  }
+
+  Future<List<bridge_api.Track>> playlistTracks(int playlistId) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiPlaylistTracks(playlistId: playlistId) ??
+        bridge_api.playlistTracks(playlistId: playlistId);
+  }
+
+  Future<bool> addToPlaylist(int playlistId, bridge_api.Track track) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiAddToPlaylist(
+          playlistId: playlistId,
+          track: track,
+        ) ??
+        bridge_api.addToPlaylist(playlistId: playlistId, track: track);
+  }
+
+  Future<bool> removeFromPlaylist(
+    int playlistId,
+    String bvid,
+    String cid,
+  ) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiRemoveFromPlaylist(
+          playlistId: playlistId,
+          bvid: bvid,
+          cid: cid,
+        ) ??
+        bridge_api.removeFromPlaylist(
+          playlistId: playlistId,
+          bvid: bvid,
+          cid: cid,
+        );
+  }
+
+  Future<bool> moveTrackBetweenPlaylists(
+    int fromId,
+    int toId,
+    bridge_api.Track track,
+  ) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiMoveTrackBetweenPlaylists(
+          fromId: fromId,
+          toId: toId,
+          track: track,
+        ) ??
+        bridge_api.moveTrackBetweenPlaylists(
+          fromId: fromId,
+          toId: toId,
+          track: track,
+        );
+  }
+
+  Future<int> setLyricOffset(String bvid, String cid, int offsetMs) async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiSetLyricOffset(
+          bvid: bvid,
+          cid: cid,
+          offsetMs: offsetMs,
+        ) ??
+        bridge_api.setLyricOffset(bvid: bvid, cid: cid, offsetMs: offsetMs);
+  }
+
+  Future<bridge_api.ListeningStats> getListeningStats() async {
+    await ensureInitialized();
+    _ensureNotDisposed();
+    return _injectedApi?.crateApiGetListeningStats() ??
+        bridge_api.getListeningStats();
   }
 
   Future<bridge_api.LyricsDocument?> currentLyrics() async {

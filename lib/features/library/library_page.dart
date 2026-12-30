@@ -558,7 +558,7 @@ class _LibraryErrorState extends StatelessWidget {
               Icon(
                 Icons.error_outline_rounded,
                 size: 40,
-                color: tokens.toastError,
+                color: tokens.errorText,
               ),
               SizedBox(height: tokens.spaceMd),
               Text(

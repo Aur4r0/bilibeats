@@ -57,6 +57,11 @@ const SENSITIVE_REDACT_KEYS: &[&str] = &[
     "refresh_token",
     "dedeuserid",
     "qrcode_key",
+    "captcha_key",
+    "validate",
+    "seccode",
+    "tel",
+    "code",
 ];
 
 /// Redact sensitive Bilibili cookie/token values in both `key=value` (cookie/query)
@@ -1880,6 +1885,44 @@ pub(crate) mod tests {
         assert!(!masked_json.contains("qr_nested_secret"));
         assert!(masked_json.contains(r#""QRCODE_KEY":"<redacted>""#));
         assert!(masked_json.contains("qrcode_key=<redacted>"));
+    }
+
+    #[test]
+    fn redact_sensitive_masks_sms_auth_secrets() {
+        let form = "cid=86&tel=13800138000&code=654321&captcha_key=ck_secret&validate=val_secret&seccode=sec_secret|jordan&source=main-fe-header";
+        let masked_form = redact_sensitive(form);
+        for secret in [
+            "13800138000",
+            "654321",
+            "ck_secret",
+            "val_secret",
+            "sec_secret",
+        ] {
+            assert!(
+                !masked_form.contains(secret),
+                "secret {secret} leaked in {masked_form}"
+            );
+        }
+        assert_eq!(
+            masked_form,
+            "cid=86&tel=<redacted>&code=<redacted>&captcha_key=<redacted>&validate=<redacted>&seccode=<redacted>&source=main-fe-header"
+        );
+
+        let json = r#"{"code":0,"data":{"captcha_key":"ck_json","validate": "val_json","seccode":"sec_json","tel":"13900139000","code":"998877"},"message":"code 62013: empty"}"#;
+        let masked_json = redact_sensitive(json);
+        for secret in ["ck_json", "val_json", "sec_json", "13900139000", "998877"] {
+            assert!(
+                !masked_json.contains(secret),
+                "secret {secret} leaked in {masked_json}"
+            );
+        }
+        assert!(masked_json.contains(r#""code":0"#));
+        assert!(masked_json.contains("code 62013: empty"));
+        assert!(masked_json.contains(r#""captcha_key":"<redacted>""#));
+        assert!(masked_json.contains(r#""validate": "<redacted>""#));
+        assert!(masked_json.contains(r#""seccode":"<redacted>""#));
+        assert!(masked_json.contains(r#""tel":"<redacted>""#));
+        assert!(masked_json.contains(r#""code":"<redacted>""#));
     }
 
     #[test]

@@ -16,6 +16,9 @@ analyzer:
     - linux/**
 
     - rust_builder/cargokit/**
+    # FRB 2.13.0 fixed-array wrappers (`U64Array7`, `U8Array4`) emit `package:collection`
+    # and `@internal` annotations on generated code.
+    - lib/core/bridge/api.dart
 linter:
   # The lint rules applied to this project can be customized in the
   # section below to disable rules from the `package:flutter_lints/flutter.yaml`

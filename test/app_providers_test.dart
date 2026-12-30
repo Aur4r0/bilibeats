@@ -191,6 +191,238 @@ class _FakeBridgeApi implements RustLibApi {
 
   @override
   Stream<ToastEvent> crateApiSubscribeToasts() => toastsController.stream;
+
+  int nextPlaylistId = 2;
+  final Map<int, List<Track>> playlistItems = {1: []};
+  final List<Playlist> playlists = [
+    Playlist(
+      id: 1,
+      name: '我喜欢的',
+      isBuiltinLiked: true,
+      trackCount: BigInt.zero,
+    ),
+  ];
+  final List<BiliCollection> savedCollections = [];
+  List<Track> toplist = [];
+  final Map<int, List<Track>> regionPages = {};
+  final List<FavFolder> favFolders = [];
+  int fetchFavFoldersCalls = 0;
+  int listeningStatsCalls = 0;
+  ListeningStats stats = ListeningStats(
+    totalListenedMs: BigInt.from(60000),
+    totalPlays: BigInt.from(3),
+    uniqueTracks: BigInt.from(2),
+    weeklyTop: const [],
+    allTimeTop: const [],
+    annualTags: const [],
+    weeklyDailyCounts: U64Array7.init(),
+    timeDistributionPct: U8Array4.init(),
+  );
+
+  void _syncPlaylistCount(int id) {
+    final idx = playlists.indexWhere((p) => p.id == id);
+    if (idx < 0) return;
+    final p = playlists[idx];
+    playlists[idx] = Playlist(
+      id: p.id,
+      name: p.name,
+      isBuiltinLiked: p.isBuiltinLiked,
+      trackCount: BigInt.from(playlistItems[id]?.length ?? 0),
+    );
+  }
+
+  @override
+  Future<QueueSnapshot> crateApiRestoreQueueSnapshot() async => QueueSnapshot(
+    items: const [],
+    positionMs: BigInt.zero,
+    playMode: PlayMode.sequential,
+  );
+
+  @override
+  Future<List<Track>> crateApiFetchToplist() async => List<Track>.of(toplist);
+
+  @override
+  Future<List<Track>> crateApiFetchRegionRcmd({
+    required int page,
+    required int count,
+  }) async => List<Track>.of(regionPages[page] ?? const []);
+
+  @override
+  Future<List<Track>> crateApiFetchRelatedTracks({
+    required String bvid,
+  }) async => const [];
+
+  @override
+  Future<List<Track>> crateApiStartRoaming({String? seedBvid}) async =>
+      const [];
+
+  @override
+  Future<List<BiliCollection>> crateApiSearchCollections({
+    required String keyword,
+    required int page,
+  }) async => const [];
+
+  @override
+  Future<List<FavFolder>> crateApiFetchFavFolders({required int uid}) async {
+    fetchFavFoldersCalls++;
+    return List<FavFolder>.of(favFolders);
+  }
+
+  @override
+  Future<FavItemsPage> crateApiFetchFavItems({
+    required FavFolder folder,
+    required int page,
+    required int pageSize,
+  }) async => const FavItemsPage(items: [], hasMore: false);
+
+  @override
+  Future<GeetestChallenge> crateApiStartSmsCaptcha() async =>
+      throw UnimplementedError();
+
+  @override
+  Future<GeetestResult> crateApiRunSmsGeetest({
+    required GeetestChallenge challenge,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<SmsSendResult> crateApiSendSmsCode({
+    required String countryCid,
+    required String phone,
+    required GeetestChallenge challenge,
+    required GeetestResult result,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<AuthStatus> crateApiSubmitSmsLogin({
+    required String countryCid,
+    required String phone,
+    required String code,
+    required String captchaKey,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<List<BiliCollection>> crateApiListSavedCollections() async =>
+      List<BiliCollection>.of(savedCollections);
+
+  @override
+  Future<bool> crateApiToggleSavedCollection({
+    required BiliCollection collection,
+  }) async {
+    final idx = savedCollections.indexWhere((c) => c.id == collection.id);
+    if (idx >= 0) {
+      savedCollections.removeAt(idx);
+      return false;
+    }
+    savedCollections.add(collection);
+    return true;
+  }
+
+  @override
+  Future<bool> crateApiRemoveSavedCollection({
+    required String collectionId,
+  }) async {
+    final before = savedCollections.length;
+    savedCollections.removeWhere((c) => c.id == collectionId);
+    return savedCollections.length != before;
+  }
+
+  @override
+  Future<List<Playlist>> crateApiListPlaylists() async =>
+      List<Playlist>.of(playlists);
+
+  @override
+  Future<Playlist> crateApiCreatePlaylist({required String name}) async {
+    final id = nextPlaylistId++;
+    final pl = Playlist(
+      id: id,
+      name: name,
+      isBuiltinLiked: false,
+      trackCount: BigInt.zero,
+    );
+    playlists.add(pl);
+    playlistItems[id] = [];
+    return pl;
+  }
+
+  @override
+  Future<Playlist> crateApiRenamePlaylist({
+    required int playlistId,
+    required String newName,
+  }) async {
+    final idx = playlists.indexWhere((p) => p.id == playlistId);
+    final old = playlists[idx];
+    final next = Playlist(
+      id: old.id,
+      name: newName,
+      isBuiltinLiked: old.isBuiltinLiked,
+      trackCount: old.trackCount,
+    );
+    playlists[idx] = next;
+    return next;
+  }
+
+  @override
+  Future<void> crateApiDeletePlaylist({required int playlistId}) async {
+    playlists.removeWhere((p) => p.id == playlistId);
+    playlistItems.remove(playlistId);
+  }
+
+  @override
+  Future<List<Track>> crateApiPlaylistTracks({required int playlistId}) async =>
+      List<Track>.of(playlistItems[playlistId] ?? const []);
+
+  @override
+  Future<bool> crateApiAddToPlaylist({
+    required int playlistId,
+    required Track track,
+  }) async {
+    final list = playlistItems.putIfAbsent(playlistId, () => []);
+    if (list.any((t) => t.id == track.id)) return false;
+    list.add(track);
+    _syncPlaylistCount(playlistId);
+    return true;
+  }
+
+  @override
+  Future<bool> crateApiRemoveFromPlaylist({
+    required int playlistId,
+    required String bvid,
+    required String cid,
+  }) async {
+    final list = playlistItems[playlistId] ?? [];
+    final before = list.length;
+    list.removeWhere((t) => t.id.bvid == bvid && t.id.cid == cid);
+    _syncPlaylistCount(playlistId);
+    return list.length != before;
+  }
+
+  @override
+  Future<bool> crateApiMoveTrackBetweenPlaylists({
+    required int fromId,
+    required int toId,
+    required Track track,
+  }) async {
+    final added = await crateApiAddToPlaylist(playlistId: toId, track: track);
+    await crateApiRemoveFromPlaylist(
+      playlistId: fromId,
+      bvid: track.id.bvid,
+      cid: track.id.cid,
+    );
+    return added;
+  }
+
+  @override
+  Future<int> crateApiSetLyricOffset({
+    required String bvid,
+    required String cid,
+    required int offsetMs,
+  }) async => offsetMs.clamp(-10000, 10000);
+
+  @override
+  Future<ListeningStats> crateApiGetListeningStats() async {
+    listeningStatsCalls++;
+    return stats;
+  }
 }
 
 void main() {
@@ -548,6 +780,130 @@ void main() {
       expect(second.motionMode, 'reduced');
       expect(second.volume, closeTo(0.32, 0.001));
       expect(second.playMode, PlayMode.shuffle);
+    },
+  );
+
+  test(
+    'M2 providers handle playlists, collections, stats, discovery, and favFolders auth changes',
+    () async {
+      final api = _FakeBridgeApi();
+      final t1 = _sampleTrack('BV1M2A', '1', title: 'Alpha');
+      final t2 = _sampleTrack('BV1M2B', '2', title: 'Beta');
+      final t3 = _sampleTrack('BV1M2C', '3', title: 'Gamma');
+      api.toplist = [t1];
+      api.regionPages[1] = [t1, t2];
+      api.regionPages[2] = [t2, t3];
+      api.favFolders.add(
+        FavFolder(
+          id: 99,
+          mid: 42,
+          title: 'My Favs',
+          mediaCount: 5,
+          isSeason: false,
+        ),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          bridgeSessionProvider.overrideWith((ref) {
+            final session = BridgeSession(
+              api: api,
+              onInit: () async {},
+              onDispose: () {},
+            );
+            ref.onDispose(() {
+              unawaited(session.dispose());
+            });
+            return session;
+          }),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await Future<void>.delayed(Duration.zero);
+        await api.close();
+      });
+
+      // Playlists CRUD + move
+      final initialPlaylists = await container.read(playlistsProvider.future);
+      expect(initialPlaylists.length, 1);
+      final plNotifier = container.read(playlistsProvider.notifier);
+      final plA = await plNotifier.createPlaylist('A');
+      final plB = await plNotifier.createPlaylist('B');
+      expect(await plNotifier.addToPlaylist(plA.id, t1), isTrue);
+      expect(await plNotifier.moveTrackBetweenPlaylists(plA.id, plB.id, t1), isTrue);
+      expect(
+        container.read(playlistsProvider).value!.firstWhere((p) => p.id == plA.id).trackCount,
+        BigInt.zero,
+      );
+      expect(
+        container.read(playlistsProvider).value!.firstWhere((p) => p.id == plB.id).trackCount,
+        BigInt.one,
+      );
+      await plNotifier.renamePlaylist(plB.id, 'B2');
+      expect(
+        container.read(playlistsProvider).value!.firstWhere((p) => p.id == plB.id).name,
+        'B2',
+      );
+      await plNotifier.removeFromPlaylist(plB.id, t1.id.bvid, t1.id.cid);
+      await plNotifier.deletePlaylist(plB.id);
+      expect(
+        container.read(playlistsProvider).value!.any((p) => p.id == plB.id),
+        isFalse,
+      );
+
+      // Saved collections
+      final col = BiliCollection(
+        id: 'season:7',
+        kind: CollectionKind.ugcSeason,
+        title: 'Season 7',
+        owner: t1.artist,
+        coverUrl: t1.coverUrl,
+        tracks: [t1],
+      );
+      final colNotifier = container.read(savedCollectionsProvider.notifier);
+      expect(await container.read(savedCollectionsProvider.future), isEmpty);
+      expect(await colNotifier.toggleSavedCollection(col), isTrue);
+      expect(container.read(savedCollectionsProvider).value, [col]);
+      expect(await colNotifier.removeSavedCollection('season:7'), isTrue);
+      expect(container.read(savedCollectionsProvider).value, isEmpty);
+
+      // Listening stats
+      final stats = await container.read(listeningStatsProvider.future);
+      expect(stats.totalPlays, BigInt.from(3));
+      await container.read(listeningStatsProvider.notifier).refresh();
+      expect(api.listeningStatsCalls, 2);
+
+      // Toplist & RegionRcmd loadMore deduplication
+      expect(await container.read(toplistProvider.future), [t1]);
+      expect(await container.read(regionRcmdProvider.future), [t1, t2]);
+      await container.read(regionRcmdProvider.notifier).loadMore();
+      expect(container.read(regionRcmdProvider).value, [t1, t2, t3]);
+      await container.read(regionRcmdProvider.notifier).loadMore();
+      expect(
+        container.read(regionRcmdProvider.notifier).hasMore,
+        isFalse,
+      );
+
+      // FavFolders reacts to authStatusProvider
+      final favSub = container.listen(favFoldersProvider, (_, _) {});
+      addTearDown(favSub.close);
+      expect(await container.read(favFoldersProvider.future), isEmpty);
+      expect(api.fetchFavFoldersCalls, 0);
+
+      final authSub = container.listen(authStatusProvider, (_, _) {});
+      addTearDown(authSub.close);
+      await Future<void>.delayed(Duration.zero);
+      api.authController.add(
+        const AuthStatus(loggedIn: true, uid: '42', username: 'U'),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(favSub.read().value, api.favFolders);
+      expect(api.fetchFavFoldersCalls, 1);
+
+      api.authController.add(const AuthStatus(loggedIn: false));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(favSub.read().value, isEmpty);
     },
   );
 }

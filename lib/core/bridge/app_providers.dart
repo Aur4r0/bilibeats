@@ -259,3 +259,270 @@ final appPreferencesProvider =
     AsyncNotifierProvider<AppPreferencesNotifier, AppPreferences>(
       AppPreferencesNotifier.new,
     );
+
+class PlaylistsNotifier extends AsyncNotifier<List<Playlist>> {
+  @override
+  Future<List<Playlist>> build() {
+    return ref.watch(bridgeSessionProvider).listPlaylists();
+  }
+
+  Future<void> refresh() async {
+    final session = ref.read(bridgeSessionProvider);
+    final playlists = await session.listPlaylists();
+    if (!ref.mounted) {
+      return;
+    }
+    state = AsyncData(playlists);
+  }
+
+  Future<Playlist> createPlaylist(String name) async {
+    final session = ref.read(bridgeSessionProvider);
+    final created = await session.createPlaylist(name);
+    await refresh();
+    return created;
+  }
+
+  Future<Playlist> renamePlaylist(int playlistId, String newName) async {
+    final session = ref.read(bridgeSessionProvider);
+    final renamed = await session.renamePlaylist(playlistId, newName);
+    await refresh();
+    return renamed;
+  }
+
+  Future<void> deletePlaylist(int playlistId) async {
+    final session = ref.read(bridgeSessionProvider);
+    await session.deletePlaylist(playlistId);
+    await refresh();
+  }
+
+  Future<bool> addToPlaylist(int playlistId, Track track) async {
+    final session = ref.read(bridgeSessionProvider);
+    final added = await session.addToPlaylist(playlistId, track);
+    if (playlistId == 1) {
+      ref.invalidate(likedTracksProvider);
+    }
+    await refresh();
+    return added;
+  }
+
+  Future<bool> removeFromPlaylist(int playlistId, String bvid, String cid) async {
+    final session = ref.read(bridgeSessionProvider);
+    final removed = await session.removeFromPlaylist(playlistId, bvid, cid);
+    if (playlistId == 1) {
+      ref.invalidate(likedTracksProvider);
+    }
+    await refresh();
+    return removed;
+  }
+
+  Future<bool> moveTrackBetweenPlaylists(
+    int fromId,
+    int toId,
+    Track track,
+  ) async {
+    final session = ref.read(bridgeSessionProvider);
+    final moved = await session.moveTrackBetweenPlaylists(fromId, toId, track);
+    if (fromId == 1 || toId == 1) {
+      ref.invalidate(likedTracksProvider);
+    }
+    await refresh();
+    return moved;
+  }
+}
+
+final playlistsProvider =
+    AsyncNotifierProvider<PlaylistsNotifier, List<Playlist>>(
+      PlaylistsNotifier.new,
+    );
+
+class SavedCollectionsNotifier extends AsyncNotifier<List<BiliCollection>> {
+  @override
+  Future<List<BiliCollection>> build() {
+    return ref.watch(bridgeSessionProvider).listSavedCollections();
+  }
+
+  Future<void> refresh() async {
+    final session = ref.read(bridgeSessionProvider);
+    final items = await session.listSavedCollections();
+    if (!ref.mounted) {
+      return;
+    }
+    state = AsyncData(items);
+  }
+
+  Future<bool> toggleSavedCollection(BiliCollection collection) async {
+    final session = ref.read(bridgeSessionProvider);
+    final saved = await session.toggleSavedCollection(collection);
+    await refresh();
+    return saved;
+  }
+
+  Future<bool> removeSavedCollection(String collectionId) async {
+    final session = ref.read(bridgeSessionProvider);
+    final removed = await session.removeSavedCollection(collectionId);
+    await refresh();
+    return removed;
+  }
+}
+
+final savedCollectionsProvider =
+    AsyncNotifierProvider<SavedCollectionsNotifier, List<BiliCollection>>(
+      SavedCollectionsNotifier.new,
+    );
+
+class ListeningStatsNotifier extends AsyncNotifier<ListeningStats> {
+  @override
+  Future<ListeningStats> build() {
+    return ref.watch(bridgeSessionProvider).getListeningStats();
+  }
+
+  Future<void> refresh() async {
+    final session = ref.read(bridgeSessionProvider);
+    final stats = await session.getListeningStats();
+    if (!ref.mounted) {
+      return;
+    }
+    state = AsyncData(stats);
+  }
+}
+
+final listeningStatsProvider =
+    AsyncNotifierProvider<ListeningStatsNotifier, ListeningStats>(
+      ListeningStatsNotifier.new,
+    );
+
+class ToplistNotifier extends AsyncNotifier<List<Track>> {
+  @override
+  Future<List<Track>> build() {
+    return ref.watch(bridgeSessionProvider).fetchToplist();
+  }
+
+  Future<void> refresh() async {
+    final session = ref.read(bridgeSessionProvider);
+    final tracks = await session.fetchToplist();
+    if (!ref.mounted) {
+      return;
+    }
+    state = AsyncData(tracks);
+  }
+}
+
+final toplistProvider = AsyncNotifierProvider<ToplistNotifier, List<Track>>(
+  ToplistNotifier.new,
+);
+
+class RegionRcmdNotifier extends AsyncNotifier<List<Track>> {
+  int _nextPage = 1;
+  bool _hasMore = true;
+  bool _loadingMore = false;
+
+  bool get hasMore => _hasMore;
+  bool get isLoadingMore => _loadingMore;
+
+  @override
+  Future<List<Track>> build() async {
+    _nextPage = 1;
+    _hasMore = true;
+    _loadingMore = false;
+    final tracks = await ref
+        .watch(bridgeSessionProvider)
+        .fetchRegionRcmd(page: 1, count: 20);
+    _nextPage = 2;
+    _hasMore = tracks.isNotEmpty;
+    return tracks;
+  }
+
+  Future<void> refresh() async {
+    final session = ref.read(bridgeSessionProvider);
+    final tracks = await session.fetchRegionRcmd(page: 1, count: 20);
+    if (!ref.mounted) {
+      return;
+    }
+    _nextPage = 2;
+    _hasMore = tracks.isNotEmpty;
+    _loadingMore = false;
+    state = AsyncData(tracks);
+  }
+
+  Future<void> loadMore() async {
+    if (!_hasMore || _loadingMore) {
+      return;
+    }
+    _loadingMore = true;
+    try {
+      final session = ref.read(bridgeSessionProvider);
+      final nextBatch = await session.fetchRegionRcmd(
+        page: _nextPage,
+        count: 20,
+      );
+      if (!ref.mounted) {
+        return;
+      }
+      if (nextBatch.isEmpty) {
+        _hasMore = false;
+        return;
+      }
+      _nextPage++;
+      final existing = state.value ?? const <Track>[];
+      final seen = <String>{for (final t in existing) trackIdKey(t.id)};
+      final merged = List<Track>.of(existing);
+      for (final track in nextBatch) {
+        if (seen.add(trackIdKey(track.id))) {
+          merged.add(track);
+        }
+      }
+      state = AsyncData(merged);
+    } finally {
+      _loadingMore = false;
+    }
+  }
+}
+
+final regionRcmdProvider =
+    AsyncNotifierProvider<RegionRcmdNotifier, List<Track>>(
+      RegionRcmdNotifier.new,
+    );
+
+class FavFoldersNotifier extends AsyncNotifier<List<FavFolder>> {
+  @override
+  Future<List<FavFolder>> build() async {
+    final auth = ref.watch(authStatusProvider).value;
+    final session = ref.watch(bridgeSessionProvider);
+    if (auth == null || !auth.loggedIn) {
+      return const <FavFolder>[];
+    }
+    final uid = int.tryParse(auth.uid?.trim() ?? '');
+    if (uid == null || uid <= 0) {
+      return const <FavFolder>[];
+    }
+    return session.fetchFavFolders(uid);
+  }
+
+  Future<void> refresh() async {
+    final auth = ref.read(authStatusProvider).value;
+    if (auth == null || !auth.loggedIn) {
+      if (ref.mounted) {
+        state = const AsyncData(<FavFolder>[]);
+      }
+      return;
+    }
+    final uid = int.tryParse(auth.uid?.trim() ?? '');
+    if (uid == null || uid <= 0) {
+      if (ref.mounted) {
+        state = const AsyncData(<FavFolder>[]);
+      }
+      return;
+    }
+    final session = ref.read(bridgeSessionProvider);
+    final folders = await session.fetchFavFolders(uid);
+    if (!ref.mounted) {
+      return;
+    }
+    state = AsyncData(folders);
+  }
+}
+
+final favFoldersProvider =
+    AsyncNotifierProvider<FavFoldersNotifier, List<FavFolder>>(
+      FavFoldersNotifier.new,
+    );

@@ -285,7 +285,7 @@ class _QrLoginDialogState extends ConsumerState<QrLoginDialog> {
           ),
           _QrDialogPhase.error => (
             _errorMessage ?? l10n.authQrLoadError,
-            tokens.toastError,
+            tokens.errorText,
             Icons.error_outline_rounded,
           ),
         };
@@ -539,7 +539,7 @@ class _QrSurface extends StatelessWidget {
             Icon(
               Icons.error_outline_rounded,
               size: 40,
-              color: tokens.toastError,
+              color: tokens.errorText,
             ),
         ],
       ),

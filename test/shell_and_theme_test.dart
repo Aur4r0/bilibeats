@@ -292,6 +292,145 @@ class _FakeBridgeApi implements RustLibApi {
 
   @override
   Stream<ToastEvent> crateApiSubscribeToasts() => toastsController.stream;
+
+  @override
+  Future<QueueSnapshot> crateApiRestoreQueueSnapshot() async => QueueSnapshot(
+    items: const [],
+    positionMs: BigInt.zero,
+    playMode: PlayMode.sequential,
+  );
+
+  @override
+  Future<List<Track>> crateApiFetchToplist() async => const [];
+
+  @override
+  Future<List<Track>> crateApiFetchRegionRcmd({
+    required int page,
+    required int count,
+  }) async => const [];
+
+  @override
+  Future<List<Track>> crateApiFetchRelatedTracks({
+    required String bvid,
+  }) async => const [];
+
+  @override
+  Future<List<Track>> crateApiStartRoaming({String? seedBvid}) async =>
+      const [];
+
+  @override
+  Future<List<BiliCollection>> crateApiSearchCollections({
+    required String keyword,
+    required int page,
+  }) async => const [];
+
+  @override
+  Future<List<FavFolder>> crateApiFetchFavFolders({required int uid}) async =>
+      const [];
+
+  @override
+  Future<FavItemsPage> crateApiFetchFavItems({
+    required FavFolder folder,
+    required int page,
+    required int pageSize,
+  }) async => const FavItemsPage(items: [], hasMore: false);
+
+  @override
+  Future<GeetestChallenge> crateApiStartSmsCaptcha() async =>
+      throw UnimplementedError();
+
+  @override
+  Future<GeetestResult> crateApiRunSmsGeetest({
+    required GeetestChallenge challenge,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<SmsSendResult> crateApiSendSmsCode({
+    required String countryCid,
+    required String phone,
+    required GeetestChallenge challenge,
+    required GeetestResult result,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<AuthStatus> crateApiSubmitSmsLogin({
+    required String countryCid,
+    required String phone,
+    required String code,
+    required String captchaKey,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<List<BiliCollection>> crateApiListSavedCollections() async => const [];
+
+  @override
+  Future<bool> crateApiToggleSavedCollection({
+    required BiliCollection collection,
+  }) async => false;
+
+  @override
+  Future<bool> crateApiRemoveSavedCollection({
+    required String collectionId,
+  }) async => false;
+
+  @override
+  Future<List<Playlist>> crateApiListPlaylists() async => const [];
+
+  @override
+  Future<Playlist> crateApiCreatePlaylist({required String name}) async =>
+      throw UnimplementedError();
+
+  @override
+  Future<Playlist> crateApiRenamePlaylist({
+    required int playlistId,
+    required String newName,
+  }) async => throw UnimplementedError();
+
+  @override
+  Future<void> crateApiDeletePlaylist({required int playlistId}) async {}
+
+  @override
+  Future<List<Track>> crateApiPlaylistTracks({required int playlistId}) async =>
+      const [];
+
+  @override
+  Future<bool> crateApiAddToPlaylist({
+    required int playlistId,
+    required Track track,
+  }) async => false;
+
+  @override
+  Future<bool> crateApiRemoveFromPlaylist({
+    required int playlistId,
+    required String bvid,
+    required String cid,
+  }) async => false;
+
+  @override
+  Future<bool> crateApiMoveTrackBetweenPlaylists({
+    required int fromId,
+    required int toId,
+    required Track track,
+  }) async => false;
+
+  @override
+  Future<int> crateApiSetLyricOffset({
+    required String bvid,
+    required String cid,
+    required int offsetMs,
+  }) async => offsetMs;
+
+  @override
+  Future<ListeningStats> crateApiGetListeningStats() async => ListeningStats(
+    totalListenedMs: BigInt.zero,
+    totalPlays: BigInt.zero,
+    uniqueTracks: BigInt.zero,
+    weeklyTop: const [],
+    allTimeTop: const [],
+    annualTags: const [],
+    weeklyDailyCounts: U64Array7.init(),
+    timeDistributionPct: U8Array4.init(),
+  );
 }
 
 Widget _wrapApp({
@@ -389,6 +528,83 @@ void main() {
           reason: '$name toastError contrast must be >= 4.5:1',
         );
       }
+    });
+
+    test('errorText meets WCAG AA 4.5:1 across all light and dark surfaces', () {
+      double linearize(double channel) {
+        return channel <= 0.04045
+            ? channel / 12.92
+            : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
+      }
+
+      double luminance(Color c) {
+        return 0.2126 * linearize(c.r) +
+            0.7152 * linearize(c.g) +
+            0.0722 * linearize(c.b);
+      }
+
+      double contrastRatio(Color fg, Color bg) {
+        final l1 = math.max(luminance(fg), luminance(bg));
+        final l2 = math.min(luminance(fg), luminance(bg));
+        return (l1 + 0.05) / (l2 + 0.05);
+      }
+
+      final lightSurfaces = <String, Color>{
+        'bgCanvas': BiliBeatsTokens.light.bgCanvas,
+        'bgSidebar': BiliBeatsTokens.light.bgSidebar,
+        'bgSurface': BiliBeatsTokens.light.bgSurface,
+        'bgElevated': BiliBeatsTokens.light.bgElevated,
+        'refF5F5F7': const Color(0xFFF5F5F7),
+        'refECECEE': const Color(0xFFECECEE),
+        'refFFFFFF': const Color(0xFFFFFFFF),
+        'refFBFBFD': const Color(0xFFFBFBFD),
+      };
+      for (final entry in lightSurfaces.entries) {
+        expect(
+          contrastRatio(BiliBeatsTokens.light.errorText, entry.value),
+          greaterThanOrEqualTo(4.5),
+          reason: 'light errorText on ${entry.key} must be >= 4.5:1',
+        );
+      }
+
+      final darkSurfaces = <String, Color>{
+        'bgCanvas': BiliBeatsTokens.dark.bgCanvas,
+        'bgSidebar': BiliBeatsTokens.dark.bgSidebar,
+        'bgSurface': BiliBeatsTokens.dark.bgSurface,
+        'bgElevated': BiliBeatsTokens.dark.bgElevated,
+        'ref0D0D10': const Color(0xFF0D0D10),
+        'ref141418': const Color(0xFF141418),
+        'ref1B1B21': const Color(0xFF1B1B21),
+        'ref23232B': const Color(0xFF23232B),
+      };
+      for (final entry in darkSurfaces.entries) {
+        expect(
+          contrastRatio(BiliBeatsTokens.dark.errorText, entry.value),
+          greaterThanOrEqualTo(4.5),
+          reason: 'dark errorText on ${entry.key} must be >= 4.5:1',
+        );
+      }
+
+      expect(
+        BiliBeatsTheme.light().colorScheme.error,
+        BiliBeatsTokens.light.errorText,
+      );
+      expect(
+        BiliBeatsTheme.dark().colorScheme.error,
+        BiliBeatsTokens.dark.errorText,
+      );
+      expect(
+        BiliBeatsTokens.light.copyWith(errorText: Colors.pink).errorText,
+        Colors.pink,
+      );
+      expect(
+        BiliBeatsTokens.light.lerp(BiliBeatsTokens.dark, 0.5).errorText,
+        Color.lerp(
+          BiliBeatsTokens.light.errorText,
+          BiliBeatsTokens.dark.errorText,
+          0.5,
+        ),
+      );
     });
   });
 

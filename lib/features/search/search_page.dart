@@ -1123,13 +1123,13 @@ class _SearchErrorState extends StatelessWidget {
                 width: 56,
                 height: 56,
                 decoration: BoxDecoration(
-                  color: tokens.toastError.withValues(alpha: 0.12),
+                  color: tokens.errorText.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(tokens.radiusLg),
                 ),
                 child: Icon(
                   Icons.error_outline_rounded,
                   size: 28,
-                  color: tokens.toastError,
+                  color: tokens.errorText,
                 ),
               ),
               SizedBox(height: tokens.spaceLg),

@@ -1,20 +1,24 @@
 //! High-level application service coordinating playback controller, queue, catalog search,
 //! QR authentication, lyrics auto-fetch, SQLite library store, config persistence, and toasts.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use async_trait::async_trait;
 use bilibeats_core::auth::credential_store::default_credential_store;
 use bilibeats_core::auth::qr::QrAuthService;
+use bilibeats_core::auth::sms::{
+    DEFAULT_GEETEST_TIMEOUT, GeetestChallenge, GeetestResult, SmsAuthService, SmsSendResult,
+};
 use bilibeats_core::bili::api::BiliApi;
 use bilibeats_core::bili::client::{BiliClient, redact_sensitive};
 use bilibeats_core::config::{AppConfig, AppPaths};
 use bilibeats_core::error::{BiliError, Result};
 use bilibeats_core::lyrics::LyricsService;
 use bilibeats_core::models::{
-    AudioQuality, AuthStatus, LyricsDocument, PageInfo, PlayMode, QrLoginInfo, QrPollStatus,
-    QueueSnapshot, Track,
+    AudioQuality, AuthStatus, BiliCollection, FavFolder, ListeningStats, LyricsDocument, PageInfo,
+    PlayMode, Playlist, QrLoginInfo, QrPollStatus, QueueSnapshot, Track, TrackId,
 };
 use bilibeats_core::storage::{LIKED_PLAYLIST_ID, LibraryStore};
 use serde::{Deserialize, Serialize};
@@ -32,9 +36,18 @@ use crate::state::EngineStates;
 
 const MAX_CONSECUTIVE_ERRORS: u32 = 5;
 const STREAM_CHANNEL_CAPACITY: usize = 64;
+const MIN_LYRIC_OFFSET_MS: i64 = -10_000;
+const MAX_LYRIC_OFFSET_MS: i64 = 10_000;
 const VALID_THEME_MODES: &[&str] = &["system", "light", "dark"];
 const VALID_LOCALES: &[&str] = &["system", "zh", "en"];
 const VALID_MOTION_MODES: &[&str] = &["immersive", "standard", "reduced"];
+
+/// Paginated favorite folder or collected season track listing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FavItemsPage {
+    pub items: Vec<Track>,
+    pub has_more: bool,
+}
 
 /// Severity level for non-blocking UI toast notifications.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,11 +132,22 @@ fn normalize_enum_choice(field: &str, value: &str, allowed: &[&str]) -> Result<S
     }
 }
 
-/// Catalog search and BV lookup seam (backed by [`BiliApi`] in production).
+/// Catalog search, discovery, favorites, and BV lookup seam (backed by [`BiliApi`] in production).
 #[async_trait]
 pub trait CatalogProvider: Send + Sync {
     async fn search_tracks(&self, keyword: &str, page: u32) -> Result<Vec<Track>>;
     async fn lookup_bvid(&self, bvid: &str) -> Result<(Track, Vec<PageInfo>)>;
+    async fn fetch_toplist(&self) -> Result<Vec<Track>>;
+    async fn fetch_region_rcmd(&self, page: u32, count: u32) -> Result<Vec<Track>>;
+    async fn fetch_related_tracks(&self, bvid: &str) -> Result<Vec<Track>>;
+    async fn search_collections(&self, keyword: &str, page: u32) -> Result<Vec<BiliCollection>>;
+    async fn fetch_fav_folders(&self, uid: i64) -> Result<Vec<FavFolder>>;
+    async fn fetch_fav_items(
+        &self,
+        folder: &FavFolder,
+        page: u32,
+        page_size: u32,
+    ) -> Result<(Vec<Track>, bool)>;
 }
 
 struct BiliCatalogProvider {
@@ -138,6 +162,35 @@ impl CatalogProvider for BiliCatalogProvider {
 
     async fn lookup_bvid(&self, bvid: &str) -> Result<(Track, Vec<PageInfo>)> {
         self.api.video_details(bvid).await
+    }
+
+    async fn fetch_toplist(&self) -> Result<Vec<Track>> {
+        self.api.fetch_toplist().await
+    }
+
+    async fn fetch_region_rcmd(&self, page: u32, count: u32) -> Result<Vec<Track>> {
+        self.api.fetch_region_rcmd(page, count).await
+    }
+
+    async fn fetch_related_tracks(&self, bvid: &str) -> Result<Vec<Track>> {
+        self.api.fetch_related_tracks(bvid).await
+    }
+
+    async fn search_collections(&self, keyword: &str, page: u32) -> Result<Vec<BiliCollection>> {
+        self.api.search_collections(keyword, page).await
+    }
+
+    async fn fetch_fav_folders(&self, uid: i64) -> Result<Vec<FavFolder>> {
+        self.api.fetch_fav_folders(uid).await
+    }
+
+    async fn fetch_fav_items(
+        &self,
+        folder: &FavFolder,
+        page: u32,
+        page_size: u32,
+    ) -> Result<(Vec<Track>, bool)> {
+        self.api.fetch_fav_items(folder, page, page_size).await
     }
 }
 
@@ -158,35 +211,86 @@ impl LyricsProvider for DefaultLyricsProvider {
     }
 }
 
-/// Authentication seam (backed by [`QrAuthService`] in production).
+/// Authentication seam (backed by [`QrAuthService`] and [`SmsAuthService`] in production).
 #[async_trait]
 pub trait AuthProvider: Send + Sync {
     async fn start_qr_login(&self) -> Result<QrLoginInfo>;
     async fn poll_qr_login(&self, qrcode_key: &str) -> Result<QrPollStatus>;
     async fn restore_session(&self) -> Result<AuthStatus>;
     async fn logout(&self) -> Result<()>;
+    async fn start_sms_captcha(&self) -> Result<GeetestChallenge>;
+    async fn run_sms_geetest(&self, challenge: &GeetestChallenge) -> Result<GeetestResult>;
+    async fn send_sms_code(
+        &self,
+        country_cid: &str,
+        phone: &str,
+        challenge: &GeetestChallenge,
+        result: &GeetestResult,
+    ) -> Result<SmsSendResult>;
+    async fn submit_sms_login(
+        &self,
+        country_cid: &str,
+        phone: &str,
+        code: &str,
+        captcha_key: &str,
+    ) -> Result<AuthStatus>;
 }
 
 struct DefaultAuthProvider {
-    service: Arc<QrAuthService>,
+    qr: Arc<QrAuthService>,
+    sms: Arc<SmsAuthService>,
 }
 
 #[async_trait]
 impl AuthProvider for DefaultAuthProvider {
     async fn start_qr_login(&self) -> Result<QrLoginInfo> {
-        self.service.generate().await
+        self.qr.generate().await
     }
 
     async fn poll_qr_login(&self, qrcode_key: &str) -> Result<QrPollStatus> {
-        self.service.poll(qrcode_key).await
+        self.qr.poll(qrcode_key).await
     }
 
     async fn restore_session(&self) -> Result<AuthStatus> {
-        self.service.restore_session().await
+        self.qr.restore_session().await
     }
 
     async fn logout(&self) -> Result<()> {
-        self.service.logout().await
+        self.qr.logout().await
+    }
+
+    async fn start_sms_captcha(&self) -> Result<GeetestChallenge> {
+        self.sms.start_captcha().await
+    }
+
+    async fn run_sms_geetest(&self, challenge: &GeetestChallenge) -> Result<GeetestResult> {
+        self.sms
+            .run_browser_geetest(challenge, DEFAULT_GEETEST_TIMEOUT)
+            .await
+    }
+
+    async fn send_sms_code(
+        &self,
+        country_cid: &str,
+        phone: &str,
+        challenge: &GeetestChallenge,
+        result: &GeetestResult,
+    ) -> Result<SmsSendResult> {
+        self.sms
+            .send_sms(country_cid, phone, challenge, result)
+            .await
+    }
+
+    async fn submit_sms_login(
+        &self,
+        country_cid: &str,
+        phone: &str,
+        code: &str,
+        captcha_key: &str,
+    ) -> Result<AuthStatus> {
+        self.sms
+            .submit_sms(country_cid, phone, code, captcha_key)
+            .await
     }
 }
 
@@ -212,6 +316,7 @@ struct ServiceInner {
     active_generation: Option<u64>,
     active_track: Option<Track>,
     active_started_at: Option<Instant>,
+    restored_position_ms: u64,
     consecutive_errors: u32,
     lyrics_seq: u64,
 }
@@ -232,13 +337,26 @@ struct ServiceCore {
 }
 
 impl ServiceCore {
-    fn emit_queue_locked(&self, inner: &ServiceInner) {
+    fn current_queue_snapshot_locked(&self, inner: &ServiceInner) -> QueueSnapshot {
         let pos = if inner.active_generation.is_some() {
             self.controller.clock_anchor().position_ms
         } else {
-            0
+            inner.restored_position_ms
         };
-        let _ = self.queue_tx.send(inner.queue.snapshot(pos));
+        inner.queue.snapshot(pos)
+    }
+
+    fn persist_queue_snapshot_locked(&self, inner: &ServiceInner) {
+        let snapshot = self.current_queue_snapshot_locked(inner);
+        if let Ok(store) = self.store.lock()
+            && let Err(err) = store.save_queue_snapshot(&snapshot)
+        {
+            tracing::debug!(err = %err, "failed to save queue snapshot");
+        }
+    }
+
+    fn emit_queue_locked(&self, inner: &ServiceInner) {
+        let _ = self.queue_tx.send(self.current_queue_snapshot_locked(inner));
     }
 
     fn emit_toast(
@@ -302,12 +420,14 @@ impl ServiceCore {
         inner.active_generation = Some(generation);
         inner.active_track = Some(track.clone());
         inner.active_started_at = Some(Instant::now());
+        inner.restored_position_ms = 0;
 
         // Clear stale lyrics immediately and kick off a generation-keyed fetch.
         inner.lyrics_seq = inner.lyrics_seq.wrapping_add(1);
         let lyrics_seq = inner.lyrics_seq;
         inner.current_lyrics = None;
         let _ = self.lyrics_tx.send(None);
+        self.persist_queue_snapshot_locked(inner);
         self.emit_queue_locked(inner);
 
         let store = self.store.clone();
@@ -322,13 +442,22 @@ impl ServiceCore {
 
         let core = self.clone();
         self.rt_handle.spawn(async move {
-            let doc = match core.lyrics.fetch_lyrics(&track, lyric_offset).await {
+            let mut doc = match core.lyrics.fetch_lyrics(&track, lyric_offset).await {
                 Ok(found) => found,
                 Err(err) => {
                     tracing::debug!(err = %redact_sensitive(&err.to_string()), "lyrics fetch failed");
                     None
                 }
             };
+            let latest_offset = core
+                .store
+                .lock()
+                .ok()
+                .and_then(|guard| guard.get_lyric_offset(&track.id.bvid, &track.id.cid).ok())
+                .unwrap_or(lyric_offset);
+            if let Some(d) = doc.as_mut() {
+                d.offset_ms = latest_offset;
+            }
             let mut inner = core.inner.lock().unwrap();
             if inner.lyrics_seq == lyrics_seq {
                 inner.current_lyrics = doc.clone();
@@ -360,7 +489,14 @@ impl AppService {
         let client = Arc::new(BiliClient::new()?);
         let api = Arc::new(BiliApi::new(client.clone()));
         let cred_store = default_credential_store(&paths)?;
-        let qr_service = Arc::new(QrAuthService::new(client.clone(), cred_store));
+        let qr_service = Arc::new(QrAuthService::new(client.clone(), cred_store.clone()));
+        let (auth_epoch, mutation_lock) = qr_service.shared_sync();
+        let sms_service = Arc::new(SmsAuthService::with_shared_sync(
+            client.clone(),
+            cred_store,
+            auth_epoch,
+            mutation_lock,
+        ));
         let lyrics_service = Arc::new(LyricsService::new(client, paths.lyrics_dir())?);
         let output: Arc<dyn AudioOutput> = Arc::new(CpalOutput::open_with_handle(rt_handle.clone())?);
 
@@ -376,7 +512,8 @@ impl AppService {
                 service: lyrics_service,
             }),
             auth: Arc::new(DefaultAuthProvider {
-                service: qr_service,
+                qr: qr_service,
+                sms: sms_service,
             }),
             rt_handle,
         })
@@ -428,6 +565,7 @@ impl AppService {
                 active_generation: None,
                 active_track: None,
                 active_started_at: None,
+                restored_position_ms: 0,
                 consecutive_errors: 0,
                 lyrics_seq: 0,
             }),
@@ -480,6 +618,7 @@ impl AppService {
     pub fn enqueue_track(&self, track: Track) -> Result<()> {
         let mut inner = self.core.inner.lock().unwrap();
         inner.queue.enqueue(track);
+        self.core.persist_queue_snapshot_locked(&inner);
         self.core.emit_queue_locked(&inner);
         Ok(())
     }
@@ -512,10 +651,12 @@ impl AppService {
             }
             inner.queue.set_current_index(None);
             inner.active_generation = None;
+            inner.restored_position_ms = 0;
             inner.consecutive_errors = 0;
             self.core.clear_lyrics_locked(&mut inner);
             let _ = self.core.controller.stop_playback();
         }
+        self.core.persist_queue_snapshot_locked(&inner);
         self.core.emit_queue_locked(&inner);
         Ok(())
     }
@@ -529,9 +670,11 @@ impl AppService {
         }
         inner.queue.clear();
         inner.active_generation = None;
+        inner.restored_position_ms = 0;
         inner.consecutive_errors = 0;
         self.core.clear_lyrics_locked(&mut inner);
         self.core.controller.stop_playback()?;
+        self.core.persist_queue_snapshot_locked(&inner);
         self.core.emit_queue_locked(&inner);
         Ok(())
     }
@@ -539,10 +682,15 @@ impl AppService {
     pub fn next_track(&self) -> Result<()> {
         let mut inner = self.core.inner.lock().unwrap();
         let Some(next_idx) = inner.queue.manual_next_index() else {
+            if let Some(prev_track) = inner.active_track.take() {
+                let prev_started = inner.active_started_at.take();
+                self.core
+                    .record_valid_play_if_elapsed(&prev_track, prev_started, false);
+            }
             inner.active_generation = None;
-            inner.active_track = None;
-            inner.active_started_at = None;
+            inner.restored_position_ms = 0;
             self.core.controller.stop_playback()?;
+            self.core.persist_queue_snapshot_locked(&inner);
             self.core.emit_queue_locked(&inner);
             self.core
                 .emit_toast(ToastLevel::Info, ToastCode::QueueEnd, None, None);
@@ -594,12 +742,16 @@ impl AppService {
         candidate.save(&self.core.paths)?;
         inner.config = candidate;
         inner.queue.set_play_mode(mode);
+        self.core.persist_queue_snapshot_locked(&inner);
         self.core.emit_queue_locked(&inner);
         Ok(())
     }
 
     pub fn stop_playback(&self) -> Result<()> {
         let mut inner = self.core.inner.lock().unwrap();
+        if inner.active_generation.is_some() {
+            inner.restored_position_ms = self.core.controller.clock_anchor().position_ms;
+        }
         if let Some(prev_track) = inner.active_track.take() {
             let prev_started = inner.active_started_at.take();
             self.core
@@ -608,8 +760,41 @@ impl AppService {
         inner.active_generation = None;
         inner.consecutive_errors = 0;
         self.core.controller.stop_playback()?;
+        self.core.persist_queue_snapshot_locked(&inner);
         self.core.emit_queue_locked(&inner);
         Ok(())
+    }
+
+    pub fn restore_queue_snapshot(&self) -> Result<QueueSnapshot> {
+        let mut inner = self.core.inner.lock().unwrap();
+        if !inner.queue.is_empty() {
+            return Ok(self.core.current_queue_snapshot_locked(&inner));
+        }
+        let saved = self
+            .core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .load_queue_snapshot()?;
+        let Some(saved_snapshot) = saved else {
+            return Ok(self.core.current_queue_snapshot_locked(&inner));
+        };
+        if saved_snapshot.items.is_empty() {
+            return Ok(self.core.current_queue_snapshot_locked(&inner));
+        }
+        let start_index = saved_snapshot
+            .current_index
+            .map(|idx| idx.min(saved_snapshot.items.len() - 1))
+            .unwrap_or(0);
+        inner.queue.replace(saved_snapshot.items, start_index);
+        if saved_snapshot.current_index.is_none() {
+            inner.queue.set_current_index(None);
+        }
+        inner.queue.set_play_mode(saved_snapshot.play_mode);
+        inner.restored_position_ms = saved_snapshot.position_ms;
+        let snapshot = self.core.current_queue_snapshot_locked(&inner);
+        let _ = self.core.queue_tx.send(snapshot.clone());
+        Ok(snapshot)
     }
 
     pub async fn search_tracks(&self, keyword: String, page: u32) -> Result<Vec<Track>> {
@@ -618,6 +803,171 @@ impl AppService {
 
     pub async fn lookup_bvid(&self, bvid: String) -> Result<(Track, Vec<PageInfo>)> {
         self.core.catalog.lookup_bvid(&bvid).await
+    }
+
+    pub async fn fetch_toplist(&self) -> Result<Vec<Track>> {
+        self.core.catalog.fetch_toplist().await
+    }
+
+    pub async fn fetch_region_rcmd(&self, page: u32, count: u32) -> Result<Vec<Track>> {
+        self.core.catalog.fetch_region_rcmd(page, count).await
+    }
+
+    pub async fn fetch_related_tracks(&self, bvid: String) -> Result<Vec<Track>> {
+        self.core.catalog.fetch_related_tracks(&bvid).await
+    }
+
+    pub async fn start_roaming(&self, seed_bvid: Option<String>) -> Result<Vec<Track>> {
+        let explicit_seed = seed_bvid
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let effective_seed = explicit_seed.or_else(|| {
+            let inner = self.core.inner.lock().unwrap();
+            inner
+                .queue
+                .current_track()
+                .map(|t| t.id.bvid.trim().to_string())
+                .filter(|s| !s.is_empty())
+        });
+
+        let candidates = match effective_seed {
+            Some(seed) => {
+                let related = self.core.catalog.fetch_related_tracks(&seed).await?;
+                if !related.is_empty() {
+                    related
+                } else {
+                    self.fetch_roaming_fallback_tracks().await?
+                }
+            }
+            None => self.fetch_roaming_fallback_tracks().await?,
+        };
+
+        let mut inner = self.core.inner.lock().unwrap();
+        let mut seen: HashSet<TrackId> = inner.queue.items().iter().map(|t| t.id.clone()).collect();
+        let mut added = Vec::new();
+        for track in candidates {
+            if track.id.bvid.trim().is_empty() {
+                continue;
+            }
+            if seen.insert(track.id.clone()) {
+                added.push(track);
+            }
+        }
+        if added.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        if inner.queue.is_empty() {
+            inner.queue.replace(added.clone(), 0);
+            self.core
+                .start_track_locked(&mut inner, added[0].clone(), 0, true)?;
+        } else {
+            let first_new_idx = inner.queue.len();
+            for track in &added {
+                inner.queue.enqueue(track.clone());
+            }
+            if inner.active_generation.is_none() {
+                self.core
+                    .start_track_locked(&mut inner, added[0].clone(), first_new_idx, true)?;
+            } else {
+                self.core.persist_queue_snapshot_locked(&inner);
+                self.core.emit_queue_locked(&inner);
+            }
+        }
+        Ok(added)
+    }
+
+    async fn fetch_roaming_fallback_tracks(&self) -> Result<Vec<Track>> {
+        if let Ok(top) = self.core.catalog.fetch_toplist().await
+            && !top.is_empty()
+        {
+            return Ok(top);
+        }
+        self.core.catalog.fetch_region_rcmd(1, 20).await
+    }
+
+    pub async fn search_collections(
+        &self,
+        keyword: String,
+        page: u32,
+    ) -> Result<Vec<BiliCollection>> {
+        self.core.catalog.search_collections(&keyword, page).await
+    }
+
+    pub async fn fetch_fav_folders(&self, uid: i64) -> Result<Vec<FavFolder>> {
+        self.core.catalog.fetch_fav_folders(uid).await
+    }
+
+    pub async fn fetch_fav_items(
+        &self,
+        folder: FavFolder,
+        page: u32,
+        page_size: u32,
+    ) -> Result<FavItemsPage> {
+        let (items, has_more) = self
+            .core
+            .catalog
+            .fetch_fav_items(&folder, page, page_size)
+            .await?;
+        Ok(FavItemsPage { items, has_more })
+    }
+
+    pub async fn start_sms_captcha(&self) -> Result<GeetestChallenge> {
+        self.core.auth.start_sms_captcha().await
+    }
+
+    pub async fn run_sms_geetest(&self, challenge: GeetestChallenge) -> Result<GeetestResult> {
+        self.core.auth.run_sms_geetest(&challenge).await
+    }
+
+    pub async fn send_sms_code(
+        &self,
+        country_cid: String,
+        phone: String,
+        challenge: GeetestChallenge,
+        result: GeetestResult,
+    ) -> Result<SmsSendResult> {
+        self.core
+            .auth
+            .send_sms_code(&country_cid, &phone, &challenge, &result)
+            .await
+    }
+
+    pub async fn submit_sms_login(
+        &self,
+        country_cid: String,
+        phone: String,
+        code: String,
+        captcha_key: String,
+    ) -> Result<AuthStatus> {
+        let status = self
+            .core
+            .auth
+            .submit_sms_login(&country_cid, &phone, &code, &captcha_key)
+            .await?;
+        let mut resolved = if status.username.is_none() || status.avatar_url.is_none() {
+            match self.core.auth.restore_session().await {
+                Ok(full) if full.logged_in => full,
+                Ok(_) => status,
+                Err(err) => {
+                    let redacted = redact_sensitive(&err.to_string());
+                    self.core.emit_toast(
+                        ToastLevel::Warning,
+                        ToastCode::LoginProfileFetchFailed,
+                        Some(redacted),
+                        None,
+                    );
+                    status
+                }
+            }
+        } else {
+            status
+        };
+        resolved.degraded_reason = None;
+        let mut inner = self.core.inner.lock().unwrap();
+        inner.auth_status = resolved.clone();
+        let _ = self.core.auth_tx.send(resolved.clone());
+        Ok(resolved)
     }
 
     pub async fn start_qr_login(&self) -> Result<QrLoginInfo> {
@@ -644,6 +994,7 @@ impl AppService {
                     );
                     let mut inner = self.core.inner.lock().unwrap();
                     inner.auth_status.logged_in = true;
+                    inner.auth_status.degraded_reason = None;
                     let status = inner.auth_status.clone();
                     let _ = self.core.auth_tx.send(status.clone());
                     status
@@ -735,6 +1086,141 @@ impl AppService {
             .get_history(limit)
     }
 
+    pub fn list_saved_collections(&self) -> Result<Vec<BiliCollection>> {
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .list_saved_collections()
+    }
+
+    pub fn toggle_saved_collection(&self, collection: BiliCollection) -> Result<bool> {
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .toggle_saved_collection(&collection)
+    }
+
+    pub fn remove_saved_collection(&self, collection_id: String) -> Result<bool> {
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .remove_saved_collection(&collection_id)
+    }
+
+    pub fn list_playlists(&self) -> Result<Vec<Playlist>> {
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .list_playlists()
+    }
+
+    pub fn create_playlist(&self, name: String) -> Result<Playlist> {
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .create_playlist(&name)
+    }
+
+    pub fn rename_playlist(&self, playlist_id: i64, new_name: String) -> Result<Playlist> {
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .rename_playlist(playlist_id, &new_name)
+    }
+
+    pub fn delete_playlist(&self, playlist_id: i64) -> Result<()> {
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .delete_playlist(playlist_id)
+    }
+
+    pub fn playlist_tracks(&self, playlist_id: i64) -> Result<Vec<Track>> {
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .playlist_tracks(playlist_id)
+    }
+
+    pub fn add_to_playlist(&self, playlist_id: i64, track: Track) -> Result<bool> {
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .add_to_playlist(playlist_id, &track)
+    }
+
+    pub fn remove_from_playlist(
+        &self,
+        playlist_id: i64,
+        bvid: String,
+        cid: String,
+    ) -> Result<bool> {
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .remove_from_playlist(playlist_id, &bvid, &cid)
+    }
+
+    pub fn move_track_between_playlists(
+        &self,
+        from_id: i64,
+        to_id: i64,
+        track: Track,
+    ) -> Result<bool> {
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .move_track_between_playlists(from_id, to_id, &track)
+    }
+
+    pub fn set_lyric_offset(&self, bvid: String, cid: String, offset_ms: i64) -> Result<i64> {
+        let bvid_trimmed = bvid.trim();
+        if bvid_trimmed.is_empty() {
+            return Err(BiliError::InvalidArgument("bvid must not be empty".into()));
+        }
+        let cid_trimmed = cid.trim();
+        let clamped = offset_ms.clamp(MIN_LYRIC_OFFSET_MS, MAX_LYRIC_OFFSET_MS);
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .set_lyric_offset(bvid_trimmed, cid_trimmed, clamped)?;
+
+        let mut inner = self.core.inner.lock().unwrap();
+        let target_track = inner
+            .active_track
+            .as_ref()
+            .or_else(|| inner.queue.current_track());
+        if let Some(active) = target_track
+            && active.id.bvid == bvid_trimmed
+            && active.id.cid == cid_trimmed
+            && let Some(doc) = inner.current_lyrics.as_mut()
+        {
+            doc.offset_ms = clamped;
+            let _ = self.core.lyrics_tx.send(Some(doc.clone()));
+        }
+        Ok(clamped)
+    }
+
+    pub fn get_listening_stats(&self) -> Result<ListeningStats> {
+        self.core
+            .store
+            .lock()
+            .map_err(|_| BiliError::Internal("library store lock poisoned".into()))?
+            .get_listening_stats_now()
+    }
+
     pub fn current_lyrics(&self) -> Option<LyricsDocument> {
         self.core.inner.lock().unwrap().current_lyrics.clone()
     }
@@ -758,6 +1244,7 @@ impl AppService {
             candidate.save(&self.core.paths)?;
             inner.config = candidate;
             inner.queue.set_play_mode(normalized.play_mode);
+            self.core.persist_queue_snapshot_locked(&inner);
             self.core.emit_queue_locked(&inner);
         }
         self.core
@@ -779,12 +1266,10 @@ impl AppService {
         let (tx, rx) = mpsc::channel(STREAM_CHANNEL_CAPACITY);
         let (snapshot, bcast_rx) = {
             let inner = self.core.inner.lock().unwrap();
-            let pos = if inner.active_generation.is_some() {
-                self.core.controller.clock_anchor().position_ms
-            } else {
-                0
-            };
-            (inner.queue.snapshot(pos), self.core.queue_tx.subscribe())
+            (
+                self.core.current_queue_snapshot_locked(&inner),
+                self.core.queue_tx.subscribe(),
+            )
         };
         let _ = tx.try_send(snapshot);
         self.core.rt_handle.spawn(forward_broadcast(bcast_rx, tx));
@@ -885,6 +1370,8 @@ async fn run_outcome_watcher(
                             }
                         } else {
                             inner.active_generation = None;
+                            inner.restored_position_ms = 0;
+                            core.persist_queue_snapshot_locked(&inner);
                             core.emit_queue_locked(&inner);
                         }
                     }

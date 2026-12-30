@@ -5,6 +5,7 @@
 
 import 'frb_generated.dart';
 
+import 'package:collection/collection.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `existing_service`, `get_or_init_service`, `guarded_async_call`, `map_bili_error`, `panic_payload_message`, `redact_auth_status`, `redact_toast`, `spawn_stream_forward`
@@ -59,6 +60,72 @@ Future<void> setPlayMode({required PlayMode mode}) =>
 
 Future<void> stopPlayback() => RustLib.instance.api.crateApiStopPlayback();
 
+Future<QueueSnapshot> restoreQueueSnapshot() =>
+    RustLib.instance.api.crateApiRestoreQueueSnapshot();
+
+Future<List<Track>> fetchToplist() =>
+    RustLib.instance.api.crateApiFetchToplist();
+
+Future<List<Track>> fetchRegionRcmd({required int page, required int count}) =>
+    RustLib.instance.api.crateApiFetchRegionRcmd(page: page, count: count);
+
+Future<List<Track>> fetchRelatedTracks({required String bvid}) =>
+    RustLib.instance.api.crateApiFetchRelatedTracks(bvid: bvid);
+
+Future<List<Track>> startRoaming({String? seedBvid}) =>
+    RustLib.instance.api.crateApiStartRoaming(seedBvid: seedBvid);
+
+Future<List<BiliCollection>> searchCollections({
+  required String keyword,
+  required int page,
+}) => RustLib.instance.api.crateApiSearchCollections(
+  keyword: keyword,
+  page: page,
+);
+
+Future<List<FavFolder>> fetchFavFolders({required PlatformInt64 uid}) =>
+    RustLib.instance.api.crateApiFetchFavFolders(uid: uid);
+
+Future<FavItemsPage> fetchFavItems({
+  required FavFolder folder,
+  required int page,
+  required int pageSize,
+}) => RustLib.instance.api.crateApiFetchFavItems(
+  folder: folder,
+  page: page,
+  pageSize: pageSize,
+);
+
+Future<GeetestChallenge> startSmsCaptcha() =>
+    RustLib.instance.api.crateApiStartSmsCaptcha();
+
+Future<GeetestResult> runSmsGeetest({required GeetestChallenge challenge}) =>
+    RustLib.instance.api.crateApiRunSmsGeetest(challenge: challenge);
+
+Future<SmsSendResult> sendSmsCode({
+  required String countryCid,
+  required String phone,
+  required GeetestChallenge challenge,
+  required GeetestResult result,
+}) => RustLib.instance.api.crateApiSendSmsCode(
+  countryCid: countryCid,
+  phone: phone,
+  challenge: challenge,
+  result: result,
+);
+
+Future<AuthStatus> submitSmsLogin({
+  required String countryCid,
+  required String phone,
+  required String code,
+  required String captchaKey,
+}) => RustLib.instance.api.crateApiSubmitSmsLogin(
+  countryCid: countryCid,
+  phone: phone,
+  code: code,
+  captchaKey: captchaKey,
+);
+
 Future<List<Track>> searchTracks({
   required String keyword,
   required int page,
@@ -88,6 +155,78 @@ Future<bool> toggleLike({required Track track}) =>
 Future<List<Track>> listRecent({required BigInt limit}) =>
     RustLib.instance.api.crateApiListRecent(limit: limit);
 
+Future<List<BiliCollection>> listSavedCollections() =>
+    RustLib.instance.api.crateApiListSavedCollections();
+
+Future<bool> toggleSavedCollection({required BiliCollection collection}) =>
+    RustLib.instance.api.crateApiToggleSavedCollection(collection: collection);
+
+Future<bool> removeSavedCollection({required String collectionId}) => RustLib
+    .instance
+    .api
+    .crateApiRemoveSavedCollection(collectionId: collectionId);
+
+Future<List<Playlist>> listPlaylists() =>
+    RustLib.instance.api.crateApiListPlaylists();
+
+Future<Playlist> createPlaylist({required String name}) =>
+    RustLib.instance.api.crateApiCreatePlaylist(name: name);
+
+Future<Playlist> renamePlaylist({
+  required PlatformInt64 playlistId,
+  required String newName,
+}) => RustLib.instance.api.crateApiRenamePlaylist(
+  playlistId: playlistId,
+  newName: newName,
+);
+
+Future<void> deletePlaylist({required PlatformInt64 playlistId}) =>
+    RustLib.instance.api.crateApiDeletePlaylist(playlistId: playlistId);
+
+Future<List<Track>> playlistTracks({required PlatformInt64 playlistId}) =>
+    RustLib.instance.api.crateApiPlaylistTracks(playlistId: playlistId);
+
+Future<bool> addToPlaylist({
+  required PlatformInt64 playlistId,
+  required Track track,
+}) => RustLib.instance.api.crateApiAddToPlaylist(
+  playlistId: playlistId,
+  track: track,
+);
+
+Future<bool> removeFromPlaylist({
+  required PlatformInt64 playlistId,
+  required String bvid,
+  required String cid,
+}) => RustLib.instance.api.crateApiRemoveFromPlaylist(
+  playlistId: playlistId,
+  bvid: bvid,
+  cid: cid,
+);
+
+Future<bool> moveTrackBetweenPlaylists({
+  required PlatformInt64 fromId,
+  required PlatformInt64 toId,
+  required Track track,
+}) => RustLib.instance.api.crateApiMoveTrackBetweenPlaylists(
+  fromId: fromId,
+  toId: toId,
+  track: track,
+);
+
+Future<PlatformInt64> setLyricOffset({
+  required String bvid,
+  required String cid,
+  required PlatformInt64 offsetMs,
+}) => RustLib.instance.api.crateApiSetLyricOffset(
+  bvid: bvid,
+  cid: cid,
+  offsetMs: offsetMs,
+);
+
+Future<ListeningStats> getListeningStats() =>
+    RustLib.instance.api.crateApiGetListeningStats();
+
 Future<LyricsDocument?> currentLyrics() =>
     RustLib.instance.api.crateApiCurrentLyrics();
 
@@ -114,6 +253,24 @@ Stream<AuthStatus> subscribeAuth() =>
 
 Stream<ToastEvent> subscribeToasts() =>
     RustLib.instance.api.crateApiSubscribeToasts();
+
+class AnnualTag {
+  final String label;
+  final String category;
+
+  const AnnualTag({required this.label, required this.category});
+
+  @override
+  int get hashCode => label.hashCode ^ category.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AnnualTag &&
+          runtimeType == other.runtimeType &&
+          label == other.label &&
+          category == other.category;
+}
 
 class AppPreferences {
   final String themeMode;
@@ -209,6 +366,45 @@ class AuthStatus {
           degradedReason == other.degradedReason;
 }
 
+class BiliCollection {
+  final String id;
+  final CollectionKind kind;
+  final String title;
+  final Artist owner;
+  final String coverUrl;
+  final List<Track> tracks;
+
+  const BiliCollection({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.owner,
+    required this.coverUrl,
+    required this.tracks,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      kind.hashCode ^
+      title.hashCode ^
+      owner.hashCode ^
+      coverUrl.hashCode ^
+      tracks.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BiliCollection &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          kind == other.kind &&
+          title == other.title &&
+          owner == other.owner &&
+          coverUrl == other.coverUrl &&
+          tracks == other.tracks;
+}
+
 class BridgeError implements FrbException {
   final String code;
   final String message;
@@ -245,6 +441,8 @@ class BvidLookupResult {
           pages == other.pages;
 }
 
+enum CollectionKind { ugcSeason, multiP }
+
 class EngineStates {
   final PlaybackState playback;
   final NetworkState network;
@@ -268,6 +466,179 @@ class EngineStates {
           playback == other.playback &&
           network == other.network &&
           outputDevice == other.outputDevice;
+}
+
+class FavFolder {
+  final PlatformInt64 id;
+  final PlatformInt64 mid;
+  final String title;
+  final int mediaCount;
+  final bool isSeason;
+
+  const FavFolder({
+    required this.id,
+    required this.mid,
+    required this.title,
+    required this.mediaCount,
+    required this.isSeason,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      mid.hashCode ^
+      title.hashCode ^
+      mediaCount.hashCode ^
+      isSeason.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FavFolder &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          mid == other.mid &&
+          title == other.title &&
+          mediaCount == other.mediaCount &&
+          isSeason == other.isSeason;
+}
+
+class FavItemsPage {
+  final List<Track> items;
+  final bool hasMore;
+
+  const FavItemsPage({required this.items, required this.hasMore});
+
+  @override
+  int get hashCode => items.hashCode ^ hasMore.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FavItemsPage &&
+          runtimeType == other.runtimeType &&
+          items == other.items &&
+          hasMore == other.hasMore;
+}
+
+class GeetestChallenge {
+  final String token;
+  final String gt;
+  final String challenge;
+
+  const GeetestChallenge({
+    required this.token,
+    required this.gt,
+    required this.challenge,
+  });
+
+  @override
+  int get hashCode => token.hashCode ^ gt.hashCode ^ challenge.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GeetestChallenge &&
+          runtimeType == other.runtimeType &&
+          token == other.token &&
+          gt == other.gt &&
+          challenge == other.challenge;
+}
+
+class GeetestResult {
+  final String challenge;
+  final String validate;
+  final String seccode;
+
+  const GeetestResult({
+    required this.challenge,
+    required this.validate,
+    required this.seccode,
+  });
+
+  @override
+  int get hashCode => challenge.hashCode ^ validate.hashCode ^ seccode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GeetestResult &&
+          runtimeType == other.runtimeType &&
+          challenge == other.challenge &&
+          validate == other.validate &&
+          seccode == other.seccode;
+}
+
+class ListeningRankEntry {
+  final Track track;
+  final BigInt playCount;
+  final BigInt totalListenedMs;
+
+  const ListeningRankEntry({
+    required this.track,
+    required this.playCount,
+    required this.totalListenedMs,
+  });
+
+  @override
+  int get hashCode =>
+      track.hashCode ^ playCount.hashCode ^ totalListenedMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ListeningRankEntry &&
+          runtimeType == other.runtimeType &&
+          track == other.track &&
+          playCount == other.playCount &&
+          totalListenedMs == other.totalListenedMs;
+}
+
+class ListeningStats {
+  final BigInt totalListenedMs;
+  final BigInt totalPlays;
+  final BigInt uniqueTracks;
+  final List<ListeningRankEntry> weeklyTop;
+  final List<ListeningRankEntry> allTimeTop;
+  final List<AnnualTag> annualTags;
+  final U64Array7 weeklyDailyCounts;
+  final U8Array4 timeDistributionPct;
+
+  const ListeningStats({
+    required this.totalListenedMs,
+    required this.totalPlays,
+    required this.uniqueTracks,
+    required this.weeklyTop,
+    required this.allTimeTop,
+    required this.annualTags,
+    required this.weeklyDailyCounts,
+    required this.timeDistributionPct,
+  });
+
+  @override
+  int get hashCode =>
+      totalListenedMs.hashCode ^
+      totalPlays.hashCode ^
+      uniqueTracks.hashCode ^
+      weeklyTop.hashCode ^
+      allTimeTop.hashCode ^
+      annualTags.hashCode ^
+      weeklyDailyCounts.hashCode ^
+      timeDistributionPct.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ListeningStats &&
+          runtimeType == other.runtimeType &&
+          totalListenedMs == other.totalListenedMs &&
+          totalPlays == other.totalPlays &&
+          uniqueTracks == other.uniqueTracks &&
+          weeklyTop == other.weeklyTop &&
+          allTimeTop == other.allTimeTop &&
+          annualTags == other.annualTags &&
+          weeklyDailyCounts == other.weeklyDailyCounts &&
+          timeDistributionPct == other.timeDistributionPct;
 }
 
 class LyricLine {
@@ -432,6 +803,37 @@ enum PlaybackState {
   failed,
 }
 
+class Playlist {
+  final PlatformInt64 id;
+  final String name;
+  final bool isBuiltinLiked;
+  final BigInt trackCount;
+
+  const Playlist({
+    required this.id,
+    required this.name,
+    required this.isBuiltinLiked,
+    required this.trackCount,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      isBuiltinLiked.hashCode ^
+      trackCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Playlist &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          isBuiltinLiked == other.isBuiltinLiked &&
+          trackCount == other.trackCount;
+}
+
 class QrLoginInfo {
   final String url;
   final String qrcodeKey;
@@ -499,6 +901,22 @@ class QueueSnapshot {
           currentIndex == other.currentIndex &&
           positionMs == other.positionMs &&
           playMode == other.playMode;
+}
+
+class SmsSendResult {
+  final String captchaKey;
+
+  const SmsSendResult({required this.captchaKey});
+
+  @override
+  int get hashCode => captchaKey.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SmsSendResult &&
+          runtimeType == other.runtimeType &&
+          captchaKey == other.captchaKey;
 }
 
 enum ToastCode {
@@ -610,4 +1028,28 @@ class TrackId {
           runtimeType == other.runtimeType &&
           bvid == other.bvid &&
           cid == other.cid;
+}
+
+class U64Array7 extends NonGrowableListView<BigInt> {
+  static const arraySize = 7;
+
+  @internal
+  Uint64List get inner => _inner;
+  final Uint64List _inner;
+
+  U64Array7(this._inner) : assert(_inner.length == arraySize), super(_inner);
+
+  U64Array7.init() : this(Uint64List(arraySize));
+}
+
+class U8Array4 extends NonGrowableListView<int> {
+  static const arraySize = 4;
+
+  @internal
+  Uint8List get inner => _inner;
+  final Uint8List _inner;
+
+  U8Array4(this._inner) : assert(_inner.length == arraySize), super(_inner);
+
+  U8Array4.init() : this(Uint8List(arraySize));
 }

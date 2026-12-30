@@ -197,14 +197,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           Icon(
                             Icons.error_outline_rounded,
                             size: 18,
-                            color: tokens.toastError,
+                            color: tokens.errorText,
                           ),
                           SizedBox(width: tokens.spaceSm),
                           Expanded(
                             child: Text(
                               formatCommandError(l10n, prefsAsync.error!),
                               style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: tokens.toastError),
+                                  ?.copyWith(color: tokens.errorText),
                             ),
                           ),
                           SizedBox(width: tokens.spaceSm),
@@ -498,7 +498,7 @@ class _AccountRow extends StatelessWidget {
                   key: SettingsPage.logoutButtonKey,
                   onPressed: isLoggingOut ? null : onLogout,
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: tokens.toastError,
+                    foregroundColor: tokens.errorText,
                     side: BorderSide(color: tokens.hairline),
                     backgroundColor: tokens.bgElevated,
                     padding: EdgeInsets.symmetric(

@@ -55,6 +55,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  AnnualTag dco_decode_annual_tag(dynamic raw);
+
+  @protected
   AppPreferences dco_decode_app_preferences(dynamic raw);
 
   @protected
@@ -67,10 +70,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AuthStatus dco_decode_auth_status(dynamic raw);
 
   @protected
+  BiliCollection dco_decode_bili_collection(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
   AppPreferences dco_decode_box_autoadd_app_preferences(dynamic raw);
+
+  @protected
+  BiliCollection dco_decode_box_autoadd_bili_collection(dynamic raw);
+
+  @protected
+  FavFolder dco_decode_box_autoadd_fav_folder(dynamic raw);
+
+  @protected
+  GeetestChallenge dco_decode_box_autoadd_geetest_challenge(dynamic raw);
+
+  @protected
+  GeetestResult dco_decode_box_autoadd_geetest_result(dynamic raw);
 
   @protected
   LyricsDocument dco_decode_box_autoadd_lyrics_document(dynamic raw);
@@ -94,16 +112,43 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BvidLookupResult dco_decode_bvid_lookup_result(dynamic raw);
 
   @protected
+  CollectionKind dco_decode_collection_kind(dynamic raw);
+
+  @protected
   EngineStates dco_decode_engine_states(dynamic raw);
 
   @protected
   double dco_decode_f_32(dynamic raw);
 
   @protected
+  FavFolder dco_decode_fav_folder(dynamic raw);
+
+  @protected
+  FavItemsPage dco_decode_fav_items_page(dynamic raw);
+
+  @protected
+  GeetestChallenge dco_decode_geetest_challenge(dynamic raw);
+
+  @protected
+  GeetestResult dco_decode_geetest_result(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
   PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
+  List<AnnualTag> dco_decode_list_annual_tag(dynamic raw);
+
+  @protected
+  List<BiliCollection> dco_decode_list_bili_collection(dynamic raw);
+
+  @protected
+  List<FavFolder> dco_decode_list_fav_folder(dynamic raw);
+
+  @protected
+  List<ListeningRankEntry> dco_decode_list_listening_rank_entry(dynamic raw);
 
   @protected
   List<LyricLine> dco_decode_list_lyric_line(dynamic raw);
@@ -115,10 +160,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PageInfo> dco_decode_list_page_info(dynamic raw);
 
   @protected
+  List<Playlist> dco_decode_list_playlist(dynamic raw);
+
+  @protected
+  Uint64List dco_decode_list_prim_u_64_strict(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
   List<Track> dco_decode_list_track(dynamic raw);
+
+  @protected
+  ListeningRankEntry dco_decode_listening_rank_entry(dynamic raw);
+
+  @protected
+  ListeningStats dco_decode_listening_stats(dynamic raw);
 
   @protected
   LyricLine dco_decode_lyric_line(dynamic raw);
@@ -163,6 +220,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlaybackState dco_decode_playback_state(dynamic raw);
 
   @protected
+  Playlist dco_decode_playlist(dynamic raw);
+
+  @protected
   QrLoginInfo dco_decode_qr_login_info(dynamic raw);
 
   @protected
@@ -173,6 +233,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QueueSnapshot dco_decode_queue_snapshot(dynamic raw);
+
+  @protected
+  SmsSendResult dco_decode_sms_send_result(dynamic raw);
 
   @protected
   ToastCode dco_decode_toast_code(dynamic raw);
@@ -196,7 +259,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt dco_decode_u_64(dynamic raw);
 
   @protected
+  U64Array7 dco_decode_u_64_array_7(dynamic raw);
+
+  @protected
   int dco_decode_u_8(dynamic raw);
+
+  @protected
+  U8Array4 dco_decode_u_8_array_4(dynamic raw);
 
   @protected
   void dco_decode_unit(dynamic raw);
@@ -246,6 +315,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  AnnualTag sse_decode_annual_tag(SseDeserializer deserializer);
+
+  @protected
   AppPreferences sse_decode_app_preferences(SseDeserializer deserializer);
 
   @protected
@@ -258,10 +330,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AuthStatus sse_decode_auth_status(SseDeserializer deserializer);
 
   @protected
+  BiliCollection sse_decode_bili_collection(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
   AppPreferences sse_decode_box_autoadd_app_preferences(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BiliCollection sse_decode_box_autoadd_bili_collection(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FavFolder sse_decode_box_autoadd_fav_folder(SseDeserializer deserializer);
+
+  @protected
+  GeetestChallenge sse_decode_box_autoadd_geetest_challenge(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  GeetestResult sse_decode_box_autoadd_geetest_result(
     SseDeserializer deserializer,
   );
 
@@ -289,16 +382,47 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BvidLookupResult sse_decode_bvid_lookup_result(SseDeserializer deserializer);
 
   @protected
+  CollectionKind sse_decode_collection_kind(SseDeserializer deserializer);
+
+  @protected
   EngineStates sse_decode_engine_states(SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_32(SseDeserializer deserializer);
 
   @protected
+  FavFolder sse_decode_fav_folder(SseDeserializer deserializer);
+
+  @protected
+  FavItemsPage sse_decode_fav_items_page(SseDeserializer deserializer);
+
+  @protected
+  GeetestChallenge sse_decode_geetest_challenge(SseDeserializer deserializer);
+
+  @protected
+  GeetestResult sse_decode_geetest_result(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
   PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  List<AnnualTag> sse_decode_list_annual_tag(SseDeserializer deserializer);
+
+  @protected
+  List<BiliCollection> sse_decode_list_bili_collection(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FavFolder> sse_decode_list_fav_folder(SseDeserializer deserializer);
+
+  @protected
+  List<ListeningRankEntry> sse_decode_list_listening_rank_entry(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<LyricLine> sse_decode_list_lyric_line(SseDeserializer deserializer);
@@ -310,10 +434,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PageInfo> sse_decode_list_page_info(SseDeserializer deserializer);
 
   @protected
+  List<Playlist> sse_decode_list_playlist(SseDeserializer deserializer);
+
+  @protected
+  Uint64List sse_decode_list_prim_u_64_strict(SseDeserializer deserializer);
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   List<Track> sse_decode_list_track(SseDeserializer deserializer);
+
+  @protected
+  ListeningRankEntry sse_decode_listening_rank_entry(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ListeningStats sse_decode_listening_stats(SseDeserializer deserializer);
 
   @protected
   LyricLine sse_decode_lyric_line(SseDeserializer deserializer);
@@ -364,6 +502,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlaybackState sse_decode_playback_state(SseDeserializer deserializer);
 
   @protected
+  Playlist sse_decode_playlist(SseDeserializer deserializer);
+
+  @protected
   QrLoginInfo sse_decode_qr_login_info(SseDeserializer deserializer);
 
   @protected
@@ -374,6 +515,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   QueueSnapshot sse_decode_queue_snapshot(SseDeserializer deserializer);
+
+  @protected
+  SmsSendResult sse_decode_sms_send_result(SseDeserializer deserializer);
 
   @protected
   ToastCode sse_decode_toast_code(SseDeserializer deserializer);
@@ -397,7 +541,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BigInt sse_decode_u_64(SseDeserializer deserializer);
 
   @protected
+  U64Array7 sse_decode_u_64_array_7(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_8(SseDeserializer deserializer);
+
+  @protected
+  U8Array4 sse_decode_u_8_array_4(SseDeserializer deserializer);
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
@@ -457,6 +607,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_annual_tag(AnnualTag self, SseSerializer serializer);
+
+  @protected
   void sse_encode_app_preferences(
     AppPreferences self,
     SseSerializer serializer,
@@ -472,11 +625,41 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_auth_status(AuthStatus self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bili_collection(
+    BiliCollection self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_app_preferences(
     AppPreferences self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bili_collection(
+    BiliCollection self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_fav_folder(
+    FavFolder self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_geetest_challenge(
+    GeetestChallenge self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_geetest_result(
+    GeetestResult self,
     SseSerializer serializer,
   );
 
@@ -508,16 +691,61 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_collection_kind(
+    CollectionKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_engine_states(EngineStates self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_32(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_fav_folder(FavFolder self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_fav_items_page(FavItemsPage self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_geetest_challenge(
+    GeetestChallenge self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_geetest_result(GeetestResult self, SseSerializer serializer);
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_annual_tag(
+    List<AnnualTag> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_bili_collection(
+    List<BiliCollection> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_fav_folder(
+    List<FavFolder> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_listening_rank_entry(
+    List<ListeningRankEntry> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_lyric_line(
@@ -535,6 +763,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_page_info(List<PageInfo> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_playlist(List<Playlist> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_prim_u_64_strict(
+    Uint64List self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
@@ -542,6 +779,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_track(List<Track> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_listening_rank_entry(
+    ListeningRankEntry self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_listening_stats(
+    ListeningStats self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_lyric_line(LyricLine self, SseSerializer serializer);
@@ -598,6 +847,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_playback_state(PlaybackState self, SseSerializer serializer);
 
   @protected
+  void sse_encode_playlist(Playlist self, SseSerializer serializer);
+
+  @protected
   void sse_encode_qr_login_info(QrLoginInfo self, SseSerializer serializer);
 
   @protected
@@ -608,6 +860,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_queue_snapshot(QueueSnapshot self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sms_send_result(SmsSendResult self, SseSerializer serializer);
 
   @protected
   void sse_encode_toast_code(ToastCode self, SseSerializer serializer);
@@ -631,7 +886,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_u_64(BigInt self, SseSerializer serializer);
 
   @protected
+  void sse_encode_u_64_array_7(U64Array7 self, SseSerializer serializer);
+
+  @protected
   void sse_encode_u_8(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_8_array_4(U8Array4 self, SseSerializer serializer);
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);

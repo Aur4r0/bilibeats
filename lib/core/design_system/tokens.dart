@@ -71,6 +71,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     required this.toastWarningForeground,
     required this.toastError,
     required this.toastErrorForeground,
+    required this.errorText,
     required this.shadowColor,
     this.spaceXs = BiliBeatsSpacing.xs,
     this.spaceSm = BiliBeatsSpacing.sm,
@@ -108,6 +109,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
   final Color toastWarningForeground;
   final Color toastError;
   final Color toastErrorForeground;
+  final Color errorText;
   final Color shadowColor;
 
   final double spaceXs;
@@ -148,6 +150,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     toastWarningForeground: Color(0xFFFFFFFF),
     toastError: Color(0xFFDC2626),
     toastErrorForeground: Color(0xFFFFFFFF),
+    errorText: Color(0xFFB91C1C),
     shadowColor: Color(0x14000000),
   );
 
@@ -171,6 +174,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     toastWarningForeground: Color(0xFF1D1D1F),
     toastError: Color(0xFFDC2626),
     toastErrorForeground: Color(0xFFFFFFFF),
+    errorText: Color(0xFFFF453A),
     shadowColor: Color(0x52000000),
   );
 
@@ -203,6 +207,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
     Color? toastWarningForeground,
     Color? toastError,
     Color? toastErrorForeground,
+    Color? errorText,
     Color? shadowColor,
     double? spaceXs,
     double? spaceSm,
@@ -241,6 +246,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
           toastWarningForeground ?? this.toastWarningForeground,
       toastError: toastError ?? this.toastError,
       toastErrorForeground: toastErrorForeground ?? this.toastErrorForeground,
+      errorText: errorText ?? this.errorText,
       shadowColor: shadowColor ?? this.shadowColor,
       spaceXs: spaceXs ?? this.spaceXs,
       spaceSm: spaceSm ?? this.spaceSm,
@@ -300,6 +306,7 @@ class BiliBeatsTokens extends ThemeExtension<BiliBeatsTokens> {
       toastErrorForeground:
           Color.lerp(toastErrorForeground, other.toastErrorForeground, t) ??
           toastErrorForeground,
+      errorText: Color.lerp(errorText, other.errorText, t) ?? errorText,
       shadowColor: Color.lerp(shadowColor, other.shadowColor, t) ?? shadowColor,
       spaceXs: lerpDouble(spaceXs, other.spaceXs, t) ?? spaceXs,
       spaceSm: lerpDouble(spaceSm, other.spaceSm, t) ?? spaceSm,
