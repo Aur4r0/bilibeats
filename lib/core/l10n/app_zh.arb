@@ -129,9 +129,17 @@
   "searchCollectionExpand": "展开曲目",
   "searchCollectionCollapse": "收起曲目",
   "searchCollectionEmptyTracks": "该合集暂无可播放曲目",
-  "searchLocalHint": "即时筛选喜欢与最近播放的歌曲、UP 主或 BV 号",
+  "searchLocalHint": "即时筛选喜欢、最近播放与自定义歌单中的歌曲、UP 主或 BV 号",
   "searchLocalEmpty": "输入关键词即时筛选本地曲库",
   "searchLocalNoResults": "本地曲库中未找到匹配曲目",
+  "searchLocalPartialError": "部分本地曲库加载失败：{detail}",
+  "@searchLocalPartialError": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "searchLocalCount": "匹配 {count} 首曲目",
   "@searchLocalCount": {
     "placeholders": {

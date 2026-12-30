@@ -84,9 +84,10 @@
   "searchCollectionExpand": "Show tracks",
   "searchCollectionCollapse": "Hide tracks",
   "searchCollectionEmptyTracks": "This collection has no tracks",
-  "searchLocalHint": "Filter liked and recent tracks by title, artist, part, or BV ID",
+  "searchLocalHint": "Filter liked, recent, and playlist tracks by title, artist, part, or BV ID",
   "searchLocalEmpty": "Type a keyword to filter your local library",
   "searchLocalNoResults": "No matching tracks in your local library",
+  "searchLocalPartialError": "Some local library sources failed to load: {detail}",
   "searchLocalCount": "{count} matching tracks",
   "searchLocalClear": "Clear filter",
 

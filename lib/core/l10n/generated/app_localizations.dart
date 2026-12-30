@@ -578,7 +578,7 @@ abstract class AppLocalizations {
   /// No description provided for @searchLocalHint.
   ///
   /// In zh, this message translates to:
-  /// **'即时筛选喜欢与最近播放的歌曲、UP 主或 BV 号'**
+  /// **'即时筛选喜欢、最近播放与自定义歌单中的歌曲、UP 主或 BV 号'**
   String get searchLocalHint;
 
   /// No description provided for @searchLocalEmpty.
@@ -592,6 +592,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'本地曲库中未找到匹配曲目'**
   String get searchLocalNoResults;
+
+  /// No description provided for @searchLocalPartialError.
+  ///
+  /// In zh, this message translates to:
+  /// **'部分本地曲库加载失败：{detail}'**
+  String searchLocalPartialError(String detail);
 
   /// No description provided for @searchLocalCount.
   ///

@@ -5,6 +5,7 @@ import 'package:bilibeats/app/shell_page.dart';
 import 'package:bilibeats/core/bridge/api.dart';
 import 'package:bilibeats/core/bridge/bridge_session.dart';
 import 'package:bilibeats/core/bridge/frb_generated.dart';
+import 'package:bilibeats/core/design_system/tokens.dart';
 import 'package:bilibeats/core/l10n/generated/app_localizations.dart';
 import 'package:bilibeats/features/discover/discover_page.dart';
 import 'package:bilibeats/features/search/search_page.dart';
@@ -67,8 +68,13 @@ class _FakeBridgeApi implements RustLibApi {
   Future<List<BiliCollection>> Function(String keyword, int page)?
   onSearchCollections;
   Future<bool> Function(BiliCollection collection)? onToggleSavedCollection;
+  Future<List<Track>> Function()? onListLiked;
+  Future<List<Track>> Function()? onListRecent;
+  Future<List<Playlist>> Function()? onListPlaylists;
+  Future<List<Track>> Function(int playlistId)? onPlaylistTracks;
 
   int toplistCalls = 0;
+  final List<int> playlistTracksCalls = [];
   final List<(int, int)> regionCalls = [];
   final List<String?> roamingCalls = [];
   final List<(String, int)> searchCalls = [];
@@ -193,7 +199,12 @@ class _FakeBridgeApi implements RustLibApi {
       const AuthStatus(loggedIn: false);
 
   @override
-  Future<List<Track>> crateApiListLiked() async => List<Track>.of(liked);
+  Future<List<Track>> crateApiListLiked() async {
+    if (onListLiked != null) {
+      return onListLiked!();
+    }
+    return List<Track>.of(liked);
+  }
 
   @override
   Future<bool> crateApiToggleLike({required Track track}) async {
@@ -207,8 +218,12 @@ class _FakeBridgeApi implements RustLibApi {
   }
 
   @override
-  Future<List<Track>> crateApiListRecent({required BigInt limit}) async =>
-      List<Track>.of(recent);
+  Future<List<Track>> crateApiListRecent({required BigInt limit}) async {
+    if (onListRecent != null) {
+      return onListRecent!();
+    }
+    return List<Track>.of(recent);
+  }
 
   @override
   Future<LyricsDocument?> crateApiCurrentLyrics() async => null;
@@ -351,7 +366,12 @@ class _FakeBridgeApi implements RustLibApi {
   }
 
   @override
-  Future<List<Playlist>> crateApiListPlaylists() async => const [];
+  Future<List<Playlist>> crateApiListPlaylists() async {
+    if (onListPlaylists != null) {
+      return onListPlaylists!();
+    }
+    return const [];
+  }
 
   @override
   Future<Playlist> crateApiCreatePlaylist({required String name}) async =>
@@ -367,8 +387,13 @@ class _FakeBridgeApi implements RustLibApi {
   Future<void> crateApiDeletePlaylist({required int playlistId}) async {}
 
   @override
-  Future<List<Track>> crateApiPlaylistTracks({required int playlistId}) async =>
-      const [];
+  Future<List<Track>> crateApiPlaylistTracks({required int playlistId}) async {
+    playlistTracksCalls.add(playlistId);
+    if (onPlaylistTracks != null) {
+      return onPlaylistTracks!(playlistId);
+    }
+    return const [];
+  }
 
   @override
   Future<bool> crateApiAddToPlaylist({
@@ -699,7 +724,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 250));
         expect(find.text(l10n.discoverRoamingStarted(1)), findsOneWidget);
 
-        // With current queue track -> seeds from currentTrack.id.bvid.
+        // With current queue track -> seeds from currentTrack.id.bvid and
+        // seed pill uses high-contrast textPrimary in both light and dark themes.
         api.queueController.add(
           QueueSnapshot(
             items: [c1],
@@ -709,6 +735,18 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+
+        final lightSeedPill = tester.widget<Text>(
+          find.text(l10n.discoverRoamingSeedLabel('Seed Track')),
+        );
+        expect(lightSeedPill.style?.color, BiliBeatsTokens.light.textPrimary);
+
+        await tester.tap(find.byKey(BiliBeatsShell.themeToggleKey));
+        await tester.pumpAndSettle();
+        final darkSeedPill = tester.widget<Text>(
+          find.text(l10n.discoverRoamingSeedLabel('Seed Track')),
+        );
+        expect(darkSeedPill.style?.color, BiliBeatsTokens.dark.textPrimary);
 
         mode = 'empty';
         await tester.tap(find.byKey(DiscoverPage.roamingButtonKey));
@@ -1035,6 +1073,226 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text(l10n.searchLocalNoResults), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'Local Library tab includes custom playlist tracks (deduplicated) and skips builtin liked playlist',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final shared = _track(
+          'BV1plshared01',
+          '1',
+          title: 'Shared Echo',
+          artist: 'Echo Artist',
+        );
+        final playlistOnly = _track(
+          'BV1plonly0002',
+          '2',
+          title: 'Starlight Drive',
+          artist: 'Night Synth',
+        );
+
+        final api = _FakeBridgeApi()
+          ..liked.add(shared)
+          ..onListPlaylists = () async {
+            return [
+              Playlist(
+                id: 1,
+                name: 'Liked',
+                isBuiltinLiked: true,
+                trackCount: BigInt.one,
+              ),
+              Playlist(
+                id: 42,
+                name: 'Road Trip',
+                isBuiltinLiked: false,
+                trackCount: BigInt.two,
+              ),
+            ];
+          }
+          ..onPlaylistTracks = (id) async {
+            if (id == 42) {
+              return [shared, playlistOnly];
+            }
+            return const [];
+          };
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapWithApi(
+            api: api,
+            child: const BiliBeatsApp(initialSection: AppSection.search),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(SearchPage.localTabKey));
+        await tester.pumpAndSettle();
+
+        // Only custom playlist 42 is fetched (builtin liked playlist 1 is skipped).
+        expect(api.playlistTracksCalls, [42]);
+
+        // Playlist-only track is found via instant filter.
+        await tester.enterText(
+          find.byKey(SearchPage.localFilterFieldKey),
+          'starlight',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Starlight Drive'), findsOneWidget);
+
+        // Shared track across liked and custom playlist is deduplicated to 1 row.
+        await tester.enterText(
+          find.byKey(SearchPage.localFilterFieldKey),
+          'shared echo',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Shared Echo'), findsOneWidget);
+        expect(find.byType(TrackRow), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'Local Library tab surfaces partial error banner with Retry when any source fails',
+      (tester) async {
+        await _setSurfaceSize(tester, const Size(1280, 800));
+        final likedTrack = _track(
+          'BV1errlike001',
+          '1',
+          title: 'Recovered Liked Song',
+          artist: 'Liked Artist',
+        );
+        final recentTrack = _track(
+          'BV1errrec0002',
+          '2',
+          title: 'Healthy Recent Song',
+          artist: 'Recent Artist',
+        );
+        final playlistTrack = _track(
+          'BV1errpl00003',
+          '3',
+          title: 'Recovered Playlist Song',
+          artist: 'Playlist Artist',
+        );
+
+        var failLiked = true;
+        var failPlaylistTracks = false;
+
+        final api = _FakeBridgeApi()
+          ..onListLiked = () async {
+            if (failLiked) {
+              throw const BridgeError(code: 'DB', message: 'liked db down');
+            }
+            return [likedTrack];
+          }
+          ..onListRecent = () async {
+            return [recentTrack];
+          }
+          ..onListPlaylists = () async {
+            return [
+              Playlist(
+                id: 7,
+                name: 'Focus',
+                isBuiltinLiked: false,
+                trackCount: BigInt.one,
+              ),
+            ];
+          }
+          ..onPlaylistTracks = (id) async {
+            if (failPlaylistTracks) {
+              throw const BridgeError(
+                code: 'DB',
+                message: 'playlist read failed',
+              );
+            }
+            return [playlistTrack];
+          };
+        addTearDown(api.close);
+
+        await tester.pumpWidget(
+          _wrapWithApi(
+            api: api,
+            child: const BiliBeatsApp(initialSection: AppSection.search),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(SearchPage.localTabKey));
+        await tester.pumpAndSettle();
+
+        final l10n = AppLocalizations.of(tester.element(find.byType(SearchPage)));
+
+        // Even while recent succeeds, liked failure displays partial error banner.
+        expect(find.byKey(SearchPage.localPartialErrorKey), findsOneWidget);
+        expect(
+          find.text(l10n.searchLocalPartialError('liked db down')),
+          findsOneWidget,
+        );
+        final errText = tester.widget<Text>(
+          find.text(l10n.searchLocalPartialError('liked db down')),
+        );
+        expect(errText.style?.color, BiliBeatsTokens.light.errorText);
+
+        // Healthy recent source remains filterable while banner stays visible.
+        await tester.enterText(
+          find.byKey(SearchPage.localFilterFieldKey),
+          'healthy recent',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Healthy Recent Song'), findsOneWidget);
+        expect(find.byKey(SearchPage.localPartialErrorKey), findsOneWidget);
+
+        // Retrying liked clears the banner and reveals liked track.
+        failLiked = false;
+        await tester.tap(find.byKey(SearchPage.localRetryKey));
+        await tester.pumpAndSettle();
+        expect(find.byKey(SearchPage.localPartialErrorKey), findsNothing);
+
+        await tester.enterText(
+          find.byKey(SearchPage.localFilterFieldKey),
+          'recovered liked',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Recovered Liked Song'), findsOneWidget);
+
+        // Verify custom playlist track failure also surfaces banner and recovers on Retry.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+
+        failPlaylistTracks = true;
+        await tester.pumpWidget(
+          _wrapWithApi(
+            api: api,
+            child: const BiliBeatsApp(initialSection: AppSection.search),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(SearchPage.localTabKey));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(SearchPage.localPartialErrorKey), findsOneWidget);
+        expect(
+          find.text(l10n.searchLocalPartialError('playlist read failed')),
+          findsOneWidget,
+        );
+
+        failPlaylistTracks = false;
+        await tester.tap(find.byKey(SearchPage.localRetryKey));
+        await tester.pumpAndSettle();
+        expect(find.byKey(SearchPage.localPartialErrorKey), findsNothing);
+
+        await tester.enterText(
+          find.byKey(SearchPage.localFilterFieldKey),
+          'recovered playlist',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Recovered Playlist Song'), findsOneWidget);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();

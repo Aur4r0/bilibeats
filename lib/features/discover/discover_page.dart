@@ -714,7 +714,7 @@ class _RoamingHeroBanner extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
-                color: tokens.accent,
+                color: tokens.textPrimary,
               ),
             ),
           ),

@@ -266,13 +266,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchLocalHint =>
-      'Filter liked and recent tracks by title, artist, part, or BV ID';
+      'Filter liked, recent, and playlist tracks by title, artist, part, or BV ID';
 
   @override
   String get searchLocalEmpty => 'Type a keyword to filter your local library';
 
   @override
   String get searchLocalNoResults => 'No matching tracks in your local library';
+
+  @override
+  String searchLocalPartialError(String detail) {
+    return 'Some local library sources failed to load: $detail';
+  }
 
   @override
   String searchLocalCount(int count) {

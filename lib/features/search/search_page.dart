@@ -66,6 +66,10 @@ class SearchPage extends ConsumerStatefulWidget {
     'search_local_filter_field',
   );
   static const localPlayAllKey = ValueKey<String>('search_local_play_all');
+  static const localRetryKey = ValueKey<String>('search_local_retry');
+  static const localPartialErrorKey = ValueKey<String>(
+    'search_local_partial_error',
+  );
 
   static Key resultRowKey(int index) =>
       ValueKey<String>('search_result_row_$index');
@@ -137,6 +141,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   // Local Library tab state.
   late final TextEditingController _localFilterController;
+  int _localPlaylistsSeq = 0;
+  String? _loadedPlaylistsSignature;
+  bool _localPlaylistsLoading = false;
+  Object? _localPlaylistsError;
+  List<Track> _playlistTracks = const <Track>[];
 
   @override
   void initState() {
@@ -220,6 +229,13 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       return;
     }
     setState(() => _mode = mode);
+    if (mode == _SearchMode.local) {
+      final playlists = ref.read(playlistsProvider).value;
+      if (playlists != null) {
+        unawaited(_ensureLocalPlaylistTracks(playlists));
+      }
+      return;
+    }
     if (_activeRawQuery.isEmpty) {
       return;
     }
@@ -231,6 +247,104 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         _collectionsLoadedKeyword != _activeRawQuery &&
         !_collectionsLoading) {
       unawaited(_executeCollectionSearch(_activeRawQuery));
+    }
+  }
+
+  String _playlistsSignature(List<Playlist> playlists) {
+    return playlists
+        .where((p) => !p.isBuiltinLiked)
+        .map((p) => '${p.id}:${p.trackCount}')
+        .join(',');
+  }
+
+  Future<void> _ensureLocalPlaylistTracks(
+    List<Playlist> playlists, {
+    bool force = false,
+  }) async {
+    final custom = playlists.where((p) => !p.isBuiltinLiked).toList();
+    final signature = _playlistsSignature(playlists);
+    if (!force && signature == _loadedPlaylistsSignature) {
+      return;
+    }
+    final seq = ++_localPlaylistsSeq;
+    if (custom.isEmpty) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _loadedPlaylistsSignature = signature;
+        _localPlaylistsLoading = false;
+        _localPlaylistsError = null;
+        _playlistTracks = const <Track>[];
+      });
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _loadedPlaylistsSignature = signature;
+      _localPlaylistsLoading = true;
+      _localPlaylistsError = null;
+    });
+    final session = ref.read(bridgeSessionProvider);
+    final results = await Future.wait<(List<Track>?, Object?)>(
+      <Future<(List<Track>?, Object?)>>[
+        for (final playlist in custom)
+          session
+              .playlistTracks(playlist.id)
+              .then<(List<Track>?, Object?)>(
+                (tracks) => (tracks, null),
+                onError: (Object error) => (null, error),
+              ),
+      ],
+    );
+    if (!mounted || seq != _localPlaylistsSeq) {
+      return;
+    }
+    final merged = <Track>[];
+    final seen = <String>{};
+    Object? firstError;
+    for (final (tracks, error) in results) {
+      if (error != null && firstError == null) {
+        firstError = error;
+      }
+      if (tracks != null) {
+        for (final track in tracks) {
+          if (seen.add(trackIdKey(track.id))) {
+            merged.add(track);
+          }
+        }
+      }
+    }
+    setState(() {
+      _playlistTracks = merged;
+      _localPlaylistsError = firstError;
+      _localPlaylistsLoading = false;
+    });
+  }
+
+  void _retryLocalSources({
+    required bool retryLiked,
+    required bool retryRecent,
+    required bool retryPlaylists,
+  }) {
+    if (retryLiked) {
+      ref.invalidate(likedTracksProvider);
+    }
+    if (retryRecent) {
+      ref.invalidate(recentTracksProvider);
+    }
+    if (retryPlaylists) {
+      final playlistsAsync = ref.read(playlistsProvider);
+      if (playlistsAsync.hasError || !playlistsAsync.hasValue) {
+        _loadedPlaylistsSignature = null;
+        ref.invalidate(playlistsProvider);
+      } else {
+        unawaited(
+          _ensureLocalPlaylistTracks(playlistsAsync.value!, force: true),
+        );
+      }
     }
   }
 
@@ -614,6 +728,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   List<Track> _filterLocalTracks(
     List<Track> liked,
     List<Track> recent,
+    List<Track> playlistTracks,
     String needle,
   ) {
     final normalized = needle.trim().toLowerCase();
@@ -622,7 +737,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     }
     final seen = <String>{};
     final matches = <Track>[];
-    for (final track in <Track>[...liked, ...recent]) {
+    for (final track in <Track>[...liked, ...recent, ...playlistTracks]) {
       if (!seen.add(trackIdKey(track.id))) {
         continue;
       }
@@ -640,6 +755,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<List<Playlist>>>(playlistsProvider, (_, next) {
+      if (_mode == _SearchMode.local && next.hasValue) {
+        unawaited(_ensureLocalPlaylistTracks(next.value!));
+      }
+    });
+
     final tokens = BiliBeatsTokens.of(context);
     final l10n = AppLocalizations.of(context);
     final queue = ref.watch(queueSnapshotProvider).value;
@@ -955,27 +1076,55 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   }) {
     final likedAsync = ref.watch(likedTracksProvider);
     final recentAsync = ref.watch(recentTracksProvider);
-    final hasAnyData = likedAsync.hasValue || recentAsync.hasValue;
+    final playlistsAsync = ref.watch(playlistsProvider);
+    final likedHasError = likedAsync.hasError;
+    final recentHasError = recentAsync.hasError;
+    final playlistsHasError =
+        playlistsAsync.hasError || _localPlaylistsError != null;
+    final anyError = likedHasError || recentHasError || playlistsHasError;
+    final allErrored = likedHasError && recentHasError && playlistsHasError;
+    final firstError =
+        likedAsync.error ??
+        recentAsync.error ??
+        playlistsAsync.error ??
+        _localPlaylistsError;
+    final hasAnyData =
+        likedAsync.hasValue ||
+        recentAsync.hasValue ||
+        _playlistTracks.isNotEmpty;
+    final anyLoading =
+        likedAsync.isLoading ||
+        recentAsync.isLoading ||
+        playlistsAsync.isLoading ||
+        _localPlaylistsLoading;
     final filterQuery = _localFilterController.text;
     final onPrimary = Theme.of(context).colorScheme.onPrimary;
 
     final likedTracks = likedAsync.value ?? const <Track>[];
     final recentTracks = recentAsync.value ?? const <Track>[];
-    final filtered = _filterLocalTracks(likedTracks, recentTracks, filterQuery);
+    final filtered = _filterLocalTracks(
+      likedTracks,
+      recentTracks,
+      _playlistTracks,
+      filterQuery,
+    );
+
+    void onRetryLocal() => _retryLocalSources(
+      retryLiked: likedHasError,
+      retryRecent: recentHasError,
+      retryPlaylists: playlistsHasError,
+    );
 
     Widget content;
-    if (!hasAnyData && (likedAsync.isLoading || recentAsync.isLoading)) {
+    if (!hasAnyData && anyLoading) {
       content = _SearchLoadingState(tokens: tokens, message: l10n.loading);
-    } else if (!hasAnyData && likedAsync.hasError && recentAsync.hasError) {
+    } else if (!hasAnyData && allErrored && firstError != null) {
       content = _SearchErrorState(
         tokens: tokens,
         l10n: l10n,
-        retryKey: SearchPage.retryButtonKey,
-        message: _formatSearchError(l10n, likedAsync.error!),
-        onRetry: () {
-          ref.invalidate(likedTracksProvider);
-          ref.invalidate(recentTracksProvider);
-        },
+        retryKey: SearchPage.localRetryKey,
+        message: _formatSearchError(l10n, firstError),
+        onRetry: onRetryLocal,
       );
     } else if (filterQuery.trim().isEmpty) {
       content = _SearchSimplePrompt(
@@ -1112,6 +1261,25 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             ),
           ),
         ),
+        if (anyError && !allErrored && firstError != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              0,
+              horizontalPadding,
+              tokens.spaceSm,
+            ),
+            child: _LocalErrorBanner(
+              key: SearchPage.localPartialErrorKey,
+              tokens: tokens,
+              l10n: l10n,
+              detail: firstError is BridgeError &&
+                      firstError.message.trim().isNotEmpty
+                  ? firstError.message.trim()
+                  : l10n.errorGeneric,
+              onRetry: onRetryLocal,
+            ),
+          ),
         Expanded(child: content),
       ],
     );
@@ -2285,6 +2453,74 @@ class _SearchErrorState extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _LocalErrorBanner extends StatelessWidget {
+  const _LocalErrorBanner({
+    super.key,
+    required this.tokens,
+    required this.l10n,
+    required this.detail,
+    required this.onRetry,
+  });
+
+  final BiliBeatsTokens tokens;
+  final AppLocalizations l10n;
+  final String detail;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.spaceMd,
+        vertical: tokens.spaceSm,
+      ),
+      decoration: BoxDecoration(
+        color: tokens.errorText.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(tokens.radiusMd),
+        border: Border.all(
+          color: tokens.errorText.withValues(alpha: 0.28),
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            Icons.error_outline_rounded,
+            size: 16,
+            color: tokens.errorText,
+          ),
+          SizedBox(width: tokens.spaceSm),
+          Expanded(
+            child: Text(
+              l10n.searchLocalPartialError(detail),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: tokens.errorText,
+              ),
+            ),
+          ),
+          SizedBox(width: tokens.spaceSm),
+          TextButton(
+            key: SearchPage.localRetryKey,
+            onPressed: onRetry,
+            style: TextButton.styleFrom(
+              foregroundColor: tokens.errorText,
+              padding: EdgeInsets.symmetric(
+                horizontal: tokens.spaceSm,
+                vertical: 4,
+              ),
+              minimumSize: const Size(0, 28),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(l10n.retry),
+          ),
+        ],
       ),
     );
   }

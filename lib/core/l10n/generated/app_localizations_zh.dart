@@ -262,13 +262,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchCollectionEmptyTracks => '该合集暂无可播放曲目';
 
   @override
-  String get searchLocalHint => '即时筛选喜欢与最近播放的歌曲、UP 主或 BV 号';
+  String get searchLocalHint => '即时筛选喜欢、最近播放与自定义歌单中的歌曲、UP 主或 BV 号';
 
   @override
   String get searchLocalEmpty => '输入关键词即时筛选本地曲库';
 
   @override
   String get searchLocalNoResults => '本地曲库中未找到匹配曲目';
+
+  @override
+  String searchLocalPartialError(String detail) {
+    return '部分本地曲库加载失败：$detail';
+  }
 
   @override
   String searchLocalCount(int count) {
